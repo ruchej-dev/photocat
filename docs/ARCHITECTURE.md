@@ -85,7 +85,8 @@ src/
                  shell/    top_strip, left_panel, ribbon, status_bar, selection, catalog,
                            chips, years, tags, faces_block, model_block
                  screens/  grid, cards, album_cards (step 3); inspector, card_tags (step 4a);
-                           dupes, faces, albums, calendar, trash, integrity, viewer (steps 4b–5)
+                           viewer, viewer_media, viewer_parts, viewer_frame, viewer_face_panel
+                           (step 4b); dupes, faces, albums, calendar, trash, integrity (step 5)
                  dialogs/  settings/*, roots, export, album, limited
                  actions/  reload, index_roots, save_settings, the pass pump
 ```
@@ -226,6 +227,29 @@ entry is gone and the list falls 15 → 14; `date_source` and `LOCATION_HINT` ar
 12 762, and 22 560 in total, from 23 315. The window is identical — the frame tests pass without
 edits and the 192 `#[test]` functions are untouched. `cargo test` 367 + 3, clippy clean, `check.sh`
 163 / 0, `rust-analyzer diagnostics` 0 errors. Step 4a of step 4; the viewer is next.
+
+**After M27.6, step 4b (2026-11-29).** The viewer is five files in `src/ui/screens/`: `viewer.rs`
+(606) holds the list for paging (`viewer_ids`), `open_viewer`, `viewer_step`, `viewer_goto`,
+`face_focus_for`, `set_series`, `viewer_series`, the orchestrator `viewer_modal` (158),
+`viewer_advance` (37) and `viewer_apply` (115), with the four per-frame records `ViewerActions`,
+`ViewerView`, `ViewerMedia` and `ViewerCtx`; `viewer_media.rs` (397) the photo queue
+(`request_photo`, `pump_photo`, `request_around`, `prefetch_photo`, `trim_photo_cache`,
+`poll_photo`), the player (`start_video_playback`, `stop_video`, `poll_video`) and `viewer_load`
+(101: the frame, the stale frame, the thumbnail, the player frame and the faces);
+`viewer_parts.rs` (533) the chrome and the bars — `viewer_header` (45), `viewer_tools` (106),
+`viewer_body` (110), `viewer_playback_bar` (152) and `viewer_video_error_card` (91);
+`viewer_frame.rs` (367) the drawing — `draw_viewer_image` (109), `one_to_one_zoom`,
+`rotated_size`, `paint_frame`, `rotate_rect`, `paint_face_chips` (75), `draw_series_strip` (86)
+and `clamp_pan`; `viewer_face_panel.rs` (180) the face panel (160). The 855-line `viewer_modal` is
+gone: the header, the tools, the body and the playback bar are functions, each under the 200-line
+budget, and its `BUDGET_EXEMPT` entry is gone too — the list falls 14 → 13. `app.rs` is **10 159**
+production lines, from 12 007, and 20 712 in total, from 22 560. `Viewer`, `ViewerTextures`,
+`ViewerFrame`, `FaceFocus`, `StripItem` and `VideoError` are `pub(crate)` and the moved methods
+`pub(crate)`, so no call site or test body changed; `Viewer` gained `Clone`, so the apply pass
+writes the viewer back without a move. The window is identical — the frame tests pass without
+edits and the 192 `#[test]` functions are untouched. `cargo test` 367 + 3, clippy clean, `check.sh`
+175 / 0, `rust-analyzer diagnostics` 0 errors. Step 4 of six is closed; the screens (step 5) are
+next.
 
 ## Indexing flow
 

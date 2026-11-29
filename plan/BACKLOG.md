@@ -3022,6 +3022,18 @@ lines, 23 315 → 22 560 in total. `date_source` and `LOCATION_HINT` are `pub(su
 methods `pub(crate)`; the frame tests pass unchanged; `cargo test` 367 + 3, clippy clean,
 `check.sh` 163 / 0, `rust-analyzer diagnostics` 0 errors.
 
+**Step 4b (2026-11-29).** The viewer left `app.rs` for five files in `src/ui/screens/`:
+`viewer.rs` (606: the list for paging, `open_viewer`, the steps, the series of the day,
+`face_focus_for`, `viewer_modal` (158), `viewer_advance`, `viewer_apply`, and the per-frame records
+`ViewerActions`, `ViewerView`, `ViewerMedia`, `ViewerCtx`), `viewer_media.rs` (397: the photo queue,
+the player, `viewer_load`), `viewer_parts.rs` (533: the header, the tools, the body, the playback
+bar, the refused-video card), `viewer_frame.rs` (367: `draw_viewer_image`, the turn, the face
+chips, the series strip, `clamp_pan`) and `viewer_face_panel.rs` (180). The 855-line
+`viewer_modal` became functions under 200 lines, so its `BUDGET_EXEMPT` entry is gone and the list
+falls 14 → 13. `app.rs`: 12 007 → 10 159 production lines, 22 560 → 20 712 in total. `Viewer` is
+`Clone` and the viewer structs and methods are `pub(crate)`; the frame tests pass unchanged;
+`cargo test` 367 + 3, clippy clean, `check.sh` 175 / 0, `rust-analyzer diagnostics` 0 errors.
+
 **M27.7 — the workspace: seven crates that make the layer map a compile error.**
 **Goal.** The rules of `AGENTS.md` §3 stop being conventions: a crate cannot see what it must not.
 **Acceptance criteria.**

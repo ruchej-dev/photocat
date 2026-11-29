@@ -1,8 +1,13 @@
 //! The screens of the window (M27.6): the grid and the cells it is built from, the inspector
-//! with the file card, and later the viewer and one file per screen.
+//! with the file card, the full-screen viewer, and later one file per screen.
 
 pub(crate) mod album_cards;
 pub(crate) mod card_tags;
 pub(crate) mod cards;
 pub(crate) mod grid;
 pub(crate) mod inspector;
+pub(crate) mod viewer;
+pub(crate) mod viewer_face_panel;
+pub(crate) mod viewer_frame;
+pub(crate) mod viewer_media;
+pub(crate) mod viewer_parts;

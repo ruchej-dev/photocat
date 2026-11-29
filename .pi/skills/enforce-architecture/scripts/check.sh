@@ -178,12 +178,13 @@ BUDGET_EXEMPT=(
   # shell (top strip, left panel, ribbon, status line, selection bar) into `ui/shell/`: → 13 969.
   # Step 3 moved the grid and the cells into `ui/screens/`: → 12 762. Step 4a moved the inspector
   # and the file card into `ui/screens/`: → 12 007; the card's content was split into the preview,
-  # the identity, the albums and the text, so the 656-line function is gone from the list.
-  "src/ui/app.rs|file|-|12007"
-  "src/ui/app.rs|impl|App|6634"
+  # the identity, the albums and the text, so the 656-line function is gone from the list. Step 4b
+  # moved the viewer into five files: → 10 159; `viewer_modal` was split into the header, the
+  # tools, the body, the playback bar and the apply pass, so the 855-line function is gone too.
+  "src/ui/app.rs|file|-|10159"
+  "src/ui/app.rs|impl|App|5136"
   "src/ui/app.rs|impl|eframe::App for App|2807"
   "src/ui/app.rs|fn|ui|2805"
-  "src/ui/app.rs|fn|viewer_modal|855"
   "src/ui/icon.rs|fn|paint_icon|475"
   "src/ui/app.rs|fn|roots_modal|374"
   "src/ui/app.rs|fn|draw|305"

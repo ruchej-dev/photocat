@@ -2548,6 +2548,18 @@ clippy чисто, `check.sh` 158 / 0, `rust-analyzer diagnostics` 0 ошибо�
 перенесённые методы — `pub(crate)`; кадровые тесты проходят без правок; `cargo test` 367 + 3,
 clippy чисто, `check.sh` 163 / 0, `rust-analyzer diagnostics` 0 ошибок.
 
+**Шаг 4b (2026-11-29).** Просмотр ушёл из `app.rs` в пять файлов `src/ui/screens/`:
+`viewer.rs` (606: список для листания, `open_viewer`, шаги, серия дня, `face_focus_for`,
+`viewer_modal` (158), `viewer_advance`, `viewer_apply` и покадровые записи `ViewerActions`,
+`ViewerView`, `ViewerMedia`, `ViewerCtx`), `viewer_media.rs` (397: очередь снимков, плеер,
+`viewer_load`), `viewer_parts.rs` (533: заголовок, инструменты, тело, панель воспроизведения,
+карточка отказа видео), `viewer_frame.rs` (367: `draw_viewer_image`, поворот, рамки лиц, полоса
+серии, `clamp_pan`) и `viewer_face_panel.rs` (180). Функция `viewer_modal` в 855 строк стала
+функциями меньше 200 строк, поэтому её запись в `BUDGET_EXEMPT` ушла и список сократился с 14 до
+13. `app.rs`: 12 007 → 10 159 рабочих строк, 22 560 → 20 712 всего. `Viewer` — `Clone`,
+структуры и методы просмотра — `pub(crate)`; кадровые тесты проходят без правок; `cargo test`
+367 + 3, clippy чисто, `check.sh` 175 / 0, `rust-analyzer diagnostics` 0 ошибок.
+
 **M27.7 — воркспейс: семь крейтов, которые делают карту слоёв ошибкой компиляции.**
 1. `Cargo.toml` становится виртуальным манифестом воркспейса; появляются
    `crates/photocat-{core,data,engine,ml,player,ui,cli}` и `crates/photocat` (бинарник) с

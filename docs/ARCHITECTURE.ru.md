@@ -79,7 +79,8 @@ src/
                  shell/    top_strip, left_panel, ribbon, status_bar, selection, catalog,
                            chips, years, tags, faces_block, model_block
                  screens/  grid, cards, album_cards (шаг 3); inspector, card_tags (шаг 4a);
-                           dupes, faces, albums, calendar, trash, integrity, viewer (шаги 4b–5)
+                           viewer, viewer_media, viewer_parts, viewer_frame, viewer_face_panel
+                           (шаг 4b); dupes, faces, albums, calendar, trash, integrity (шаг 5)
                  dialogs/  settings/*, roots, export, album, limited
                  actions/  reload, index_roots, save_settings, насос проходов
 ```
@@ -220,6 +221,28 @@ src/
 то же — кадровые тесты проходят без правок, 192 функции `#[test]` не тронуты. `cargo test` 367 + 3,
 clippy чисто, `check.sh` 163 / 0, `rust-analyzer diagnostics` 0 ошибок. Шаг 4a из шага 4; следующий —
 просмотр.
+
+**После M27.6, шаг 4b (2026-11-29).** Просмотр — пять файлов в `src/ui/screens/`: `viewer.rs` (606)
+держит список для листания (`viewer_ids`), `open_viewer`, `viewer_step`, `viewer_goto`,
+`face_focus_for`, `set_series`, `viewer_series`, оркестратор `viewer_modal` (158),
+`viewer_advance` (37) и `viewer_apply` (115) с четырьмя покадровыми записями `ViewerActions`,
+`ViewerView`, `ViewerMedia` и `ViewerCtx`; `viewer_media.rs` (397) — очередь снимков
+(`request_photo`, `pump_photo`, `request_around`, `prefetch_photo`, `trim_photo_cache`,
+`poll_photo`), плеер (`start_video_playback`, `stop_video`, `poll_video`) и `viewer_load` (101:
+кадр, прошлый резкий кадр, миниатюра, кадр плеера и лица); `viewer_parts.rs` (533) — обвязка и
+полосы: `viewer_header` (45), `viewer_tools` (106), `viewer_body` (110), `viewer_playback_bar`
+(152) и `viewer_video_error_card` (91); `viewer_frame.rs` (367) — рисование:
+`draw_viewer_image` (109), `one_to_one_zoom`, `rotated_size`, `paint_frame`, `rotate_rect`,
+`paint_face_chips` (75), `draw_series_strip` (86) и `clamp_pan`; `viewer_face_panel.rs` (180) —
+панель лиц (160). Функции `viewer_modal` в 855 строк больше нет: заголовок, инструменты, тело и
+панель воспроизведения — отдельные функции, каждая в бюджете 200 строк, и её запись в
+`BUDGET_EXEMPT` тоже ушла — список сократился с 14 до 13. В `app.rs` — **10 159** рабочих строк
+вместо 12 007 и 20 712 всего вместо 22 560. `Viewer`, `ViewerTextures`, `ViewerFrame`, `FaceFocus`,
+`StripItem` и `VideoError` — `pub(crate)`, перенесённые методы — `pub(crate)`, поэтому ни одно
+место вызова и ни одно тело теста не изменились; `Viewer` получил `Clone`, чтобы проход записи
+возвращал его без перемещения. Окно то же — кадровые тесты проходят без правок, 192 функции
+`#[test]` не тронуты. `cargo test` 367 + 3, clippy чисто, `check.sh` 175 / 0,
+`rust-analyzer diagnostics` 0 ошибок. Шаг 4 из шести закрыт; следующий — экраны (шаг 5).
 
 ## Поток индексации
 

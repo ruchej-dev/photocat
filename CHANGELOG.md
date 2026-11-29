@@ -63,6 +63,10 @@ maintainer needs. A release takes the `[Unreleased]` section, gives it a version
 - The inspector is a file: the right panel and the file card (the preview, the shooting
   parameters, the albums and the text) live in `ui/screens/inspector.rs`, the tag blocks of the
   card in `ui/screens/card_tags.rs`; the window is identical [M27.6].
+- The viewer is a folder: the full screen — the steps, the series, the photo queue, the player,
+  the header, the tools, the playback bar, the drawing and the face panel — lives in
+  `ui/screens/viewer.rs`, `viewer_media.rs`, `viewer_parts.rs`, `viewer_frame.rs` and
+  `viewer_face_panel.rs`; the window is identical [M27.6].
 
 ## [0.1.0] — the first release, 2026-11-29
 

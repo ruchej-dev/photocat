@@ -22,10 +22,10 @@ done:M27.3 (`db.rs` is a folder by subject; the schema, `SCHEMA_VERSION`, `open`
 `db/schema.rs`) → done:M27.4 (`i18n.rs` is a folder: `lang.rs`, `table.rs` and `terms/` by screen
 area) → done:M27.5 (`organize/`, `verify/`, `player/`, `embed/` and `faces/` are folders; no call
 site changed) →
-doing:M27.6 (step 4 of 6: the inspector and the file card — the right panel, the preview, the
-shooting parameters, the albums, the tags and the text — leave `app.rs` for `ui/screens/`; the
-window is identical; steps 1–3 moved the theme, the text, the icons, the buttons, the image helpers,
-the widgets and the frame metrics, then the shell, then the grid and the cells) → planned:M27.7–M27.8 (modules first, then seven crates); the product builds the 2026-11-27 plan asked
+doing:M27.6 (step 5 of 6: the screens — `dupes`, `faces`, `albums`, `calendar`, `trash` and
+`integrity` — leave `app.rs` for `ui/screens/`; the window is identical; steps 1–4 moved the
+theme, the text, the icons, the buttons, the image helpers, the widgets and the frame metrics, then
+the shell, then the grid and the cells, then the inspector and the viewer) → planned:M27.7–M27.8 (modules first, then seven crates); the product builds the 2026-11-27 plan asked
 for (ADR 0056) shipped as the release pipeline of 2026-11-29 — ADR 0053 and 0054 — with one
 difference: the man page is still missing.
 → done:M28.3 (AUR: the PKGBUILD AUR carries is built from the release tarball with a real checksum, `push-to-aur.sh` commits the PKGBUILD and its `.SRCINFO`, and the name `photocat` was free; the channel: an `announce` job posts a plain-text message with the version and the release link, guarded by two secrets) → released:0.1.0 (2026-11-29 — the tag `v0.1.0` published a `.deb` 19 616 072 B, an Arch package
@@ -38,7 +38,27 @@ binary 69.1 MiB, the `.deb` 18.7 MiB, and `ort` no longer drags OpenSSL into the
 
 ## Where we are
 
-**M27.6 — `app.rs` becomes `ui/`, step 4 (in progress).** The inspector left `app.rs` for
+**M27.6 — `app.rs` becomes `ui/`, step 5 (in progress).** Step 4 is closed: the inspector, the
+file card and the viewer left `app.rs` for `ui/screens/` (4a and 4b). Next are the screens —
+`dupes`, `faces`, `albums`, `calendar`, `trash` and `integrity` — and then the dialogs (step 6).
+The window stays identical at every move.
+
+**M27.6, step 4b (done).** The viewer left `app.rs` for five files in `ui/screens/`: `viewer.rs`
+(606: the list for paging, `open_viewer`, the steps, the series of the day, `face_focus_for`, the
+orchestrator `viewer_modal` (158), `viewer_advance` and `viewer_apply`, with the per-frame records
+`ViewerActions`, `ViewerView`, `ViewerMedia` and `ViewerCtx`), `viewer_media.rs` (397: the photo
+queue, the player and `viewer_load`), `viewer_parts.rs` (533: the header, the tools, the body, the
+playback bar and the refused-video card), `viewer_frame.rs` (367: `draw_viewer_image`, the turn,
+the face chips, the series strip and `clamp_pan`) and `viewer_face_panel.rs` (180). The 855-line
+`viewer_modal` is gone — the header, the tools, the body and the playback bar are functions under
+the 200-line budget — so its `BUDGET_EXEMPT` entry is gone too and the list falls 14 → 13. `app.rs`
+is **10 159** production lines, from 12 007, and 20 712 in total, from 22 560. The viewer structs
+and the moved methods are `pub(crate)`; `Viewer` gained `Clone`, so the apply pass writes it back
+without a move. The window is identical: the frame tests pass without edits and the 192 `#[test]`
+functions are untouched. `cargo test` 367 + 3, clippy clean, `check.sh` 175 / 0,
+`rust-analyzer diagnostics` 0 errors. Step 4 of six is closed; step 5 (the screens) is next.
+
+**M27.6, step 4a (done).** The inspector left `app.rs` for
 `ui/screens/`: `inspector.rs` (551: `details_panel` and the 44 px band, `file_card` and the one
 `file_card_content` entry, `card_preview`, `card_identity`, `card_albums`, `card_text` with
 `highlight_job`) and `card_tags.rs` (278: `card_ai_tags`, `card_own_tags`). The 656-line card
@@ -46,8 +66,7 @@ function became five, each under the 200-line budget, so its `BUDGET_EXEMPT` ent
 list falls 15 → 14. `app.rs` is **12 007** production lines, from 12 762, and 22 560 in total, from
 23 315. The window is identical: the frame tests (`window_frame`, `dialog_parts`) pass without
 edits and the 192 `#[test]` functions are untouched. `cargo test` 367 + 3, clippy clean, `check.sh`
-163 / 0, `rust-analyzer diagnostics` 0 errors. Step 4b (the viewer) is next; steps 5–6 (the
-screens, the dialogs) are open.
+163 / 0, `rust-analyzer diagnostics` 0 errors. Step 4a of step 4; the viewer was next.
 
 **M27.6, step 3 (done).** The grid and the cells left `app.rs` for `ui/screens/`: `grid.rs` (282:
 `draw_files` and the three cell views — `draw_tiles`, `draw_flow`, `draw_list` — with
