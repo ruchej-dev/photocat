@@ -4,7 +4,7 @@ use crate::db::{self, FileRow, Progress};
 use crate::dupes::{self, Group};
 use crate::embed;
 use crate::faces;
-use crate::i18n::{self, t, Lang};
+use crate::i18n::{self, t};
 use crate::index;
 use crate::ocr;
 use crate::organize;
@@ -16,32 +16,37 @@ use crate::ui::buttons::*;
 use crate::ui::frame::*;
 use crate::ui::icon::*;
 use crate::ui::image::*;
-use crate::ui::screens::album_cards::{
-    album_card_size, album_cards_of, album_row_height, album_sort_label, draw_album_cards,
-};
 pub(crate) use crate::ui::screens::cards::caption_name;
 #[cfg(test)]
 pub(crate) use crate::ui::screens::viewer_frame::{
     clamp_pan, one_to_one_zoom, rotate_rect, rotated_size,
 };
 use crate::ui::screens::cards::FaceCells;
+use crate::ui::screens::album_tree::album_label;
+use crate::ui::screens::albums::{albums_body, AlbumsCtx};
 use crate::ui::screens::dupes::dupes_body;
 use crate::ui::screens::people::{faces_body, FaceSettingsPress, FacesCtx};
 use crate::ui::screens::grid::draw_files;
+pub(super) use crate::ui::screens::albums::{AlbumAction, AlbumDialog};
 pub(super) use crate::ui::screens::dupes::DupesPress;
 pub(super) use crate::ui::screens::integrity::{
     IntegrityJob, IntegrityOutcome, IntegrityReply,
 };
 #[cfg(test)]
 pub(super) use crate::ui::screens::integrity::IntegrityPlan;
-use crate::ui::shell::chips::{shorten, FilterClear};
+use crate::ui::shell::chips::FilterClear;
 use crate::ui::shell::ribbon::{ribbon, RibbonState};
 use crate::ui::shell::selection::selection_bar;
 use crate::ui::text::*;
 use crate::ui::theme::*;
 use crate::ui::widgets::*;
 #[cfg(test)]
-use crate::ui::screens::album_cards::{album_date, cover_cells, draw_album_cell, paint_cover_mosaic};
+use crate::ui::screens::album_cards::{
+    album_card_size, album_cards_of, album_date, album_row_height, cover_cells, draw_album_cell,
+    paint_cover_mosaic,
+};
+#[cfg(test)]
+use crate::ui::shell::chips::shorten;
 #[cfg(test)]
 use crate::ui::screens::cards::draw_cell;
 #[cfg(test)]
@@ -267,43 +272,6 @@ impl SettingsTab {
             },
         )
     }
-}
-
-/// What the album dialog does (M19): create, rename, move or delete.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(super) enum AlbumDialog {
-    New,
-    Sub,
-    Rename,
-    Move,
-    Delete,
-}
-
-impl AlbumDialog {
-    fn title(self, lang: Lang) -> &'static str {
-        match self {
-            AlbumDialog::New => t(lang, "New album"),
-            AlbumDialog::Sub => t(lang, "New sub-album"),
-            AlbumDialog::Rename => t(lang, "Rename the album"),
-            AlbumDialog::Move => t(lang, "Move the album"),
-            AlbumDialog::Delete => t(lang, "Delete the album?"),
-        }
-    }
-}
-
-/// An action of the "Albums" panel: applied after the frame, when the texture borrows are
-/// released (`M19`). The dialogs open separately.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(super) enum AlbumAction {
-    Select(i64),
-    /// Back to the root: the cards of the top level albums (M22.20).
-    Root,
-    Up,
-    Down,
-    AddPicked,
-    RemovePicked,
-    FileUp,
-    FileDown,
 }
 
 /// The "add photos to an album" dialog (M22.20). It is the one path for adding a photo: from the
@@ -602,192 +570,6 @@ fn draw_sticky_month(ui: &mut egui::Ui, viewport: egui::Rect, heads: &[MonthHead
 }
 
 /// The album path in the tree over the loaded nodes: "Dacha 2024 / May".
-fn album_label(albums: &[db::AlbumNode], id: i64) -> String {
-    let mut names = Vec::new();
-    let mut at = id;
-    for _ in 0..256 {
-        let Some(node) = albums.iter().find(|n| n.id == at) else {
-            break;
-        };
-        names.push(node.name.clone());
-        if node.parent_id == 0 {
-            break;
-        }
-        at = node.parent_id;
-    }
-    names.reverse();
-    names.join(" / ")
-}
-
-/// Whether a node is visible at the current collapsing: all its parents are expanded.
-fn album_visible(albums: &[db::AlbumNode], node: &db::AlbumNode, expanded: &BTreeSet<i64>) -> bool {
-    let mut parent = node.parent_id;
-    for _ in 0..256 {
-        if parent == 0 {
-            return true;
-        }
-        if !expanded.contains(&parent) {
-            return false;
-        }
-        let Some(up) = albums.iter().find(|n| n.id == parent) else {
-            return true;
-        };
-        parent = up.parent_id;
-    }
-    true
-}
-
-/// One row of the album tree (M22.24): a folder glyph, the name and the facts, in the selected
-/// tone of the screen. The whole row is one click target — the glyph is not a second, dead spot.
-fn album_tree_row(ui: &mut egui::Ui, text: &str, selected: bool) -> egui::Response {
-    let th = theme(ui);
-    let (rect, resp) = ui.allocate_exact_size(
-        egui::vec2(ui.available_width().max(60.0), 26.0),
-        egui::Sense::click(),
-    );
-    if ui.is_rect_visible(rect) {
-        let painter = ui.painter();
-        if selected {
-            painter.rect_filled(
-                rect,
-                egui::CornerRadius::same(RADIUS_CTRL as u8),
-                th.accent_soft,
-            );
-            painter.rect_filled(
-                egui::Rect::from_min_size(rect.min, egui::vec2(2.0, rect.height())),
-                0.0,
-                th.accent,
-            );
-        } else if resp.hovered() {
-            painter.rect_filled(
-                rect,
-                egui::CornerRadius::same(RADIUS_CTRL as u8),
-                th.card,
-            );
-        }
-        let color = if selected { th.accent } else { th.text };
-        let icon = if selected { th.accent } else { th.text_med };
-        paint_icon(
-            painter,
-            egui::pos2(rect.left() + 11.0, rect.center().y),
-            14.0 * 0.34,
-            Icon::Folder,
-            icon,
-        );
-        painter.with_clip_rect(rect.shrink(2.0)).text(
-            egui::pos2(rect.left() + 24.0, rect.center().y),
-            egui::Align2::LEFT_CENTER,
-            shorten(text, ((rect.width() - 30.0) / 7.0).max(6.0) as usize),
-            egui::FontId::proportional(14.0),
-            color,
-        );
-        if resp.hovered() {
-            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-        }
-    }
-    resp
-}
-
-/// The album tree: an indent by depth, a collapse triangle, the folder glyph and counters.
-/// Returns the selected node; a click on the triangle does not change the selection.
-fn draw_album_tree(
-    ui: &mut egui::Ui,
-    albums: &[db::AlbumNode],
-    selected: Option<i64>,
-    expanded: &mut BTreeSet<i64>,
-    lang: i18n::Lang,
-) -> Option<i64> {
-    let mut chosen = None;
-    for node in albums {
-        if !album_visible(albums, node, expanded) {
-            continue;
-        }
-        ui.horizontal(|ui| {
-            ui.add_space(node.depth as f32 * 14.0);
-            if node.subalbums > 0 {
-                let open = expanded.contains(&node.id);
-                if ui
-                    .add(egui::Button::new(if open { "▾" } else { "▸" }).small())
-                    .on_hover_text(if open {
-                        t(lang, "collapse the sub-albums")
-                    } else {
-                        t(lang, "expand the sub-albums")
-                    })
-                    .clicked()
-                {
-                    if open {
-                        expanded.remove(&node.id);
-                    } else {
-                        expanded.insert(node.id);
-                    }
-                }
-            } else {
-                ui.add_space(22.0);
-            }
-            let trashed = if node.trashed > 0 {
-                format!(" · {} in the trash", node.trashed)
-            } else {
-                String::new()
-            };
-            let text = i18n::fill(
-                lang,
-                "{} · {}{} · {} sub-albums · {}",
-                &[
-                    node.name.to_string(),
-                    i18n::count(lang, node.files as usize, "file"),
-                    trashed,
-                    node.subalbums.to_string(),
-                    db::human_in(lang, node.bytes).to_string(),
-                ],
-            );
-            let hint = if !node.note.trim().is_empty() {
-                node.note.clone()
-            } else if !node.covers.is_empty() {
-                t(lang, "open the album; the cover shows its first photos in order").to_string()
-            } else {
-                t(lang, "open the album").to_string()
-            };
-            if album_tree_row(ui, &text, selected == Some(node.id))
-                .on_hover_text(hint)
-                .clicked()
-            {
-                chosen = Some(node.id);
-            }
-        });
-    }
-    chosen
-}
-
-/// The header of an open album (M22.6): the name at 14 px and the facts of its card next to it —
-/// "N files · M sub-albums · size" in mono 11, with the app trash after them when it is not empty.
-fn album_header(ui: &mut egui::Ui, node: &db::AlbumNode, lang: i18n::Lang) {
-    let th = theme(ui);
-    let mut facts = format!(
-        "{} · {} · {}",
-        i18n::count(lang, node.files as usize, "file"),
-        i18n::count(lang, node.subalbums as usize, "sub_album"),
-        db::human_in(lang, node.bytes)
-    );
-    if node.trashed > 0 {
-        facts.push_str(&i18n::fill(
-            lang,
-            " · {} in the trash",
-            &[node.trashed.to_string()],
-        ));
-    }
-    ui.horizontal(|ui| {
-        ui.label(
-            egui::RichText::new(&node.name)
-                .size(14.0)
-                .strong()
-                .color(th.text),
-        );
-        ui.label(num(ui, facts, 11.0).color(th.text_med));
-    });
-}
-
-
-
 /// The language of a window that is about to open. On the very first launch it comes from the system
 /// locale and is stored once (`db::ensure_lang`), so the window, the CLI reports and the owner's
 /// later choice always agree — before M24.2 the GUI read the default English and stored nothing,
@@ -6889,438 +6671,35 @@ impl eframe::App for App {
                 }
             }
             View::Albums => {
-                // The control row of the screen (M22.20, the mock-up's `photocat_3`): the filter of
-                // the album names, their order, the cards-or-list look, and the one main action of
-                // the view with the accent. All of it is a look: the album order stays the data of
-                // the export.
-                ui.horizontal(|ui| {
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.spacing_mut().item_spacing.x = 6.0;
-                        if ui
-                            .add(WordButton::primary(
-                                Icon::CreateNewFolder,
-                                t(lang, "+ New album"),
-                            ))
-                            .on_hover_text(t(
-                                lang,
-                                "an album is data only: the files on disk do not change",
-                            ))
-                            .clicked()
-                        {
-                            album_dialog_request = Some(AlbumDialog::New);
-                        }
-                        let mut list = self.settings.album_list;
-                        for (value, icon, label) in [
-                            (false, Icon::GridView, t(lang, "Cards")),
-                            (true, Icon::ViewList, t(lang, "List")),
-                        ] {
-                            if ui
-                                .add(WordButton::picked(icon, label, list == value).compact())
-                                .on_hover_text(t(
-                                    lang,
-                                    "the album cards or rows, and its photos as tiles or a list",
-                                ))
-                                .clicked()
-                            {
-                                list = value;
-                            }
-                        }
-                        if list != self.settings.album_list {
-                            self.settings.album_list = list;
-                            view_save = true;
-                        }
-                        let mut sort = self.settings.album_sort;
-                        let resp = ui.add(WordButton::new(Icon::Sort, t(lang, "Sort")));
-                        egui::Popup::menu(&resp).show(|ui| {
-                            for value in db::AlbumSort::ALL {
-                                ui.selectable_value(&mut sort, value, album_sort_label(value, lang));
-                            }
-                            ui.label(
-                                egui::RichText::new(format!(
-                                    "{} {}",
-                                    t(lang, "now:"),
-                                    album_sort_label(sort, lang)
-                                ))
-                                .size(11.0)
-                                .color(dim(ui)),
-                            );
-                        });
-                        if sort != self.settings.album_sort {
-                            self.settings.album_sort = sort;
-                            view_save = true;
-                        }
-                        ui.add(
-                            egui::TextEdit::singleline(&mut self.album_filter)
-                                .hint_text(t(lang, "Filter the albums"))
-                                .desired_width(150.0),
-                        )
-                        .on_hover_text(t(lang, "a part of the album name"));
-                    });
-                });
-                ui.add_space(4.0);
-                let chosen: Option<db::AlbumNode> = album_selected
-                    .and_then(|id| albums.iter().find(|n| n.id == id).cloned());
-                // The breadcrumb: the way up from the open album, one press per level (M22.20).
-                if let Some(node) = &chosen {
-                    let mut crumbs: Vec<(i64, String)> = Vec::new();
-                    let mut at = node.parent_id;
-                    for _ in 0..256 {
-                        if at == 0 {
-                            break;
-                        }
-                        let Some(up) = albums.iter().find(|n| n.id == at) else {
-                            break;
-                        };
-                        crumbs.push((up.id, up.name.clone()));
-                        at = up.parent_id;
-                    }
-                    crumbs.reverse();
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = 4.0;
-                        if ui
-                            .add(WordButton::small(
-                                Icon::CollectionsBookmark,
-                                t(lang, "All albums"),
-                            ))
-                            .on_hover_text(t(lang, "the cards of the top level albums"))
-                            .clicked()
-                        {
-                            album_action = Some(AlbumAction::Root);
-                        }
-                        for (id, name) in &crumbs {
-                            ui.label(egui::RichText::new("›").size(11.0).color(dim(ui)));
-                            if ui
-                                .add(WordButton::small(Icon::Folder, name))
-                                .on_hover_text(t(lang, "open the album"))
-                                .clicked()
-                            {
-                                album_action = Some(AlbumAction::Select(*id));
-                            }
-                        }
-                    });
-                    ui.add_space(2.0);
-                    ui.separator();
-                }
-                let Some(node) = chosen.clone() else {
-                    // The root of the albums: the cards of the top level, as in the mock-up. An
-                    // album without parents is what the owner sees first.
-                    if albums.is_empty() {
-                        ui.add_space(8.0);
-                        ui.label(
-                            t(
-                                lang,
-                                "Create the first album with “+ New album”: inside are the sub-albums and the photos in the order they will lie on disk.",
-                            ),
-                        );
-                        ui.label(
-                            egui::RichText::new(t(
-                                lang,
-                                "An album is a set of photos with an order and sub-albums. Data only: the files on disk do not change.",
-                            ))
-                            .size(11.0)
-                            .color(dim(ui)),
-                        );
-                        return;
-                    }
-                    let cards = album_cards_of(
-                        &albums,
-                        0,
-                        &self.album_filter,
-                        self.settings.album_sort,
-                    );
-                    if cards.is_empty() {
-                        ui.add_space(8.0);
-                        ui.label(i18n::fill(
-                            lang,
-                            "no album with the name “{}”",
-                            &[self.album_filter.trim().to_string()],
-                        ));
-                        if word_button(ui, Icon::Close, t(lang, "Reset the filter")).clicked() {
-                            self.album_filter.clear();
-                        }
-                        return;
-                    }
-                    let list = self.settings.album_list;
-                    egui::ScrollArea::vertical()
-                        .id_salt("album-root-cards")
-                        .auto_shrink([false, false])
-                        .show(ui, |ui| {
-                            if let Some(id) = draw_album_cards(
-                                ui,
-                                ctx,
-                                &mut cells,
-                                &cards,
-                                &items,
-                                self.tile_size,
-                                None,
-                                list,
-                                lang,
-                            ) {
-                                album_action = Some(AlbumAction::Select(id));
-                            }
-                        });
-                    return;
+                let mut albums_ctx = AlbumsCtx {
+                    lang,
+                    items: &items,
+                    albums: &albums,
+                    visible: &visible,
+                    ordered: &ordered,
+                    selected: album_selected,
+                    expanded: &mut album_expanded,
+                    browse: &mut album_browse,
+                    filter: &mut self.album_filter,
+                    list: &mut self.settings.album_list,
+                    sort: &mut self.settings.album_sort,
+                    picked: &self.picked,
+                    album_set: &self.album_set,
+                    selected_file: self.selected,
+                    tile: self.tile_size,
                 };
-                // The tree (M19) stays inside an album: there it is the nesting and the order the
-                // cards cannot show. The root of the albums is the card grid alone (M22.20).
-                ui.add_space(2.0);
-                egui::ScrollArea::vertical()
-                    .id_salt("album-tree")
-                    .max_height(190.0)
-                    .auto_shrink([false, true])
-                    .show(ui, |ui| {
-                        if let Some(id) =
-                            draw_album_tree(ui, &albums, album_selected, &mut album_expanded, lang)
-                        {
-                            album_action = Some(AlbumAction::Select(id));
-                        }
-                    });
-                ui.separator();
-                // M22.6: the open album is a card header — the name at 14 px and the facts of the
-                // card in mono 11 — over the action row of the album itself.
-                ui.add_space(4.0);
-                album_header(ui, &node, lang);
-                ui.add_space(2.0);
-                ui.horizontal_wrapped(|ui| {
-                    if word_button(ui, Icon::Add, t(lang, "+ Sub-album")).clicked() {
-                        album_dialog_request = Some(AlbumDialog::Sub);
-                    }
-                    if word_button(ui, Icon::Edit, t(lang, "Rename")).clicked() {
-                        album_dialog_request = Some(AlbumDialog::Rename);
-                    }
-                    if word_button(ui, Icon::MoveTo, t(lang, "Move to…")).clicked() {
-                        album_dialog_request = Some(AlbumDialog::Move);
-                    }
-                    if ui
-                        .add_enabled(
-                            node.position > 0,
-                            WordButton::new(Icon::ArrowUp, t(lang, "Up")),
-                        )
-                        .on_hover_text(t(lang, "move the album up among its siblings"))
-                        .clicked()
-                    {
-                        album_action = Some(AlbumAction::Up);
-                    }
-                    if ui
-                        .add_enabled(
-                            node.position + 1
-                                < albums
-                                    .iter()
-                                    .filter(|n| n.parent_id == node.parent_id)
-                                    .count() as i64,
-                            WordButton::new(Icon::ArrowDown, t(lang, "Down")),
-                        )
-                        .on_hover_text(t(lang, "move the album down among its siblings"))
-                        .clicked()
-                    {
-                        album_action = Some(AlbumAction::Down);
-                    }
-                    if ui
-                        .add(WordButton::new(Icon::Delete, t(lang, "Delete the album")))
-                        .on_hover_text(t(
-                            lang,
-                            "delete the rows of the album and its sub-albums; the files on disk stay",
-                        ))
-                        .clicked()
-                    {
-                        album_dialog_request = Some(AlbumDialog::Delete);
-                    }
-                });
-                let children =
-                    album_cards_of(&albums, node.id, &self.album_filter, self.settings.album_sort);
-                if !children.is_empty() {
-                    ui.add_space(6.0);
-                    ui.label(
-                        egui::RichText::new(t(lang, "Sub-albums"))
-                            .size(11.0)
-                            .color(dim(ui)),
-                    );
-                    // The cards scale with the "Tiles" slider, so a row of them can outgrow the
-                    // window: one row is always whole, two rows at most, the rest scrolls, and the
-                    // grid below keeps 220 px — many sub-albums must not hide the album's files.
-                    let card_h = if self.settings.album_list {
-                        album_row_height(self.tile_size)
-                    } else {
-                        album_card_size(self.tile_size).y
-                    };
-                    let room = (ui.available_height() - 220.0).clamp(card_h, card_h * 2.0 + TILE_GAP);
-                    let list = self.settings.album_list;
-                    egui::ScrollArea::vertical()
-                        .id_salt("album-cards")
-                        .max_height(room)
-                        .auto_shrink([false, true])
-                        .show(ui, |ui| {
-                            if let Some(id) = draw_album_cards(
-                                ui,
-                                ctx,
-                                &mut cells,
-                                &children,
-                                &items,
-                                self.tile_size,
-                                album_selected,
-                                list,
-                                lang,
-                            ) {
-                                album_action = Some(AlbumAction::Select(id));
-                            }
-                        });
+                let press = albums_body(ui, ctx, &mut cells, &mut albums_ctx);
+                if let Some(action) = press.action {
+                    album_action = Some(action);
                 }
-                ui.add_space(6.0);
-                ui.separator();
-                ui.horizontal_wrapped(|ui| {
-                    // "All files" inside an album — a temporary look to gather photos into an album:
-                    // otherwise the selection lives only in that grid (M18).
-                    if ui
-                        .add(WordButton::picked(
-                            Icon::CollectionsBookmark,
-                            t(lang, "In the album"),
-                            !album_browse,
-                        ))
-                        .on_hover_text(t(lang, "the photos of this album in its order"))
-                        .clicked()
-                    {
-                        album_browse = false;
-                    }
-                    if ui
-                        .add(WordButton::picked(
-                            Icon::PhotoLibrary,
-                            t(lang, "All files"),
-                            album_browse,
-                        ))
-                        .on_hover_text(
-                            t(
-                                lang,
-                                "a temporary look at the whole archive: pick photos and press “Add the picked ones”",
-                            ),
-                        )
-                        .clicked()
-                    {
-                        album_browse = true;
-                    }
-                    ui.separator();
-                    let picked_now = self.picked.len();
-                    if ui
-                        .add_enabled(
-                            picked_now > 0,
-                            WordButton::new(
-                                Icon::Add,
-                                i18n::fill(
-                                    lang,
-                                    "Add the picked ones ({})",
-                                    &[picked_now.to_string()],
-                                ),
-                            ),
-                        )
-                        .on_hover_text(t(
-                            lang,
-                            "add the marked photos to the end of the album; a repeat does not duplicate rows",
-                        ))
-                        .clicked()
-                    {
-                        album_action = Some(AlbumAction::AddPicked);
-                    }
-                    let in_album = self
-                        .picked
-                        .iter()
-                        .filter(|id| self.album_set.contains(id))
-                        .count();
-                    if ui
-                        .add_enabled(
-                            in_album > 0,
-                            WordButton::new(
-                                Icon::Remove,
-                                i18n::fill(
-                                    lang,
-                                    "Remove from the album ({})",
-                                    &[in_album.to_string()],
-                                ),
-                            ),
-                        )
-                        .on_hover_text(t(
-                            lang,
-                            "the album rows go away; the files on disk do not change",
-                        ))
-                        .clicked()
-                    {
-                        album_action = Some(AlbumAction::RemovePicked);
-                    }
-                    let file_in_album =
-                        self.selected.is_some_and(|id| self.album_set.contains(&id));
-                    if ui
-                        .add_enabled(
-                            file_in_album,
-                            WordButton::new(Icon::ArrowUp, t(lang, "File up")),
-                        )
-                        .on_hover_text(t(lang, "move the selected photo up in the album order"))
-                        .clicked()
-                    {
-                        album_action = Some(AlbumAction::FileUp);
-                    }
-                    if ui
-                        .add_enabled(
-                            file_in_album,
-                            WordButton::new(Icon::ArrowDown, t(lang, "File down")),
-                        )
-                        .on_hover_text(t(lang, "move the selected photo down in the album order"))
-                        .clicked()
-                    {
-                        album_action = Some(AlbumAction::FileDown);
-                    }
-                    if ui
-                        .add(WordButton::new(Icon::Download, t(lang, "Export to disk…")))
-                        .on_hover_text(
-                            t(
-                                lang,
-                                "file copies into a folder: the structure and order as in the album; nothing in the target is overwritten",
-                            ),
-                        )
-                        .clicked()
-                    {
-                        album_export_request = Some(node.id);
-                    }
-                });
-                if album_browse {
-                    ui.label(
-                        egui::RichText::new(
-                            t(
-                                lang,
-                                "A temporary look: the grid shows the whole archive. Pick photos and press “Add the picked ones”.",
-                            ),
-                        )
-                        .size(11.0)
-                        .color(dim(ui)),
-                    );
+                if let Some(dialog) = press.dialog {
+                    album_dialog_request = Some(dialog);
                 }
-                ui.add_space(4.0);
-                if visible.is_empty() {
-                    ui.add_space(8.0);
-                    ui.label(if album_browse {
-                        t(lang, "The archive has no photos under the current filter.")
-                    } else if node.files == 0 {
-                        t(
-                            lang,
-                            "The album has no files yet — switch to “All files”, pick photos and press “Add the picked ones”.",
-                        )
-                    } else {
-                        t(lang, "Every file of the album is in the app trash — restore them or remove the rows.")
-                    });
-                    return;
+                if let Some(id) = press.export {
+                    album_export_request = Some(id);
                 }
-                let bg = ui.interact(
-                    ui.available_rect_before_wrap(),
-                    egui::Id::unique("album-grid-empty"),
-                    egui::Sense::click(),
-                );
-                egui::ScrollArea::vertical()
-                    .id_salt("album-grid")
-                    .auto_shrink([false, false])
-                    .show(ui, |ui| {
-                        let row: Vec<&FileRow> = ordered.iter().map(|&i| &items[i]).collect();
-                        draw_files(ui, ctx, &mut cells, &row);
-                    });
-                if bg.clicked() && cells.clicked.is_none() {
-                    empty_click = true;
-                }
+                view_save |= press.save;
+                empty_click |= press.empty_click;
             }
             View::Dupes => {
                 dupes_press = dupes_body(ui, ctx, &items, &groups, &mut self.max_dist, &mut cells, lang);

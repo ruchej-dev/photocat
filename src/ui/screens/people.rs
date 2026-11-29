@@ -76,8 +76,8 @@ pub(crate) fn faces_body(
                 // download, the three thresholds and the two passes stand above the groups they
                 // act on, not in the panel that is the map of the application. The block reports
                 // the press, and the frame applies it once the tiles release their borrows.
-                let model_here = faces::model_present(&app.settings);
-                let model_bytes = faces::model_bytes(&app.settings);
+                let model_here = faces::model_present(app.settings);
+                let model_bytes = faces::model_bytes(app.settings);
                 // The count of what the matching sliders would do starts off the UI thread once
                 // the tiles release their borrow, whenever the thresholds are open and the count
                 // is stale (M26.16).
@@ -93,7 +93,7 @@ pub(crate) fn faces_body(
                     threshold: &mut app.settings.face_threshold,
                     match_at: &mut app.settings.face_match,
                     match_margin: &mut app.settings.face_match_margin,
-                    consent: &mut app.consent,
+                    consent: app.consent,
                     model_here,
                     model_bytes,
                     downloading: app.download_running,

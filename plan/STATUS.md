@@ -38,8 +38,8 @@ binary 69.1 MiB, the `.deb` 18.7 MiB, and `ort` no longer drags OpenSSL into the
 
 **M27.6 — `app.rs` becomes `ui/`, step 5 (in progress).** Step 4 is closed: the inspector, the
 file card and the viewer left `app.rs` for `ui/screens/` (4a and 4b). Step 5a moved the
-"Integrity" screen, 5b the "Trash" one, 5c "Duplicates & series" and 5d "People"; next are
-`albums` and `calendar`, and then the
+"Integrity" screen, 5b the "Trash" one, 5c "Duplicates & series", 5d "People" and 5e "Albums";
+next is `calendar`, and then the
 dialogs (step 6). The window stays identical at every move.
 
 **The queue after M27.8 (planned 2026-11-30).** `plan/BACKLOG.md` § "The queue after the
@@ -65,6 +65,15 @@ four skills are deleted, every English document lost its "Russian version" line,
 `src/i18n/terms/`, the CLI help and report strings, `CHANGELOG.ru.md`, `README.ru.md`,
 `docs/index.ru.md`, the package readme and the channel post — because nothing reads a development
 document in Russian except the owner, who reads the source in English.
+
+**M27.6, step 5e (done).** The "Albums" screen left `app.rs` for `ui/screens/albums.rs` (526:
+`AlbumDialog`, `AlbumAction`, `AlbumsCtx`, `AlbumsPress` and the body — the control row, the
+breadcrumb, the root cards, the tree, the album actions and the photos in album order) and
+`ui/screens/album_tree.rs` (197: `album_label`, `album_visible`, `album_tree_row`,
+`draw_album_tree` and `album_header`). The tree stayed a file of its own, so both files keep the
+budget. `app.rs` is **7 848** production lines, from 8 469. The window is identical: the frame
+tests pass without edits. `cargo test` 367 + 3, clippy clean, `check.sh` 197 / 0,
+`rust-analyzer diagnostics` 0 errors. Step 5 of six; `calendar` is the last screen.
 
 **M27.6, step 5d (done).** The "People" screen left `app.rs` for two files: `ui/screens/faces.rs`
 (409: `FaceSettingsPress` and `FaceSettings` — the model, the counters, the passes and the tuning;
