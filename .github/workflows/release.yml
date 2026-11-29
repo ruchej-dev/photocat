@@ -307,11 +307,17 @@ jobs:
           # holds the English source of the same text (AGENTS.md §6).
           sed -e "s|@VERSION@|$VERSION|g" -e "s|@URL@|$URL|g" \
             packaging/telegram/message.ru.md > /tmp/message.txt
-          curl --fail-with-body --silent --show-error \
+          # The answer is printed either way: "chat not found" and "bot is not a member of the
+          # channel" are the two failures that happen here, and both are in the body.
+          CODE=$(curl --silent --show-error -o /tmp/telegram.json -w '%{http_code}' \
             -X POST "https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/sendMessage" \
             --data-urlencode "chat_id=$TELEGRAM_CHAT_ID" \
-            --data-urlencode "text@/tmp/message.txt" > /tmp/telegram.json
-          head -c 300 /tmp/telegram.json
+            --data-urlencode "text@/tmp/message.txt")
+          head -c 500 /tmp/telegram.json; echo
+          if [ "$CODE" != "200" ]; then
+            echo "Telegram answered $CODE — the token or the chat id is wrong, or the bot is not an administrator of the channel" >&2
+            exit 1
+          fi
 
   release:
     name: Publish the GitHub release
