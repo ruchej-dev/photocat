@@ -305,6 +305,13 @@ jobs:
           # A chat id pasted from a phone often carries a space or a newline; Telegram answers
           # "chat not found" to both, and the difference is invisible in the secret.
           TELEGRAM_CHAT_ID=$(printf '%s' "$TELEGRAM_CHAT_ID" | tr -d '[:space:]')
+          # A public channel is addressed as `@username`; the `@` is what makes Telegram look the
+          # name up instead of reading a number, and it is the one character people leave out.
+          case "$TELEGRAM_CHAT_ID" in
+            @*|-*|[0-9]*) ;;
+            *) echo "TELEGRAM_CHAT_ID has no '@' or '-': reading it as the channel @$TELEGRAM_CHAT_ID"
+               TELEGRAM_CHAT_ID="@$TELEGRAM_CHAT_ID" ;;
+          esac
           URL="https://github.com/$GITHUB_REPOSITORY/releases/tag/v$VERSION"
           # The channel is Russian, so the Russian variant is the one that goes out; `message.md`
           # holds the English source of the same text (AGENTS.md §6).
