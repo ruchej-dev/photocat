@@ -176,13 +176,14 @@ BUDGET_EXEMPT=(
   # M27.6 step 1 moved the theme, the icons, the buttons, the widgets, the text helpers, the image
   # helpers and the frame metrics out of app.rs: 18 384 → 16 397 production lines. Step 2 moved the
   # shell (top strip, left panel, ribbon, status line, selection bar) into `ui/shell/`: → 13 969.
-  # Step 3 moved the grid and the cells into `ui/screens/`: → 12 762.
-  "src/ui/app.rs|file|-|12762"
-  "src/ui/app.rs|impl|App|7348"
+  # Step 3 moved the grid and the cells into `ui/screens/`: → 12 762. Step 4a moved the inspector
+  # and the file card into `ui/screens/`: → 12 007; the card's content was split into the preview,
+  # the identity, the albums and the text, so the 656-line function is gone from the list.
+  "src/ui/app.rs|file|-|12007"
+  "src/ui/app.rs|impl|App|6634"
   "src/ui/app.rs|impl|eframe::App for App|2807"
   "src/ui/app.rs|fn|ui|2805"
   "src/ui/app.rs|fn|viewer_modal|855"
-  "src/ui/app.rs|fn|file_card_content|656"
   "src/ui/icon.rs|fn|paint_icon|475"
   "src/ui/app.rs|fn|roots_modal|374"
   "src/ui/app.rs|fn|draw|305"

@@ -60,6 +60,9 @@ maintainer needs. A release takes the `[Unreleased]` section, gives it a version
 - The grid and the cells are a folder: the three cell views live in `ui/screens/grid.rs`, the file
   and face tiles in `ui/screens/cards.rs` and the album cards in `ui/screens/album_cards.rs`; the
   window is identical [M27.6].
+- The inspector is a file: the right panel and the file card (the preview, the shooting
+  parameters, the albums and the text) live in `ui/screens/inspector.rs`, the tag blocks of the
+  card in `ui/screens/card_tags.rs`; the window is identical [M27.6].
 
 ## [0.1.0] — the first release, 2026-11-29
 

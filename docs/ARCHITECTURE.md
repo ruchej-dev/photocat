@@ -84,8 +84,8 @@ src/
   ui/            theme.rs, text.rs, icon.rs, buttons.rs, image.rs, widgets.rs, frame.rs, app.rs,
                  shell/    top_strip, left_panel, ribbon, status_bar, selection, catalog,
                            chips, years, tags, faces_block, model_block
-                 screens/  grid, cards, album_cards (step 3); inspector, dupes, faces, albums,
-                           calendar, trash, integrity, viewer (steps 4–5)
+                 screens/  grid, cards, album_cards (step 3); inspector, card_tags (step 4a);
+                           dupes, faces, albums, calendar, trash, integrity, viewer (steps 4b–5)
                  dialogs/  settings/*, roots, export, album, limited
                  actions/  reload, index_roots, save_settings, the pass pump
 ```
@@ -211,6 +211,21 @@ what it still calls, so no call site or test body changed. The window is identic
 pass without edits and the 192 `#[test]` functions are untouched. `cargo test` 367 + 3, clippy
 clean, `check.sh` 158 / 0, `rust-analyzer diagnostics` 0 errors. Step 3 of six; the inspector and
 the viewer are next.
+
+**After M27.6, step 4a (2026-11-29).** The inspector is `src/ui/screens/inspector.rs` (551 lines):
+`details_panel` (45) with the 44 px band and the "×", `file_card` (5), `file_card_content` (33) as
+the one entry, `card_preview` (85: the 4:3 well, the fitted snapshot and the corner badge),
+`card_identity` (162: the name and the size, the path, the actions, the shooting parameters and the
+checksum), `card_albums` (68) and `card_text` (72) with the OCR block and `highlight_job` (40). The
+tag blocks are `src/ui/screens/card_tags.rs` (278): `card_ai_tags` (155) with the confidence, the
+chips and the hidden ones, and `card_own_tags` (103) with the framed field. The 656-line
+`file_card_content` is five functions now, each under the 200-line budget, so its `BUDGET_EXEMPT`
+entry is gone and the list falls 15 → 14; `date_source` and `LOCATION_HINT` are `pub(super)` and
+`details_panel`, `open_viewer`, `album_pick_open`, `refresh_albums` and `start_ocr` are
+`pub(crate)`, so no call site or test body changed. `app.rs` is **12 007** production lines, from
+12 762, and 22 560 in total, from 23 315. The window is identical — the frame tests pass without
+edits and the 192 `#[test]` functions are untouched. `cargo test` 367 + 3, clippy clean, `check.sh`
+163 / 0, `rust-analyzer diagnostics` 0 errors. Step 4a of step 4; the viewer is next.
 
 ## Indexing flow
 

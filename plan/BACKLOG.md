@@ -3013,6 +3013,15 @@ grew by 69 lines. `caption_name` is re-exported from `app.rs`, so `ui/shell/cata
 change; the frame tests pass unchanged; `cargo test` 367 + 3, clippy clean, `check.sh` 158 / 0,
 `rust-analyzer diagnostics` 0 errors.
 
+**Step 4a (2026-11-29).** The inspector left `app.rs` for `src/ui/screens/`: `inspector.rs` (551:
+`details_panel`, `file_card` and the one `file_card_content` entry, `card_preview`, `card_identity`,
+`card_albums`, `card_text`, `highlight_job`) and `card_tags.rs` (278: `card_ai_tags`,
+`card_own_tags`). The 656-line card function became five, each under 200 lines, so the
+`BUDGET_EXEMPT` entry is gone and the list falls 15 → 14. `app.rs`: 12 762 → 12 007 production
+lines, 23 315 → 22 560 in total. `date_source` and `LOCATION_HINT` are `pub(super)`, the moved
+methods `pub(crate)`; the frame tests pass unchanged; `cargo test` 367 + 3, clippy clean,
+`check.sh` 163 / 0, `rust-analyzer diagnostics` 0 errors.
+
 **M27.7 — the workspace: seven crates that make the layer map a compile error.**
 **Goal.** The rules of `AGENTS.md` §3 stop being conventions: a crate cannot see what it must not.
 **Acceptance criteria.**

@@ -78,8 +78,8 @@ src/
   ui/            theme.rs, text.rs, icon.rs, buttons.rs, image.rs, widgets.rs, frame.rs, app.rs,
                  shell/    top_strip, left_panel, ribbon, status_bar, selection, catalog,
                            chips, years, tags, faces_block, model_block
-                 screens/  grid, cards, album_cards (шаг 3); inspector, dupes, faces, albums,
-                           calendar, trash, integrity, viewer (шаги 4–5)
+                 screens/  grid, cards, album_cards (шаг 3); inspector, card_tags (шаг 4a);
+                           dupes, faces, albums, calendar, trash, integrity, viewer (шаги 4b–5)
                  dialogs/  settings/*, roots, export, album, limited
                  actions/  reload, index_roots, save_settings, насос проходов
 ```
@@ -205,6 +205,21 @@ src/
 Окно то же — кадровые тесты проходят без правок, 192 функции `#[test]` не тронуты. `cargo test`
 367 + 3, clippy чисто, `check.sh` 158 / 0, `rust-analyzer diagnostics` 0 ошибок. Шаг 3 из шести;
 следующие — инспектор и просмотр.
+
+**После M27.6, шаг 4a (2026-11-29).** Инспектор — `src/ui/screens/inspector.rs` (551 строка):
+`details_panel` (45) с полосой 44 px и «×», `file_card` (5), `file_card_content` (33) как одна
+точка входа, `card_preview` (85: поле 4:3, вписанный снимок и плашка в углу), `card_identity`
+(162: имя и объём, путь, действия, параметры съёмки и контрольная сумма), `card_albums` (68) и
+`card_text` (72) с блоком OCR и `highlight_job` (40). Блоки тегов — `src/ui/screens/card_tags.rs`
+(278): `card_ai_tags` (155) с уверенностью, чипами и скрытыми тегами и `card_own_tags` (103) с
+рамкой поля. Функция `file_card_content` в 656 строк стала пятью функциями, каждая в бюджете 200
+строк, поэтому её запись в `BUDGET_EXEMPT` ушла и список сократился с 15 до 14; `date_source` и
+`LOCATION_HINT` — `pub(super)`, а `details_panel`, `open_viewer`, `album_pick_open`,
+`refresh_albums` и `start_ocr` — `pub(crate)`, поэтому ни одно место вызова и ни одно тело теста не
+изменились. В `app.rs` — **12 007** рабочих строк вместо 12 762 и 22 560 всего вместо 23 315. Окно
+то же — кадровые тесты проходят без правок, 192 функции `#[test]` не тронуты. `cargo test` 367 + 3,
+clippy чисто, `check.sh` 163 / 0, `rust-analyzer diagnostics` 0 ошибок. Шаг 4a из шага 4; следующий —
+просмотр.
 
 ## Поток индексации
 

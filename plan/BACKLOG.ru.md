@@ -2539,6 +2539,15 @@ diagnostics` 0 ошибок.
 `ui/shell/catalog.rs` не изменился; кадровые тесты проходят без правок; `cargo test` 367 + 3,
 clippy чисто, `check.sh` 158 / 0, `rust-analyzer diagnostics` 0 ошибок.
 
+**Шаг 4a (2026-11-29).** Инспектор ушёл из `app.rs` в `src/ui/screens/`: `inspector.rs` (551:
+`details_panel`, `file_card` и одна точка входа `file_card_content`, `card_preview`,
+`card_identity`, `card_albums`, `card_text`, `highlight_job`) и `card_tags.rs` (278:
+`card_ai_tags`, `card_own_tags`). Функция карточки в 656 строк стала пятью, каждая меньше 200
+строк, поэтому запись в `BUDGET_EXEMPT` ушла и список сократился с 15 до 14. `app.rs`: 12 762 →
+12 007 рабочих строк, 23 315 → 22 560 всего. `date_source` и `LOCATION_HINT` — `pub(super)`,
+перенесённые методы — `pub(crate)`; кадровые тесты проходят без правок; `cargo test` 367 + 3,
+clippy чисто, `check.sh` 163 / 0, `rust-analyzer diagnostics` 0 ошибок.
+
 **M27.7 — воркспейс: семь крейтов, которые делают карту слоёв ошибкой компиляции.**
 1. `Cargo.toml` становится виртуальным манифестом воркспейса; появляются
    `crates/photocat-{core,data,engine,ml,player,ui,cli}` и `crates/photocat` (бинарник) с
