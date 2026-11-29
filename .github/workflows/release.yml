@@ -84,7 +84,8 @@ jobs:
         run: |
           DEB=$(ls dist/photocat_*.deb)
           dpkg-deb --info "$DEB"
-          dpkg-deb --contents "$DEB" | head -20
+          dpkg-deb --contents "$DEB" > /tmp/contents.txt
+          head -20 /tmp/contents.txt
           apt-get install -y --no-install-recommends "$(realpath "$DEB")"
           photocat --help >/dev/null
           photocat doctor
@@ -176,6 +177,7 @@ jobs:
         run: cargo build --release --locked
 
       - name: Smoke test
+        shell: pwsh
         run: |
           .\target\release\photocat.exe --help | Out-Null
           .\target\release\photocat.exe doctor
@@ -213,7 +215,7 @@ jobs:
   # source (`docs/PACKAGING.md`).
   macos:
     name: macOS arm64 (.dmg, .tar.gz)
-    runs-on: macos-14
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
 
