@@ -77,6 +77,9 @@ maintainer needs. A release takes the `[Unreleased]` section, gives it a version
   live in `ui/screens/trash.rs`; the window is identical [M27.6].
 - The "Duplicates & series" screen is a file: the threshold, the pass, the plan and the groups live
   in `ui/screens/dupes.rs`; the window is identical [M27.6].
+- The "People" screen is two files: the settings block in `ui/screens/faces.rs`, the quarantine,
+  the "all together" search and the face tiles in `ui/screens/people.rs`; the window is identical
+  [M27.6].
 
 ## [0.1.0] — the first release, 2026-11-29
 

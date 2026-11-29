@@ -38,8 +38,8 @@ binary 69.1 MiB, the `.deb` 18.7 MiB, and `ort` no longer drags OpenSSL into the
 
 **M27.6 — `app.rs` becomes `ui/`, step 5 (in progress).** Step 4 is closed: the inspector, the
 file card and the viewer left `app.rs` for `ui/screens/` (4a and 4b). Step 5a moved the
-"Integrity" screen, 5b the "Trash" one and 5c "Duplicates & series"; next are `faces`, `albums`
-and `calendar`, and then the
+"Integrity" screen, 5b the "Trash" one, 5c "Duplicates & series" and 5d "People"; next are
+`albums` and `calendar`, and then the
 dialogs (step 6). The window stays identical at every move.
 
 **The queue after M27.8 (planned 2026-11-30).** `plan/BACKLOG.md` § "The queue after the
@@ -65,6 +65,17 @@ four skills are deleted, every English document lost its "Russian version" line,
 `src/i18n/terms/`, the CLI help and report strings, `CHANGELOG.ru.md`, `README.ru.md`,
 `docs/index.ru.md`, the package readme and the channel post — because nothing reads a development
 document in Russian except the owner, who reads the source in English.
+
+**M27.6, step 5d (done).** The "People" screen left `app.rs` for two files: `ui/screens/faces.rs`
+(409: `FaceSettingsPress` and `FaceSettings` — the model, the counters, the passes and the tuning;
+its 305-line `draw` is split into the model, the counters, the actions and the tuning) and
+`ui/screens/people.rs` (472: `FacesCtx`, `FacePress`, the body and the quarantine, the "all
+together" search and the open group as four functions, the biggest 153 lines). The `FacesCtx`
+holds the state taken out of `App` for the frame; `cells` and `face_cells` are passed beside it,
+so the thumbnail borrows do not outlive the arm. `app.rs` is **8 469** production lines, from
+9 145; `BUDGET_EXEMPT` falls 12 → 11, and the 305-line `draw` is gone from the list. The window is
+identical: the frame tests pass without edits. `cargo test` 367 + 3, clippy clean, `check.sh` 193 /
+0, `rust-analyzer diagnostics` 0 errors. Step 5 of six; next are `albums` and `calendar`.
 
 **M27.6, step 5c (done).** The "Duplicates & series" screen left `app.rs` for
 `ui/screens/dupes.rs` (236: `DupesPress`, `DupesSettings` and the body — the threshold, the pass,

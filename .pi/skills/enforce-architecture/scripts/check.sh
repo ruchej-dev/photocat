@@ -184,14 +184,14 @@ BUDGET_EXEMPT=(
   # Step 5a moved the "Integrity" screen into `ui/screens/integrity.rs` and `integrity_report.rs`:
   # → 9 453; the 305-line `integrity_panel` is split into the fields, the reminder and the result.
   # Step 5b moved the "Trash" screen into `ui/screens/trash.rs`: → 9 332. Step 5c moved
-  # "Duplicates & series" into `ui/screens/dupes.rs`: → 9 145.
-  "src/ui/app.rs|file|-|9145"
+  # "Duplicates & series" into `ui/screens/dupes.rs`: → 9 145. Step 5d moved "People" into
+  # `ui/screens/faces.rs` and `ui/screens/people.rs`: → 8 469; the 305-line `draw` is gone.
+  "src/ui/app.rs|file|-|8469"
   "src/ui/app.rs|impl|App|4548"
-  "src/ui/app.rs|impl|eframe::App for App|2697"
-  "src/ui/app.rs|fn|ui|2695"
+  "src/ui/app.rs|impl|eframe::App for App|2383"
+  "src/ui/app.rs|fn|ui|2381"
   "src/ui/icon.rs|fn|paint_icon|475"
   "src/ui/app.rs|fn|roots_modal|374"
-  "src/ui/app.rs|fn|draw|305"
   "src/ui/app.rs|fn|reload|282"
   "src/ui/app.rs|fn|settings_model|236"
   "src/ui/app.rs|fn|settings_tag_dictionary|202"
