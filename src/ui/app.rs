@@ -980,7 +980,7 @@ impl DupesSettings<'_> {
 /// The width a dialog may ask for (M26.6): its design width, but never more than the window leaves
 /// once the 24 px margins of the modal and the padding of its card (16 px and a 1 px line on each
 /// side) are taken. A dialog is never wider than the window.
-fn dialog_width(ctx: &egui::Context, want: f32) -> f32 {
+pub(super) fn dialog_width(ctx: &egui::Context, want: f32) -> f32 {
     (ctx.content_rect().width() - DIALOG_MARGIN - DIALOG_FRAME_PAD).min(want)
 }
 
@@ -3859,58 +3859,6 @@ impl App {
     }
 
     /// The confirmation of emptying the trash: the only action that removes a file from disk.
-    fn trash_modal(&mut self, ctx: &egui::Context) {
-        if !self.trash_confirm {
-            return;
-        }
-        let mut confirmed = false;
-        let mut cancel = false;
-        let n = self.trash_items.len();
-        let bytes: i64 = self.trash_items.iter().map(|r| r.size).sum();
-        let lang = self.settings.lang;
-        let facts = format!("{} · {}", i18n::count(lang, n, "file"), db::human_in(lang, bytes));
-        let modal = egui::Modal::new(egui::Id::unique("photocat-trash"))
-            .frame(dialog_frame(ctx));
-        let resp = modal.show(ctx, |ui| {
-            ui.set_min_width(dialog_width(ctx, 460.0));
-            ui.label(egui::RichText::new(t(lang, "Empty the trash?")).size(14.0));
-            ui.add_space(4.0);
-            ui.label(num(ui, &facts, 11.0).color(dim(ui)));
-            ui.label(t(lang, "Will be moved to the OS trash."));
-            ui.label(
-                egui::RichText::new(t(
-                    lang,
-                    "Nothing is deleted for good inside the app: the files stay in the OS trash until you empty it yourself. The originals will disappear from their folders in the archive — the app cannot undo that.",
-                ))
-                .size(12.0),
-            );
-            ui.add_space(8.0);
-            ui.horizontal(|ui| {
-                // The one path that touches the disk wears the danger border, not the accent (M22.9).
-                let b = WordButton::danger(Icon::Delete, t(lang, "Move to the OS trash"));
-                if ui
-                    .add(b)
-                    .clicked()
-                {
-                    confirmed = true;
-                }
-                if word_button(ui, Icon::Close, t(lang, "Cancel")).clicked() {
-                    cancel = true;
-                }
-            });
-        });
-        if resp.backdrop_response.clicked() {
-            cancel = true;
-        }
-        if cancel {
-            self.trash_confirm = false;
-        }
-        if confirmed {
-            self.trash_confirm = false;
-            self.start_trash();
-        }
-    }
-
     /// M26.2: the dialog behind the warning mark of the status bar. One row per program that does
     /// not start — what is lost without it — and the commands that install it on the running
     /// system. The app installs and downloads nothing and opens no browser (AGENTS.md §1): the
@@ -4077,31 +4025,6 @@ impl App {
                 ui.add(egui::Label::new(num(ui, *page, 11.0).color(dim(ui))).wrap());
             }
         }
-    }
-
-    fn start_trash(&mut self) {
-        if self.trash_rx.is_some() {
-            return;
-        }
-        let items: Vec<(i64, String, i64)> = self
-            .trash_items
-            .iter()
-            .map(|r| (r.id, r.path.clone(), r.size))
-            .collect();
-        if items.is_empty() {
-            return;
-        }
-        let db_path = self.db_path.clone();
-        let progress = Arc::new(Progress::default());
-        self.trash_progress = Some(progress.clone());
-        let (tx, rx) = mpsc::channel();
-        self.trash_rx = Some(rx);
-        let lang = self.settings.lang;
-        self.status = i18n::fill(lang, "trash: moving {} files to the OS trash…", &[items.len().to_string()]);
-        std::thread::spawn(move || {
-            let r = recycle::empty(&db_path, &items, lang, Some(progress));
-            let _ = tx.send(r);
-        });
     }
 
     fn settings_section(&mut self, ui: &mut egui::Ui, tab: SettingsTab) {
@@ -9018,53 +8941,9 @@ impl eframe::App for App {
                 }
             }
             View::Trash => {
-                ui.label(t(
-                    lang,
-                    "Files in the app trash: untouched on disk. “Restore” brings them back to the archive, “Empty the trash” moves them to the OS trash after a confirmation.",
-                ));
-                if trash_items.is_empty() {
-                    ui.add_space(12.0);
-                    ui.label(t(lang, "The trash is empty."));
-                } else {
-                    ui.horizontal(|ui| {
-                        let bytes: i64 = trash_items.iter().map(|r| r.size).sum();
-                        let facts = format!(
-                            "{} · {}",
-                            files_n(trash_items.len()),
-                            db::human_in(lang, bytes)
-                        );
-                        ui.label(num(ui, facts, 11.0).color(dim(ui)));
-                        if word_button(ui, Icon::Restore, t(lang, "Restore all")).clicked() {
-                            trash_restore_all = true;
-                        }
-                        // The only red word in the window: this is the one path that changes the
-                        // disk, and it asks for a confirmation (M22.9).
-                        let b = WordButton::danger(
-                            Icon::Delete,
-                            format!(
-                                "{} ({})",
-                                t(lang, "Empty the trash"),
-                                trash_items.len()
-                            ),
-                        );
-                        if ui
-                            .add(b)
-                            .on_hover_text(t(
-                                lang,
-                                "moved to the OS trash; nothing is deleted for good",
-                            ))
-                            .clicked()
-                        {
-                            trash_clear = true;
-                        }
-                    });
-                    egui::ScrollArea::vertical()
-                        .auto_shrink([false, false])
-                        .show(ui, |ui| {
-                            let row: Vec<&FileRow> = trash_items.iter().collect();
-                            draw_files(ui, ctx, &mut cells, &row);
-                        });
-                }
+                let press = crate::ui::screens::trash::trash_body(ui, ctx, &trash_items, &mut cells, lang);
+                trash_clear |= press.clear;
+                trash_restore_all |= press.restore_all;
             }
             // Unreachable: the screen is drawn before the grid (see `ui`), but the enum must be
             // matched completely.
