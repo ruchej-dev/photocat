@@ -60,6 +60,8 @@ maintainer needs. A release takes the `[Unreleased]` section, gives it a version
 
 ### Fixed
 
+- A finished integrity pass writes its report on a machine where the cache folder does not exist
+  yet: the folder is created before the file instead of the report being lost [M10].
 - The “keep” target of a duplicate follows its word in both languages, so “оставить” stays on
   one line, and the digits at the right of a list row no longer run under it [M26.20].
 - The Trash screen's header counts the files in the trash instead of showing “0 files, 0 B”.

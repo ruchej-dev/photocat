@@ -122,9 +122,10 @@ same reason (ADR 0047).
   build does not exist rather than existing and failing on the ML passes.
 - **Alpine and other musl systems are not supported**: the release is linked against glibc.
 - **Ubuntu 22.04 and Debian 12 do not work yet.** Their glibc (2.35 and 2.36) is older than what the
-  prebuilt ONNX Runtime needs, and they ship libjpeg-turbo 2.x. Reaching them means shipping an ONNX
-  Runtime built against their toolchain, or `ort`'s `load-dynamic` with a `libonnxruntime.so` of our
-  own; both are written down in `plan/BACKLOG.md` as the next packaging step, not guessed at here.
+  prebuilt ONNX Runtime that `ort` links needs (2.38), and they ship libjpeg-turbo 2.x. The way out is
+  measured, not guessed: Microsoft's own `libonnxruntime.so` 1.31.1 asks for `GLIBC_2.28` at most, so
+  `ort`'s `load-dynamic` with that library in the package would run there — `plan/BACKLOG.md` § M28.2
+  has the recipe and its price (a second package and the end of "one binary" on Linux).
 - **No AppImage, Flatpak or Snap.** The `.deb` and the Arch package install into the system's own
   tree, and the `.tar.gz` is the fallback for the rest (ADR 0053).
 - **The AUR has no entry yet.** `packaging/arch/PKGBUILD` is what one would submit; it takes the
