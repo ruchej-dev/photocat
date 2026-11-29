@@ -38,7 +38,8 @@ binary 69.1 MiB, the `.deb` 18.7 MiB, and `ort` no longer drags OpenSSL into the
 
 **M27.6 — `app.rs` becomes `ui/`, step 5 (in progress).** Step 4 is closed: the inspector, the
 file card and the viewer left `app.rs` for `ui/screens/` (4a and 4b). Step 5a moved the
-"Integrity" screen and 5b the "Trash" one; next are `dupes`, `faces`, `albums` and `calendar`, and then the
+"Integrity" screen, 5b the "Trash" one and 5c "Duplicates & series"; next are `faces`, `albums`
+and `calendar`, and then the
 dialogs (step 6). The window stays identical at every move.
 
 **The queue after M27.8 (planned 2026-11-30).** `plan/BACKLOG.md` § "The queue after the
@@ -64,6 +65,14 @@ four skills are deleted, every English document lost its "Russian version" line,
 `src/i18n/terms/`, the CLI help and report strings, `CHANGELOG.ru.md`, `README.ru.md`,
 `docs/index.ru.md`, the package readme and the channel post — because nothing reads a development
 document in Russian except the owner, who reads the source in English.
+
+**M27.6, step 5c (done).** The "Duplicates & series" screen left `app.rs` for
+`ui/screens/dupes.rs` (236: `DupesPress`, `DupesSettings` and the body — the threshold, the pass,
+the plan and the groups as cards of tiles). The 305-line `draw` is split into the threshold, the
+actions and the facts, each under 45 lines. `app.rs` is **9 145** production lines, from 9 332.
+The window is identical: the frame tests pass without edits. `cargo test` 367 + 3, clippy clean,
+`check.sh` 187 / 0, `rust-analyzer diagnostics` 0 errors. Step 5 of six; next are `faces`,
+`albums` and `calendar`.
 
 **M27.6, step 5b (done).** The "Trash" screen left `app.rs` for `ui/screens/trash.rs` (184: the
 body with the facts and the two actions, the emptying confirmation and the background move to the

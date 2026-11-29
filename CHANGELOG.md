@@ -75,6 +75,8 @@ maintainer needs. A release takes the `[Unreleased]` section, gives it a version
   `ui/screens/integrity.rs` and `ui/screens/integrity_report.rs`; the window is identical [M27.6].
 - The "Trash" screen is a file: the tiles, the emptying confirmation and the move to the OS trash
   live in `ui/screens/trash.rs`; the window is identical [M27.6].
+- The "Duplicates & series" screen is a file: the threshold, the pass, the plan and the groups live
+  in `ui/screens/dupes.rs`; the window is identical [M27.6].
 
 ## [0.1.0] — the first release, 2026-11-29
 

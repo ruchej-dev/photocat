@@ -4,6 +4,7 @@
 pub(crate) mod album_cards;
 pub(crate) mod card_tags;
 pub(crate) mod cards;
+pub(crate) mod dupes;
 pub(crate) mod grid;
 pub(crate) mod inspector;
 pub(crate) mod integrity;

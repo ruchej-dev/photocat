@@ -183,11 +183,12 @@ BUDGET_EXEMPT=(
   # tools, the body, the playback bar and the apply pass, so the 855-line function is gone too.
   # Step 5a moved the "Integrity" screen into `ui/screens/integrity.rs` and `integrity_report.rs`:
   # → 9 453; the 305-line `integrity_panel` is split into the fields, the reminder and the result.
-  # Step 5b moved the "Trash" screen into `ui/screens/trash.rs`: → 9 332.
-  "src/ui/app.rs|file|-|9332"
+  # Step 5b moved the "Trash" screen into `ui/screens/trash.rs`: → 9 332. Step 5c moved
+  # "Duplicates & series" into `ui/screens/dupes.rs`: → 9 145.
+  "src/ui/app.rs|file|-|9145"
   "src/ui/app.rs|impl|App|4548"
-  "src/ui/app.rs|impl|eframe::App for App|2757"
-  "src/ui/app.rs|fn|ui|2755"
+  "src/ui/app.rs|impl|eframe::App for App|2697"
+  "src/ui/app.rs|fn|ui|2695"
   "src/ui/icon.rs|fn|paint_icon|475"
   "src/ui/app.rs|fn|roots_modal|374"
   "src/ui/app.rs|fn|draw|305"
