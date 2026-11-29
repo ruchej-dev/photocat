@@ -26,6 +26,25 @@ What changed and when: [CHANGELOG.md](CHANGELOG.md). The mark and the window ico
 *A named face group. Every screen is in [docs/SCREENSHOTS.md](docs/SCREENSHOTS.md), in English and in
 Russian.*
 
+## Install
+
+Every release publishes a package for each supported system — see
+[the latest release](https://github.com/ruchej-dev/photocat/releases/latest):
+
+| System | File | Install |
+|---|---|---|
+| Ubuntu 24.04+, Debian 13+, Linux Mint 22+ | `photocat_X.Y.Z_amd64.deb` | `sudo apt install ./photocat_X.Y.Z_amd64.deb` |
+| Arch Linux | `photocat-X.Y.Z-1-x86_64.pkg.tar.zst` | `sudo pacman -U photocat-X.Y.Z-1-x86_64.pkg.tar.zst` |
+| another Linux with glibc 2.39+ | `photocat-X.Y.Z-linux-x86_64.tar.gz` | unpack, run `./photocat` |
+| Windows 10/11 | `photocat-X.Y.Z-windows-x86_64.zip` | unpack anywhere, run `photocat.cmd` |
+| macOS 11+, Apple Silicon | `photocat-macos-X.Y.Z.dmg` | open, drag `photocat.app` into Applications |
+
+`ffmpeg`/`ffprobe` and `tesseract` are optional: they add video covers and text recognition, and
+`photocat doctor` says what is present. The ML weights are downloaded by the program itself from
+Settings, after an explicit press — nothing is bundled and nothing is sent anywhere. The Windows
+build is unsigned and the macOS bundle is not notarized, so the first launch asks once; the floor of
+every package, the older systems and the details are in [docs/PACKAGING.md](docs/PACKAGING.md).
+
 ## Build
 
 ```bash
