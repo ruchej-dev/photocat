@@ -2,6 +2,7 @@
 //! with the file card, the full-screen viewer, and later one file per screen.
 
 pub(crate) mod album_cards;
+pub(crate) mod album_dialogs;
 pub(crate) mod album_tree;
 pub(crate) mod albums;
 pub(crate) mod card_tags;

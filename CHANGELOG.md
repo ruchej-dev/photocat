@@ -86,6 +86,8 @@ maintainer needs. A release takes the `[Unreleased]` section, gives it a version
 - The "Calendar" screen is two files: the state, the heading, the helpers and the photos of the
   period in `ui/screens/calendar.rs`, the four layers in `ui/screens/calendar_layers.rs`; the
   window is identical [M27.6].
+- The album dialogs are a file: the album name and parent, the "add photos to an album" chooser and
+  the export plan live in `ui/screens/album_dialogs.rs`; the window is identical [M27.6].
 
 ## [0.1.0] — the first release, 2026-11-29
 

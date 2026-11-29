@@ -21,7 +21,6 @@ pub(crate) use crate::ui::screens::viewer_frame::{
     clamp_pan, one_to_one_zoom, rotate_rect, rotated_size,
 };
 use crate::ui::screens::cards::FaceCells;
-use crate::ui::screens::album_tree::album_label;
 use crate::ui::screens::calendar::calendar_body;
 use crate::ui::screens::albums::{albums_body, AlbumsCtx};
 use crate::ui::screens::dupes::dupes_body;
@@ -266,13 +265,13 @@ impl SettingsTab {
 /// Nothing here opens a file: rows only.
 pub(super) struct AlbumPick {
     /// The files to add, in the order they were picked.
-    files: Vec<i64>,
+    pub(crate) files: Vec<i64>,
     /// The chosen target: 0 means "nothing chosen yet".
-    target: i64,
+    pub(crate) target: i64,
     /// A new album at the root, made and filled by the same press. Empty means "use `target`".
-    new_name: String,
+    pub(crate) new_name: String,
     /// The filter of the album list inside the dialog.
-    filter: String,
+    pub(crate) filter: String,
 }
 
 
@@ -1524,7 +1523,7 @@ impl App {
     }
 
     /// How many albums and file rows go away with the node: for the confirmation.
-    fn album_subtree(&self, id: i64) -> Vec<&db::AlbumNode> {
+    pub(crate) fn album_subtree(&self, id: i64) -> Vec<&db::AlbumNode> {
         let mut out = Vec::new();
         let mut seen = vec![id];
         if let Some(node) = self.album_node(id) {
@@ -1589,7 +1588,7 @@ impl App {
     }
 
     /// The confirmed action of the dialog. Every operation is DB rows, not files.
-    fn album_commit_dialog(&mut self, dialog: AlbumDialog) {
+    pub(crate) fn album_commit_dialog(&mut self, dialog: AlbumDialog) {
         let lang = self.settings.lang;
         let selected = self.album_selected;
         let result: Result<String> = (|| {
@@ -1657,7 +1656,7 @@ impl App {
 
     /// The album export dialog (M20). The plan is built by a button, the copying happens in
     /// a background thread; nothing is written into the archive folder or past the copies in `--out`.
-    fn export_dialog_open(&mut self, album_id: i64) {
+    pub(crate) fn export_dialog_open(&mut self, album_id: i64) {
         self.export_open = true;
         self.export_album = Some(album_id);
         self.export_error.clear();
@@ -1670,7 +1669,7 @@ impl App {
     }
 
     /// Build the plan from the current fields. DB reads and a `--out` check only.
-    fn export_build(&self) -> Result<organize::ExportPlan> {
+    pub(crate) fn export_build(&self) -> Result<organize::ExportPlan> {
         let lang = self.settings.lang;
         let album = self.export_album.context(t(lang, "no album picked"))?;
         let out = self.export_out.trim();
@@ -1703,7 +1702,7 @@ impl App {
         organize::plan_album(&organize::export_albums(data), &opts)
     }
 
-    fn export_plan_key(&self) -> (i64, String, String) {
+    pub(crate) fn export_plan_key(&self) -> (i64, String, String) {
         (
             self.export_album.unwrap_or(0),
             self.export_out.trim().to_string(),
@@ -1711,7 +1710,7 @@ impl App {
         )
     }
 
-    fn export_show_plan(&mut self) {
+    pub(crate) fn export_show_plan(&mut self) {
         match self.export_build() {
             Ok(plan) => {
                 self.export_plan = Some(plan);
@@ -1727,7 +1726,7 @@ impl App {
     }
 
     /// Start the copying: the plan is rebuilt if the fields changed after it.
-    fn export_start(&mut self) {
+    pub(crate) fn export_start(&mut self) {
         let lang = self.settings.lang;
         if self.export_rx.is_some() {
             return;
@@ -1870,7 +1869,7 @@ impl App {
     /// The confirmed add: rows in `album_files` only, the files on disk are untouched. A typed
     /// name makes a new root album and fills it in the same press, so "collect into a new album"
     /// is one step.
-    fn album_pick_commit(&mut self) {
+    pub(crate) fn album_pick_commit(&mut self) {
         let lang = self.settings.lang;
         let Some(pick) = self.album_pick.take() else {
             return;
@@ -1901,115 +1900,6 @@ impl App {
         }
         self.file_albums_for = None;
         self.refresh_albums();
-    }
-
-    /// The dialog itself: the tree of albums, a filter, and the field for a new album. A press on
-    /// the primary button adds the photos to the chosen album (or to the new one).
-    fn album_pick_modal(&mut self, ctx: &egui::Context) {
-        let lang = self.settings.lang;
-        let Some(pick) = self.album_pick.as_ref() else {
-            return;
-        };
-        let mut target = pick.target;
-        let mut new_name = pick.new_name.clone();
-        let mut filter = pick.filter.clone();
-        let mut confirm = false;
-        let mut cancel = false;
-        let albums = self.albums.clone();
-        let things = i18n::count(lang, pick.files.len(), "shot");
-        let modal = egui::Modal::new(egui::Id::unique("photocat-album-pick"))
-            .frame(dialog_frame(ctx));
-        let resp = modal.show(ctx, |ui| {
-            ui.set_min_width(dialog_width(ctx, 460.0));
-            ui.label(egui::RichText::new(t(lang, "Add to an album")).size(14.0).strong());
-            ui.label(num(ui, things.clone(), 11.0).color(dim(ui)));
-            ui.add_space(6.0);
-            ui.label(
-                egui::RichText::new(t(
-                    lang,
-                    "The photos go to the end of the album. The files on disk stay untouched.",
-                ))
-                .size(11.0)
-                .color(dim(ui)),
-            );
-            ui.add_space(6.0);
-            if albums.is_empty() {
-                ui.label(t(
-                    lang,
-                    "There are no albums yet: type a name and the album is made with these photos.",
-                ));
-            } else {
-                let field = ui.add(
-                    egui::TextEdit::singleline(&mut filter)
-                        .hint_text(t(lang, "Filter the albums"))
-                        .desired_width(ui.available_width().min(300.0)),
-                );
-                field.on_hover_text(t(lang, "a part of the album name"));
-                ui.add_space(2.0);
-                egui::ScrollArea::vertical()
-                    .id_salt("album-pick-list")
-                    .max_height(220.0)
-                    .auto_shrink([false, true])
-                    .show(ui, |ui| {
-                        let needle = filter.trim().to_lowercase();
-                        for node in &albums {
-                            let path = album_label(&albums, node.id);
-                            if !needle.is_empty() && !path.to_lowercase().contains(&needle) {
-                                continue;
-                            }
-                            let picked = target == node.id;
-                            let text = i18n::fill(
-                                lang,
-                                "{} · {}",
-                                &[path, i18n::count(lang, node.files as usize, "file")],
-                            );
-                            let row = ui.selectable_label(picked, text);
-                            if row.clicked() {
-                                target = node.id;
-                            }
-                        }
-                    });
-            }
-            ui.add_space(6.0);
-            ui.label(t(lang, "or a new album:"));
-            ui.add(
-                egui::TextEdit::singleline(&mut new_name)
-                    .hint_text(t(lang, "For printing, Summer 2024"))
-                    .desired_width(ui.available_width().min(360.0)),
-            );
-            ui.add_space(10.0);
-            ui.horizontal(|ui| {
-                let label = i18n::fill(lang, "Add {}", std::slice::from_ref(&things));
-                if ui
-                    .add(WordButton::primary(Icon::Add, label))
-                    .on_hover_text(t(
-                        lang,
-                        "add the photos to the chosen album or to a new one; a repeat does not duplicate rows",
-                    ))
-                    .clicked()
-                {
-                    confirm = true;
-                }
-                if word_button(ui, Icon::Close, t(lang, "Cancel")).clicked() {
-                    cancel = true;
-                }
-            });
-        });
-        if resp.backdrop_response.clicked() {
-            cancel = true;
-        }
-        if cancel {
-            self.album_pick = None;
-            return;
-        }
-        if let Some(pick) = self.album_pick.as_mut() {
-            pick.target = target;
-            pick.new_name = new_name;
-            pick.filter = filter;
-        }
-        if confirm {
-            self.album_pick_commit();
-        }
     }
 
     /// Open the calendar on the month of the freshest file.
@@ -2856,286 +2746,6 @@ impl App {
         std::thread::spawn(move || {
             let _ = tx.send(db::vacuum(&db_path));
         });
-    }
-
-    /// The album dialog (M19): the name, the parent choice or the delete confirmation.
-    /// Not a single button here opens or changes files on disk.
-    fn album_modal(&mut self, ctx: &egui::Context) {
-        let lang = self.settings.lang;
-        let Some(dialog) = self.album_dialog else {
-            return;
-        };
-        let mut name = self.album_name_input.clone();
-        let mut parent = self.album_move_parent;
-        let mut confirm = false;
-        let mut cancel = false;
-        let selected = self.album_selected;
-        // Own descendants are unavailable in the parent list: a cycle is forbidden both in the DB and here.
-        let banned: HashSet<i64> = selected
-            .map(|id| self.album_subtree(id).iter().map(|n| n.id).collect())
-            .unwrap_or_default();
-        let parents: Vec<(i64, String)> = std::iter::once((0i64, t(lang, "Root").to_string()))
-            .chain(
-                self.albums
-                    .iter()
-                    .filter(|n| !banned.contains(&n.id))
-                    .map(|n| (n.id, album_label(&self.albums, n.id))),
-            )
-            .collect();
-        let delete_text = self.album_delete_text.clone();
-        let delete_facts = self.album_delete_facts.clone();
-        let modal = egui::Modal::new(egui::Id::unique("photocat-album"))
-            .frame(dialog_frame(ctx));
-        let resp = modal.show(ctx, |ui| {
-            ui.set_min_width(dialog_width(ctx, 480.0));
-            ui.label(egui::RichText::new(dialog.title(lang)).size(14.0));
-            ui.add_space(6.0);
-            match dialog {
-                AlbumDialog::Delete => {
-                    ui.label(&delete_text);
-                    ui.label(num(ui, &delete_facts, 11.0).color(dim(ui)));
-                    ui.label(
-                        egui::RichText::new(t(
-                            lang,
-                            "The album rows are removed; the files stay on disk.",
-                        ))
-                        .size(12.0),
-                    );
-                }
-                AlbumDialog::Move => {
-                    ui.label(
-                        t(lang, "A new parent. Own sub-albums are unavailable in the list — otherwise there would be a cycle."),
-                    );
-                    let current = parents
-                        .iter()
-                        .find(|(id, _)| *id == parent)
-                        .map(|(_, label)| label.as_str())
-                        .unwrap_or(t(lang, "Root"));
-                    egui::ComboBox::from_id_salt("album-parent")
-                        .selected_text(current)
-                        .width(360.0)
-                        .show_ui(ui, |ui| {
-                            for (id, label) in &parents {
-                                ui.selectable_value(&mut parent, *id, label);
-                            }
-                        });
-                }
-                _ => {
-                    ui.label(t(lang, "The album name: up to 80 characters, unique among siblings regardless of case."));
-                    let field = ui.add(
-                        egui::TextEdit::singleline(&mut name)
-                            .hint_text(t(lang, "Dacha 2024, May, For printing"))
-                            .desired_width(ui.available_width().min(360.0)),
-                    );
-                    field.request_focus();
-                }
-            }
-            ui.add_space(10.0);
-            ui.horizontal(|ui| {
-                let label = match dialog {
-                    AlbumDialog::New | AlbumDialog::Sub => t(lang, "Create"),
-                    AlbumDialog::Rename => t(lang, "Save"),
-                    AlbumDialog::Move => t(lang, "Move"),
-                    AlbumDialog::Delete => t(lang, "Delete the album"),
-                };
-                let icon = match dialog {
-                    AlbumDialog::New | AlbumDialog::Sub => Icon::CreateNewFolder,
-                    AlbumDialog::Rename => Icon::Edit,
-                    AlbumDialog::Move => Icon::MoveTo,
-                    AlbumDialog::Delete => Icon::Delete,
-                };
-                let b = WordButton::primary(icon, label);
-                if ui.add(b).clicked() {
-                    confirm = true;
-                }
-                if word_button(ui, Icon::Close, t(lang, "Cancel")).clicked() {
-                    cancel = true;
-                }
-            });
-        });
-        if resp.backdrop_response.clicked() {
-            cancel = true;
-        }
-        self.album_name_input = name;
-        self.album_move_parent = parent;
-        if cancel {
-            self.album_dialog = None;
-        }
-        if confirm {
-            self.album_commit_dialog(dialog);
-        }
-    }
-
-    /// The album export dialog (M20): the folder, the template, the plan tree and the report.
-    /// Closing the window does not cancel a pass already started — "Stop" is in the top bar.
-    fn export_modal(&mut self, ctx: &egui::Context) {
-        let lang = self.settings.lang;
-        if !self.export_open {
-            return;
-        }
-        let mut out = self.export_out.clone();
-        let mut name = self.export_name.clone();
-        let mut show_plan = false;
-        let mut start = false;
-        let mut close = false;
-        let mut copy = false;
-        let title = self
-            .export_album
-            .map(|id| album_label(&self.albums, id))
-            .unwrap_or_else(|| t(lang, "no album picked").into());
-        let plan = self.export_plan.clone();
-        let report_text = self
-            .export_report
-            .as_ref()
-            .map(|r| r.to_string())
-            .unwrap_or_default();
-        let errors: Vec<String> = self
-            .export_report
-            .as_ref()
-            .map(|r| r.errors.clone())
-            .unwrap_or_default();
-        let running = self.export_rx.is_some();
-        let progress_text = self.export_progress.as_ref().map(|p| {
-            let (d, total) = (p.done(), p.total());
-            if total > 0 {
-                i18n::fill(lang, "export: {}/{}", &[d.to_string(), total.to_string()])
-            } else {
-                t(lang, "exporting…").to_string()
-            }
-        });
-        let error = self.export_error.clone();
-        let files = plan.as_ref().map(|p| p.files()).unwrap_or(0);
-        let modal = egui::Modal::new(egui::Id::unique("photocat-export"))
-            .frame(dialog_frame(ctx));
-        let resp = modal.show(ctx, |ui| {
-            ui.set_min_width(dialog_width(ctx, 640.0));
-            ui.label(egui::RichText::new(t(lang, "Export the album to disk")).size(14.0));
-            ui.label(i18n::fill(lang, "Album “{}”", std::slice::from_ref(&title)));
-            ui.label(
-                egui::RichText::new(t(
-                    lang,
-                    "File copies: the structure and the order repeat the album. The originals and the archive folder do not change; nothing in the target is overwritten or deleted.",
-                ))
-                .size(11.0)
-                .color(dim(ui)),
-            );
-            ui.add_space(6.0);
-            egui::Grid::new("export-fields")
-                .num_columns(2)
-                .spacing([8.0, 6.0])
-                .show(ui, |ui| {
-                    ui.label(t(lang, "Folder:"));
-                    ui.add(
-                        egui::TextEdit::singleline(&mut out)
-                            .hint_text(t(lang, "/mnt/disk/export — the folder exists already"))
-                            .desired_width((ui.available_width() - 110.0).clamp(120.0, 440.0)),
-                    );
-                    ui.end_row();
-                    ui.label(t(lang, "File name:"));
-                    ui.add(
-                        egui::TextEdit::singleline(&mut name)
-                            .hint_text(organize::EXPORT_TEMPLATE)
-                            .desired_width((ui.available_width() - 110.0).clamp(120.0, 440.0)),
-                    );
-                    ui.end_row();
-                });
-            ui.label(
-                egui::RichText::new(t(
-                    lang,
-                    "Placeholders: {n} {date} {time} {camera} {tag} {orig} {ext} {hash8}. {n} is the position in the album; sub-album folders carry no numbers.",
-                ))
-                .size(11.0)
-                .color(dim(ui)),
-            );
-            ui.add_space(6.0);
-            ui.horizontal(|ui| {
-                if word_button(ui, Icon::Preview, t(lang, "Show the plan")).clicked() {
-                    show_plan = true;
-                }
-                if ui
-                    .add_enabled(
-                        !running,
-                        WordButton::primary(
-                            Icon::Download,
-                            i18n::fill(lang, "Export {} files", &[files.to_string()]),
-                        ),
-                    )
-                    .on_hover_text(t(lang, "copies, not links; a repeated pass duplicates nothing"))
-                    .clicked()
-                {
-                    start = true;
-                }
-                if word_button(ui, Icon::Close, t(lang, "Close")).clicked() {
-                    close = true;
-                }
-            });
-            if let Some(text) = &progress_text {
-                ui.label(num(ui, text, 11.0).color(dim(ui)));
-            }
-            if !error.is_empty() {
-                ui.label(
-                    egui::RichText::new(&error)
-                        .size(11.0)
-                        .color(ui.visuals().error_fg_color),
-                );
-            }
-            if let Some(plan) = &plan {
-                ui.add_space(6.0);
-                ui.label(
-                    egui::RichText::new(plan.summary(self.settings.lang))
-                        .size(11.0)
-                        .color(dim(ui)),
-                );
-                egui::ScrollArea::both()
-                    .id_salt("export-plan")
-                    .max_height(240.0)
-                    .auto_shrink([false, true])
-                    .show(ui, |ui| {
-                        ui.label(
-                            egui::RichText::new(plan.outline(160))
-                                .monospace()
-                                .size(11.0),
-                        );
-                    });
-            }
-            if !report_text.is_empty() {
-                ui.add_space(6.0);
-                hairline(ui);
-                ui.add_space(6.0);
-                // A report is read line by line and copied as is: the numeric family, 11 px (M22.10).
-                egui::ScrollArea::both()
-                    .id_salt("export-report")
-                    .max_height(160.0)
-                    .auto_shrink([false, true])
-                    .show(ui, |ui| {
-                        ui.label(num(ui, &report_text, 11.0));
-                    });
-                for line in errors.iter().take(5) {
-                    ui.label(num(ui, line, 11.0).color(dim(ui)));
-                }
-                if word_button(ui, Icon::ContentCopy, t(lang, "Copy the report")).clicked() {
-                    copy = true;
-                }
-            }
-        });
-        if resp.backdrop_response.clicked() {
-            close = true;
-        }
-        self.export_out = out;
-        self.export_name = name;
-        if show_plan {
-            self.export_show_plan();
-        }
-        if start {
-            self.export_start();
-        }
-        if copy {
-            ctx.copy_text(report_text.clone());
-            self.status = t(lang, "the export report is copied to the clipboard").into();
-        }
-        if close {
-            self.export_open = false;
-        }
     }
 
     /// The confirmation of emptying the trash: the only action that removes a file from disk.

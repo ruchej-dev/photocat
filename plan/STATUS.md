@@ -36,12 +36,11 @@ binary 69.1 MiB, the `.deb` 18.7 MiB, and `ort` no longer drags OpenSSL into the
 
 ## Where we are
 
-**M27.6 — `app.rs` becomes `ui/`, step 5 is closed; step 6 (the dialogs) is next.** Step 4 moved
-the inspector, the file card and the viewer; step 5 moved every screen — "Integrity", "Trash",
-"Duplicates & series", "People", "Albums" and "Calendar" — one by one, and the window stayed
-identical at every move. What is left in `app.rs` is the dialogs (step 6): settings, folders and
-the picker, storage, the album and export dialogs, the add-to-album dialog, the limited-feature
-info and the frame itself.
+**M27.6 — `app.rs` becomes `ui/`, step 6 (in progress).** Step 4 moved the inspector, the file
+card and the viewer; step 5 moved every screen — "Integrity", "Trash", "Duplicates & series",
+"People", "Albums" and "Calendar" — one by one; the window stayed identical at every move. Step 6a
+moved the album dialogs. What is left in `app.rs` is the settings dialog, the folders and the
+picker, "Storage", the limited-feature info and the frame itself.
 
 **The queue after M27.8 (planned 2026-11-30).** `plan/BACKLOG.md` § "The queue after the
 refactoring" holds seven milestones, in dependency order: M29 (a pass stops owning the window —
@@ -66,6 +65,16 @@ four skills are deleted, every English document lost its "Russian version" line,
 `src/i18n/terms/`, the CLI help and report strings, `CHANGELOG.ru.md`, `README.ru.md`,
 `docs/index.ru.md`, the package readme and the channel post — because nothing reads a development
 document in Russian except the owner, who reads the source in English.
+
+**M27.6, step 6a (done).** The album dialogs left `app.rs` for `ui/screens/album_dialogs.rs`
+(404: the album name and parent dialog, the "add photos to an album" chooser and the export
+plan). `AlbumPick` stayed in `app.rs` and its fields became `pub(crate)`; `album_pick_commit`,
+`album_commit_dialog`, `export_build`, `export_plan_key`, `export_dialog_open`, `export_show_plan`
+and `export_start` are `pub(crate)` so the dialogs call them. `app.rs` is **6 462** production
+lines, from 6 852, and its `impl App` is 4 159. The window is identical: the frame tests pass
+without edits. `cargo test` 367 + 3, clippy clean, `check.sh` 203 / 0, `rust-analyzer diagnostics`
+0 errors. Step 6 continues with the settings dialog, the folders and the picker, the storage and
+the limited-feature info.
 
 **M27.6, step 5f (done) — step 5 is closed.** The "Calendar" screen left `app.rs` for
 `ui/screens/calendar.rs` (653: `CalScale`, the 16 date helpers, `CalCtx`, the body, the heading of
