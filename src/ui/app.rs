@@ -14,6 +14,13 @@ use crate::recycle;
 use crate::storage;
 use crate::tools::{self, Tool};
 use crate::verify;
+use crate::ui::buttons::*;
+use crate::ui::frame::*;
+use crate::ui::icon::*;
+use crate::ui::image::*;
+use crate::ui::text::*;
+use crate::ui::theme::*;
+use crate::ui::widgets::*;
 use anyhow::{Context, Result};
 use chrono::Datelike;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
@@ -36,7 +43,7 @@ enum FaceReply {
 }
 
 #[derive(Clone, Copy, PartialEq)]
-enum View {
+pub(crate) enum View {
     Grid,
     Albums,
     Dupes,
@@ -476,13 +483,6 @@ struct AlbumPick {
     filter: String,
 }
 
-/// The kind of a click on a tile (M18): Ctrl adds or removes, Shift takes a range in grid order.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum PickClick {
-    Plain,
-    Toggle,
-    Range,
-}
 
 /// Which click means which action. Ctrl and Cmd are the same action: the owner is on Linux,
 /// but the code does not lean on the OS.
@@ -552,155 +552,7 @@ struct PickScope {
     browse_all: bool,
 }
 
-/// The interface palette (M22, ADR 0044). Two themes from the "functional precision" mock-up:
-/// dark (the main one) and light. The tokens are the only source of colour in the screens;
-/// own `from_gray`/`from_rgb` remain only for text over a dimmed frame, where the background
-/// is set by the photo, not by the theme.
-#[derive(Clone, Copy)]
-struct Theme {
-    /// Tier 0: the window background and the grid canvas.
-    canvas: egui::Color32,
-    /// Tier 1: the panels, the top and bottom bars.
-    panel: egui::Color32,
-    /// Tier 2: the cards, the popup menus.
-    card: egui::Color32,
-    /// Tier 3: the input fields, the disabled buttons.
-    field: egui::Color32,
-    /// The 1 px line between panels and rows.
-    border: egui::Color32,
-    border_strong: egui::Color32,
-    text: egui::Color32,
-    text_med: egui::Color32,
-    text_dim: egui::Color32,
-    accent: egui::Color32,
-    accent_hover: egui::Color32,
-    on_accent: egui::Color32,
-    accent_soft: egui::Color32,
-    danger: egui::Color32,
-    dark: bool,
-}
 
-/// The dark palette of the mock-up: cold graphites, amber is the only signal.
-const DARK: Theme = Theme {
-    canvas: egui::Color32::from_rgb(0x0c, 0x0e, 0x12),
-    panel: egui::Color32::from_rgb(0x1a, 0x1c, 0x20),
-    card: egui::Color32::from_rgb(0x1e, 0x20, 0x24),
-    field: egui::Color32::from_rgb(0x28, 0x2a, 0x2e),
-    border: egui::Color32::from_rgb(0x2b, 0x2e, 0x35),
-    border_strong: egui::Color32::from_rgb(0x37, 0x3c, 0x4a),
-    text: egui::Color32::from_rgb(0xe2, 0xe2, 0xe8),
-    text_med: egui::Color32::from_rgb(0xa7, 0xaa, 0xb3),
-    text_dim: egui::Color32::from_rgb(0x7b, 0x80, 0x8c),
-    accent: egui::Color32::from_rgb(0xf5, 0x9e, 0x0b),
-    accent_hover: egui::Color32::from_rgb(0xd9, 0x77, 0x06),
-    on_accent: egui::Color32::from_rgb(0x11, 0x13, 0x17),
-    accent_soft: egui::Color32::from_rgba_premultiplied(0x3a, 0x25, 0x02, 38),
-    // M22.11: the mock-up's red `#ef4444` reads 4.34:1 on the card tone, below the 4.5 the danger
-    // word needs at 13 px; the same hue a step brighter keeps the signal and passes on every ground.
-    danger: egui::Color32::from_rgb(0xf4, 0x5c, 0x5c),
-    dark: true,
-};
-
-/// The light palette of the mock-up: cold slate with no warm cast in the ground, so the canvas
-/// does not tint a photograph. The amber is the design system's own `amber-focus` `#b45309`: the
-/// drawn screen's `#d97706` reads 2.9:1 on the panel and 3.2:1 on white, below AA for the words it
-/// colours (a picked chip, the active row, a confident tag); `#b45309` is 4.51:1 on the selection
-/// fill and 5.02:1 on the card at the same hue (M22.11).
-const LIGHT: Theme = Theme {
-    canvas: egui::Color32::from_rgb(0xf8, 0xfa, 0xfc),
-    panel: egui::Color32::from_rgb(0xf1, 0xf5, 0xf9),
-    card: egui::Color32::from_rgb(0xff, 0xff, 0xff),
-    field: egui::Color32::from_rgb(0xe2, 0xe8, 0xf0),
-    border: egui::Color32::from_rgb(0xe2, 0xe8, 0xf0),
-    border_strong: egui::Color32::from_rgb(0xcb, 0xd5, 0xe1),
-    text: egui::Color32::from_rgb(0x0f, 0x17, 0x2a),
-    text_med: egui::Color32::from_rgb(0x47, 0x55, 0x69),
-    text_dim: egui::Color32::from_rgb(0x64, 0x74, 0x8b),
-    accent: egui::Color32::from_rgb(0xb4, 0x53, 0x09),
-    accent_hover: egui::Color32::from_rgb(0x92, 0x40, 0x0e),
-    on_accent: egui::Color32::from_rgb(0xff, 0xff, 0xff),
-    accent_soft: egui::Color32::from_rgb(0xfe, 0xf3, 0xc7),
-    // The light `DESIGN.md` error `#ba1a1a`: `#dc2626` reads 4.41:1 on the panel.
-    danger: egui::Color32::from_rgb(0xba, 0x1a, 0x1a),
-    dark: false,
-};
-
-/// The palette of the current frame. `settings.theme` chooses the theme, egui applies it.
-fn theme(ui: &egui::Ui) -> Theme {
-    if ui.visuals().dark_mode { DARK } else { LIGHT }
-}
-
-/// The accent: exactly "selected", "confident tag", "keep", a progress step.
-fn accent(ui: &egui::Ui) -> egui::Color32 {
-    ui.visuals().selection.stroke.color
-}
-
-/// Secondary text and service captions.
-fn dim(ui: &egui::Ui) -> egui::Color32 {
-    ui.visuals().widgets.noninteractive.fg_stroke.color
-}
-
-/// The playback row under the frame in the full screen: 32 px of icon buttons and the 6 px egui
-/// puts before the row.
-const VIEWER_PLAYER_H: f32 = 38.0;
-/// The series strip under the frame: the air, the caps label with the day and the 64×48 thumbnail
-/// row (measured 80 px, the budget keeps 7 px for the label's line height).
-const VIEWER_SERIES_H: f32 = 87.0;
-/// The biggest scale of the full screen: "1:1" on a 1920 px frame asks for more than 100 %.
-const MAX_ZOOM: f32 = 8.0;
-/// The thumbnail of the series strip: 64×48, the position in the corner.
-const SERIES_THUMB_W: f32 = 64.0;
-const SERIES_THUMB_H: f32 = 48.0;
-/// How many neighbours the series strip holds: a window around the current file, so the strip
-/// needs no scroll area of its own.
-const SERIES_WINDOW: usize = 16;
-
-/// Layout metrics: change only together with docs/UI.md.
-const LEFT_W: f32 = 260.0;
-/// The gap between tiles — 10 px from the mock-up (`gap-2.5`), not the former 2 px.
-const TILE_GAP: f32 = 10.0;
-/// The caption strip under a preview: the name and the date in monospaced digits.
-const CELL_CAPTION_H: f32 = 22.0;
-/// The height of a navigation item and of a filter row.
-const NAV_H: f32 = 28.0;
-/// The icon of a navigation row and of a settings section (M22.8).
-const NAV_ICON: f32 = 14.0;
-const RIGHT_W: f32 = 280.0;
-/// The header band of the right panel and the air around the file card: the mock-up's 44 px
-/// `h-11` row and its `p-3.5` (M22.16).
-const PANEL_HEAD_H: f32 = 44.0;
-const PANEL_PAD: f32 = 12.0;
-/// The top bar is 32 px and the bottom one 28 px — mock-up metrics, not a matter of taste. The
-/// strip is one row of exactly `TOP_H` logical points at every scale (M26.4): a pass row or the
-/// reminder adds height under that row and never changes it.
-const TOP_H: f32 = 32.0;
-const STATUS_H: f32 = 28.0;
-/// The search well of the top bar: 28 px inside the 32 px strip, so the row keeps 2 px of air
-/// above and below it and nothing can grow the strip.
-const SEARCH_H: f32 = 28.0;
-/// The "Tiles" pill: 26 px — the height of an action button, a little shorter than the well.
-const PILL_H: f32 = 26.0;
-/// The search field of the top bar is never wider than the mock-up's `max-w-xl` (576 px);
-/// below that it takes the room between the mark and the tools.
-// The mock-up's `max-w-xl` gave the search field 576 px; the state pill left the top strip in
-// M25.8 and its ~70 px went to the field, so the cap grew with it (measured with "Synced").
-const SEARCH_MAX_W: f32 = 646.0;
-/// The "Tiles" slider of the top bar: the mock-up's compact pill, not the whole panel width.
-const TILE_SLIDER_W: f32 = 84.0;
-/// The mark at the left of the top bar (M26.20): the logo itself, 24 px — the size the strokes of
-/// `assets/photocat-mark-24.png` were tuned for. It was 20 px of a drawn glyph before.
-const BRAND_MARK: f32 = 24.0;
-/// The air between the mark and the word `photocat` beside it.
-const BRAND_GAP: f32 = 6.0;
-/// The row of the content panel above the grid: the mock-up's `h-11`.
-const RIBBON_H: f32 = 44.0;
-/// The mock-up radii (Tailwind in the drawn screens): `rounded` = 4 — buttons, chips,
-/// badges; `rounded-md` = 6 — navigation items, menus; `rounded-lg` = 8 — tile cards,
-/// search fields, dialogs. The prose of `DESIGN.md` about 0 px loses to the drawn screens —
-/// the same way as in the palette (ADR 0044).
-const RADIUS_CTRL: f32 = 4.0;
-const RADIUS_ITEM: f32 = 6.0;
-const RADIUS_CARD: f32 = 8.0;
 /// The tooltip of the path/date field (M25.3): the filter is literal, and the content search lives
 /// in another field. One source for the hint and the test.
 const PATH_DATE_HINT: &str = "The field is literal: a case-insensitive part of the path or of the ISO date — “2024-05” finds May 2024, “vacation” finds a folder or a file with that word. A search by what is on the photo is in the top bar: “Semantic / By text”.";
@@ -714,53 +566,7 @@ const LOCATION_HINT: &str = "EXIF carries the coordinates only — a place name 
 /// source for the window and the test.
 const INDEX_HINT: &str = "Walk the folders and read only the new and changed files — the path, the size and the modification time decide. The pass computes the hash, the date, the dimensions, the sharpness and a 320 px preview, and gives a video its cover through ffmpeg. It writes to the cache only — the database and the previews, never the archive — and it can be stopped and resumed.";
 const REFRESH_HINT: &str = "Re-read the database into the window: reads no file, indexes nothing and changes nothing. Use it after a change made by the CLI or in another window.";
-/// The height of a year chip in the left panel's cloud (M25.2): a tag chip is 20 px, a year is
-/// 18 px, and the cloud stays dense enough to be seen without a scroll.
-const YEARS_CHIP_H: f32 = 18.0;
-/// Below this window width the details move into the left panel: the grid needs 4 columns.
-const DETAILS_MIN_W: f32 = 1200.0;
-/// The least air between the title of the view and the controls of the ribbon (M26.6): while the
-/// two fit with it, the ribbon keeps one row; without it the controls take a second row. Measured:
-/// the title and the full group keep one row down to an 836 px window in English and 984 px in
-/// Russian; without the layout switch — down to 675 and 793 px.
-const RIBBON_ROW_GAP: f32 = 24.0;
-/// The first row of a wrapped ribbon: the name of the view and its facts (M26.6).
-const HEAD_ROW_H: f32 = 24.0;
-/// What a dialog must leave of the window: the margin of the modal on both sides (`DIALOG_MARGIN`)
-/// and the padding its card adds — the 16 px of `dialog_frame` and its 1 px line, both sides.
-const DIALOG_MARGIN: f32 = 48.0;
-const DIALOG_FRAME_PAD: f32 = 34.0;
-/// The part of the left panel that is pinned above its scroll (the catalog pill, navigation, the two
-/// filter rows and the threshold). Below it the whole panel scrolls, so a short window never clips
-/// it (M26.6): the threshold's block ends at 627 px on the corpus (M26.7, the pill took 33 px less
-/// than the old field and its two buttons).
-const LEFT_PIN_H: f32 = 670.0;
-/// The catalog pill of the left panel (M26.7, after `photocat_1`): the 28 px icon well in the
-/// mock-up's `p-2` — 6 px of air keeps it on the 4 px grid.
-const CATALOG_WELL: f32 = 28.0;
-const CATALOG_PAD: f32 = 6.0;
-const CATALOG_H: f32 = CATALOG_WELL + 2.0 * CATALOG_PAD;
-/// The gap inside the calendar grids: between the month cards of the year layer and between the
-/// day cells of the month and week layers (the mock-up's `gap-1.5` / `gap-2`).
-const CAL_GAP: f32 = 6.0;
-/// A month card of the year layer: the header, the cover and the footer with the volume and the size.
-const CAL_CARD_H: f32 = 92.0;
-/// A day cell of the month layer: the number, the counter, up to three previews and the volume bar.
-#[allow(dead_code)] // the day and week layers of M25.11.
-const CAL_DAY_H: f32 = 96.0;
 
-// Scrolling (M22.2b). Below is the only place its profile is set: the wheel, the touchpad
-// and the coast after the fingers lift. No `ScrollArea` sets values of its own.
-/// One wheel notch — a third of the default window height (840 px): 280 px.
-const WHEEL_NOTCH_PTS: f32 = 280.0;
-/// The touchpad coast: the time constant of the speed decay, s (the distance = v·τ).
-const COAST_DECAY_S: f32 = 0.35;
-/// A short coast does not start: an accidental touch must not move the grid.
-const COAST_STOP_PTS: f32 = 6.0;
-/// The pause without touchpad events after which the gesture counts as over, s.
-const GESTURE_END_S: f64 = 0.08;
-/// Smoothing of the gesture speed estimate: the time constant, s.
-const VEL_SMOOTH_S: f32 = 0.05;
 
 /// The tile order options and their words on the screen (M17). "Album order" is M19.
 const GRID_SORTS: [(db::GridSort, &str); 4] = [
@@ -828,10 +634,6 @@ fn month_groups(
     groups
 }
 
-/// The background of a selected item: the accent with transparency, not a solid fill.
-fn selected_fill(ui: &egui::Ui) -> egui::Color32 {
-    theme(ui).accent_soft
-}
 
 /// The source of the shooting date: Latin in the DB, in the interface language on the screen.
 fn date_source(src: &str, lang: i18n::Lang) -> &'static str {
@@ -843,584 +645,6 @@ fn date_source(src: &str, lang: i18n::Lang) -> &'static str {
     }
 }
 
-/// The GitHub theme of egui is not used: the palette is entirely ours (M22).
-/// `dark` is switched only through `ThemeMode` in the settings, not from here.
-fn style(ctx: &egui::Context) {
-    apply_theme(ctx, db::ThemeMode::Dark);
-}
-
-/// Apply the palette and the rhythm (docs/UI.md § Layout). Zero radius, 1 px lines, no
-/// shadows: depth is given by the tone step alone.
-fn apply_theme(ctx: &egui::Context, mode: db::ThemeMode) {
-    ctx.set_theme(match mode {
-        db::ThemeMode::Dark => egui::ThemePreference::Dark,
-        db::ThemeMode::Light => egui::ThemePreference::Light,
-        db::ThemeMode::System => egui::ThemePreference::System,
-    });
-    let p = if ctx.theme() == egui::Theme::Light { LIGHT } else { DARK };
-    let line = |c| egui::Stroke::new(1.0, c);
-    ctx.all_styles_mut(|s| {
-        s.spacing.item_spacing = egui::vec2(8.0, 6.0);
-        s.spacing.button_padding = egui::vec2(10.0, 4.0);
-        s.spacing.interact_size = egui::vec2(32.0, 26.0);
-        s.spacing.menu_margin = egui::Margin::same(6);
-        s.spacing.indent = 16.0;
-        s.spacing.slider_width = 120.0;
-        s.visuals.dark_mode = p.dark;
-        s.visuals.override_text_color = Some(p.text);
-        s.visuals.weak_text_color = Some(p.text_med);
-        s.visuals.panel_fill = p.panel;
-        s.visuals.window_fill = p.card;
-        // The input field of the light theme is white on a grey canvas; in the dark one it is the canvas.
-        s.visuals.extreme_bg_color = if p.dark { p.canvas } else { p.card };
-        s.visuals.error_fg_color = p.danger;
-        s.visuals.warn_fg_color = p.accent_hover;
-        s.visuals.faint_bg_color = p.card;
-        s.visuals.code_bg_color = p.canvas;
-        s.visuals.window_stroke = line(p.border_strong);
-        s.visuals.hyperlink_color = p.accent;
-        s.visuals.selection.bg_fill = p.accent_soft;
-        s.visuals.selection.stroke = line(p.accent);
-        let ctrl = egui::CornerRadius::same(RADIUS_CTRL as u8);
-        s.visuals.window_corner_radius = egui::CornerRadius::same(RADIUS_CARD as u8);
-        s.visuals.menu_corner_radius = egui::CornerRadius::same(RADIUS_ITEM as u8);
-        s.visuals.widgets.noninteractive.corner_radius = ctrl;
-        s.visuals.widgets.inactive.corner_radius = ctrl;
-        s.visuals.widgets.hovered.corner_radius = ctrl;
-        s.visuals.widgets.active.corner_radius = ctrl;
-        s.visuals.widgets.open.corner_radius = ctrl;
-        s.visuals.widgets.noninteractive.bg_fill = p.panel;
-        s.visuals.widgets.noninteractive.weak_bg_fill = p.panel;
-        s.visuals.widgets.noninteractive.bg_stroke = line(p.border);
-        s.visuals.widgets.noninteractive.fg_stroke = line(p.text_med);
-        s.visuals.widgets.inactive.bg_fill = p.field;
-        s.visuals.widgets.inactive.weak_bg_fill = p.card;
-        s.visuals.widgets.inactive.bg_stroke = line(p.border_strong);
-        s.visuals.widgets.inactive.fg_stroke = line(p.text);
-        s.visuals.widgets.hovered.bg_fill = p.field;
-        s.visuals.widgets.hovered.weak_bg_fill = p.field;
-        s.visuals.widgets.hovered.bg_stroke = line(p.accent);
-        s.visuals.widgets.hovered.fg_stroke = line(p.text);
-        s.visuals.widgets.active.bg_fill = p.accent_soft;
-        s.visuals.widgets.active.weak_bg_fill = p.accent_soft;
-        s.visuals.widgets.active.bg_stroke = line(p.accent);
-        s.visuals.widgets.active.fg_stroke = line(p.text);
-        s.visuals.widgets.open.bg_fill = p.card;
-        s.visuals.widgets.open.weak_bg_fill = p.card;
-        s.visuals.widgets.open.bg_stroke = line(p.border_strong);
-        s.visuals.widgets.open.fg_stroke = line(p.text);
-        s.visuals.window_shadow = egui::Shadow::NONE;
-        s.visuals.popup_shadow = egui::Shadow::NONE;
-        // The font size scale of the mock-up: 10 — a service caps caption, 11 — mono numbers,
-        // 12 — body, 13 — dense text, 14 — subheading, 18 — a view heading.
-        use egui::{FontFamily::Proportional, FontId, TextStyle};
-        s.text_styles.insert(TextStyle::Heading, FontId::new(18.0, Proportional));
-        s.text_styles.insert(TextStyle::Body, FontId::new(13.0, Proportional));
-        s.text_styles.insert(TextStyle::Button, FontId::new(13.0, Proportional));
-        s.text_styles.insert(TextStyle::Small, FontId::new(11.0, Proportional));
-        s.text_styles
-            .insert(TextStyle::Monospace, FontId::new(11.0, egui::FontFamily::Monospace));
-        // Scrolling (M22.2b): a jump to an element (a month, a file, the focus) is fast and without a
-        // jerk; the touchpad coast is one decay profile for every area.
-        s.scroll_animation.points_per_second = 2400.0;
-        s.scroll_animation.duration = egui::Rangef::new(0.10, 0.30);
-        s.spacing.scroll.kinetic.decay_time = COAST_DECAY_S;
-        s.spacing.scroll.kinetic.stop_distance = 0.5;
-    });
-    // A wheel notch: winit gives `Line`, egui multiplies it by this number.
-    ctx.options_mut(|o| o.input_options.line_scroll_speed = WHEEL_NOTCH_PTS);
-}
-
-/// Scrolling with the wheel and the touchpad (M22.2b).
-///
-/// The wheel: one notch is `WHEEL_NOTCH_PTS` (egui converts `Line` into points itself, one
-/// profile for the whole window). The touchpad: on Linux and Windows winit does not say what
-/// scrolls (`MouseWheelSource::Unknown`), so egui gives neither inertia nor "rubber banding" —
-/// the gesture arrives one to one and breaks off when the fingers lift. Here it is carried
-/// through: the speed of the last events is kept, and after the pause the gesture continues
-/// as a coast decaying with `COAST_DECAY_S` until the distance drops below `COAST_STOP_PTS`.
-/// A new event (in either direction) cancels the coast — without a jump.
-#[derive(Default)]
-struct Scroll {
-    /// The gesture speed, points/s.
-    vel: egui::Vec2,
-    /// The time of the last touchpad event, s (the egui clock).
-    last_event: f64,
-    /// Fingers on the touchpad: the gesture is going.
-    touched: bool,
-    /// The gesture is over, the coast is running: while `true`, the next frame is needed.
-    coasting: bool,
-}
-
-impl Scroll {
-    /// The frame events → the addition to the scroll of this frame. Returns `true` if the coast
-    /// is still running and the next frame is needed (at rest no frames are requested).
-    fn pump(&mut self, ctx: &egui::Context) -> bool {
-        let mut gesture = egui::Vec2::ZERO;
-        let mut wheel = false;
-        // Ctrl/Cmd + scroll is a zoom (a scale gesture), not a touchpad gesture: no coast is
-        // needed after it.
-        let zoom_modifier = ctx.options(|o| o.input_options.zoom_modifier);
-        let (time, dt) = ctx.input(|i| {
-            let zooming = i.modifiers.matches_any(zoom_modifier);
-            for e in &i.events {
-                if let egui::Event::MouseWheel {
-                    unit, delta, source, ..
-                } = e
-                {
-                    // Exact (pixel) deltas without a source — a touchpad or a high-resolution wheel; line
-                    // deltas — an ordinary wheel.
-                    if !zooming
-                        && *unit == egui::MouseWheelUnit::Point
-                        && *source == egui::MouseWheelSource::Unknown
-                    {
-                        gesture += *delta;
-                    } else {
-                        wheel = true;
-                    }
-                }
-            }
-            (i.time, i.stable_dt.clamp(1.0 / 240.0, 0.1))
-        });
-
-        if gesture != egui::Vec2::ZERO {
-            // Fingers on the touchpad: the frame goes one to one with the gesture, the coast is off.
-            let a = 1.0 - (-dt / VEL_SMOOTH_S).exp();
-            self.vel = self.vel * (1.0 - a) + gesture / dt * a;
-            self.last_event = time;
-            self.touched = true;
-            self.coasting = false;
-        } else if wheel {
-            // The wheel steps on its own (egui smooths the notch); the touchpad coast is cancelled.
-            self.touched = false;
-            self.coasting = false;
-            self.vel = egui::Vec2::ZERO;
-        } else if self.touched && time - self.last_event > GESTURE_END_S {
-            // The fingers lifted: the speed fades out over the pause and turns into a coast.
-            self.touched = false;
-            self.vel *= (-(time - self.last_event) as f32 / COAST_DECAY_S).exp();
-            self.coasting = self.vel.length() * COAST_DECAY_S >= COAST_STOP_PTS;
-            if !self.coasting {
-                self.vel = egui::Vec2::ZERO;
-            }
-        }
-
-        if !self.coasting {
-            return false;
-        }
-        ctx.input_mut(|i| i.smooth_scroll_delta += self.vel * dt);
-        self.vel *= (-dt / COAST_DECAY_S).exp();
-        if self.vel.length() * COAST_DECAY_S < COAST_STOP_PTS {
-            self.vel = egui::Vec2::ZERO;
-            self.coasting = false;
-        }
-        self.coasting
-    }
-}
-
-/// Monospaced digits: sizes, counters, dates, frame sizes (mock-up: mono-numeric).
-fn num(ui: &egui::Ui, text: impl Into<String>, size: f32) -> egui::RichText {
-    let family = ui
-        .style()
-        .text_styles
-        .get(&egui::TextStyle::Monospace)
-        .map(|f| f.family.clone())
-        .unwrap_or(egui::FontFamily::Monospace);
-    egui::RichText::new(text.into()).family(family).size(size)
-}
-
-/// A service caption of a section: 10 px, upper case, secondary colour.
-fn caps_label(ui: &mut egui::Ui, text: &str) {
-    ui.label(
-        egui::RichText::new(text.to_uppercase())
-            .size(10.0)
-            .color(dim(ui)),
-    );
-}
-
-/// The 1 px border of a docked panel: a panel is separated by a line, not by a gap.
-fn panel_edge(ui: &egui::Ui, left: bool) {
-    let r = ui.max_rect();
-    let x = if left { r.left() + 0.5 } else { r.right() - 0.5 };
-    ui.painter()
-        .vline(x, r.y_range(), egui::Stroke::new(1.0, theme(ui).border));
-}
-
-/// Cut the corners of a preview to the card radius: the picture is drawn rectangular, so the outer
-/// corners are returned to the background under the card. A tile has a caption strip that closes
-/// the bottom corners; a preview card has none, so it asks for all four.
-fn round_preview(ui: &egui::Ui, rect: egui::Rect, radius: f32, bg: egui::Color32, bottom: bool) {
-    let r = radius
-        .min(rect.width() / 2.0)
-        .min(rect.height() / 2.0);
-    if r < 0.5 {
-        return;
-    }
-    let arc = |anchor: egui::Pos2, center: egui::Pos2, a0: f32, a1: f32| {
-        let mut pts = Vec::with_capacity(6);
-        pts.push(anchor);
-        for i in 0..=4 {
-            let th = a0 + (a1 - a0) * i as f32 / 4.0;
-            pts.push(center + egui::vec2(r * th.cos(), r * th.sin()));
-        }
-        pts
-    };
-    let (l, t, rt, b) = (rect.left(), rect.top(), rect.right(), rect.bottom());
-    let nw = arc(
-        egui::pos2(l, t),
-        egui::pos2(l + r, t + r),
-        std::f32::consts::PI,
-        1.5 * std::f32::consts::PI,
-    );
-    let ne = arc(
-        egui::pos2(rt, t),
-        egui::pos2(rt - r, t + r),
-        1.5 * std::f32::consts::PI,
-        2.0 * std::f32::consts::PI,
-    );
-    let mut corners = vec![nw, ne];
-    if bottom {
-        corners.push(arc(
-            egui::pos2(l, b),
-            egui::pos2(l + r, b - r),
-            std::f32::consts::PI,
-            0.5 * std::f32::consts::PI,
-        ));
-        corners.push(arc(
-            egui::pos2(rt, b),
-            egui::pos2(rt - r, b - r),
-            0.5 * std::f32::consts::PI,
-            0.0,
-        ));
-    }
-    for pts in corners {
-        ui.painter()
-            .add(egui::Shape::convex_polygon(pts, bg, egui::Stroke::NONE));
-    }
-}
-
-/// A 1 px line across the whole panel width: depth is given by the line, not by a shadow.
-fn hairline(ui: &mut egui::Ui) {
-    let w = ui.available_width();
-    let (rect, _) = ui.allocate_exact_size(egui::vec2(w, 1.0), egui::Sense::hover());
-    ui.painter()
-        .rect_filled(rect, 0.0, ui.visuals().widgets.noninteractive.bg_stroke.color);
-}
-
-/// A 1 × 16 px divider between the groups of one strip: a line, not an eyeballed gap.
-fn hairline_vertical(ui: &mut egui::Ui) {
-    let (rect, _) = ui.allocate_exact_size(egui::vec2(1.0, 16.0), egui::Sense::hover());
-    ui.painter()
-        .rect_filled(rect, 0.0, ui.visuals().widgets.noninteractive.bg_stroke.color);
-}
-
-/// A caps heading of a card block with a mono value at the right edge — "ALBUMS 2",
-/// "AI TAGS CLIP 84%" (the mock-up's section rows).
-fn caps_row(ui: &mut egui::Ui, text: &str, right: &str, accent_word: bool) {
-    ui.horizontal(|ui| {
-        caps_label(ui, text);
-        if !right.is_empty() {
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let color = if accent_word { accent(ui) } else { dim(ui) };
-                ui.label(num(ui, right, 10.0).color(color));
-            });
-        }
-    });
-}
-
-/// What a click on a chip of the file card asked for (M22.17): the word acts on the tag, the "×"
-/// on its right edge removes it. One 20 px target with two zones, so a tag is never removed by a
-/// click that meant "show me the others".
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
-enum ChipClick {
-    #[default]
-    None,
-    /// The word: the caller shows the photos that carry the tag or opens the album.
-    Body,
-    /// The "×": the caller removes the tag from the photo, from the album or the own tag.
-    Remove,
-}
-
-/// A chip of the file card: the mock-up's tag and album chip — 20 px high, mono 11, an optional
-/// 12 px glyph before the word (the album's folder, M22.16), the accent when it is the tag the grid
-/// is filtered by. The word and the "×" on the right edge are two targets with their own hints
-/// (M22.17).
-fn card_chip(
-    ui: &mut egui::Ui,
-    text: &str,
-    lead: Option<Icon>,
-    selected: bool,
-    body_hint: &str,
-    remove_hint: &str,
-) -> ChipClick {
-    let th = theme(ui);
-    let font = egui::FontId::monospace(11.0);
-    let word = ui
-        .painter()
-        .layout_no_wrap(text.to_owned(), font.clone(), th.text_med);
-    let cross = ui.painter().layout_no_wrap("×".to_owned(), font, th.text_med);
-    let lead_w = if lead.is_some() { 12.0 + 5.0 } else { 0.0 };
-    const PAD: f32 = 7.0;
-    const GAP: f32 = 4.0;
-    let (rect, resp) = ui.allocate_exact_size(
-        egui::vec2(
-            PAD + lead_w + word.size().x + GAP + cross.size().x + PAD,
-            20.0,
-        ),
-        egui::Sense::click(),
-    );
-    // The zone of the "×": the glyph, the gap before it and 2 px around it — 16 px of a 20 px chip,
-    // so the two targets never overlap and the removal is not a mis-click away (M22.17).
-    let cross_left = rect.right() - PAD - cross.size().x - 2.0;
-    let over_cross = ui
-        .ctx()
-        .pointer_hover_pos()
-        .is_some_and(|p| p.x >= cross_left && rect.contains(p));
-    if ui.is_rect_visible(rect) {
-        let (fill, border, color) = if selected {
-            (th.accent_soft, th.accent, th.accent)
-        } else if resp.hovered() {
-            (th.card, th.border_strong, th.text)
-        } else {
-            (th.field, th.border, th.text_med)
-        };
-        let radius = egui::CornerRadius::same(RADIUS_CTRL as u8);
-        ui.painter().rect_filled(rect, radius, fill);
-        ui.painter().rect_stroke(
-            rect,
-            radius,
-            egui::Stroke::new(1.0, border),
-            egui::StrokeKind::Inside,
-        );
-        let word_x = rect.left() + PAD + lead_w;
-        if let Some(icon) = lead {
-            paint_icon(
-                ui.painter(),
-                egui::pos2(rect.left() + PAD + 6.0, rect.center().y),
-                12.0 * 0.30,
-                icon,
-                color,
-            );
-        }
-        let y = rect.center().y - word.size().y / 2.0;
-        let word_w = word.size().x;
-        ui.painter().galley(egui::pos2(word_x, y), word, color);
-        // The "×" turns red under the pointer: the only target of the chip that removes something.
-        let cross_color = if over_cross { th.danger } else { color };
-        ui.painter()
-            .galley(egui::pos2(word_x + word_w + GAP, y), cross, cross_color);
-    }
-    if resp.hovered() {
-        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-    }
-    let hint = if over_cross { remove_hint } else { body_hint };
-    let resp = resp.on_hover_text(hint);
-    if !resp.clicked() {
-        return ChipClick::None;
-    }
-    match resp.interact_pointer_pos() {
-        Some(at) if at.x >= cross_left => ChipClick::Remove,
-        _ => ChipClick::Body,
-    }
-}
-
-/// A "caption on the left — number on the right" row: numbers always at the right edge of the column.
-fn stat_row(ui: &mut egui::Ui, label: &str, value: &str) {
-    // A pair of 11 px labels is not a button: `horizontal` assumes a 26 px interactive row, which
-    // costs 12 px of air per line and 48 px in the four rows of the left panel summary (M22.3).
-    ui.scope(|ui| {
-        ui.spacing_mut().interact_size.y = 16.0;
-        ui.horizontal(|ui| {
-            ui.label(egui::RichText::new(label).size(11.0).color(dim(ui)));
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                // The number always has its unit and is always monospaced: the column does not twitch.
-                ui.label(num(ui, value, 11.0));
-            });
-        });
-    });
-}
-
-/// A card row: a caption of 11 px in a 72 px column, a value of 12 px on the right, wrapped.
-/// The PhotoPrism inspector lives on such pairs, not on a "caption above value" column.
-fn meta_row(ui: &mut egui::Ui, label: &str, value: &str) {
-    ui.horizontal_top(|ui| {
-        ui.allocate_ui_with_layout(
-            egui::vec2(72.0, 0.0),
-            egui::Layout::top_down(egui::Align::Min),
-            |ui| {
-                ui.label(egui::RichText::new(label).size(11.0).color(dim(ui)));
-            },
-        );
-        ui.add(egui::Label::new(egui::RichText::new(value).size(12.0)).wrap());
-    });
-    ui.add_space(4.0);
-}
-
-/// A navigation item: the whole panel width, a selection highlight, the word on the left, the number on the right.
-fn nav_item(
-    ui: &mut egui::Ui,
-    current: &mut View,
-    view: View,
-    icon: Icon,
-    text: &str,
-    count: Option<String>,
-) {
-    let selected = *current == view;
-    let th = theme(ui);
-    let (rect, resp) =
-        ui.allocate_exact_size(egui::vec2(ui.available_width(), NAV_H), egui::Sense::click());
-    #[cfg(test)]
-    tests::note_target(text, rect.intersect(ui.clip_rect()));
-    if ui.is_rect_visible(rect) {
-        // The active item: the card tone, the text in the accent and a 2 px accent edge on the
-        // left, radius 6 px (M22.11). The field tone of the drawn screen reads 4.07:1 under the
-        // light accent; the card tone is 5.02:1 in light and 7.60:1 in dark, and the same mark as
-        // the section list of the settings dialog.
-        let fill = if selected || resp.hovered() {
-            th.card
-        } else {
-            egui::Color32::TRANSPARENT
-        };
-        ui.painter()
-            .rect_filled(rect, egui::CornerRadius::same(RADIUS_ITEM as u8), fill);
-        if selected {
-            ui.painter().rect_filled(
-                egui::Rect::from_min_size(rect.left_top(), egui::vec2(2.0, rect.height())),
-                0.0,
-                th.accent,
-            );
-        }
-        let color = if selected {
-            th.accent
-        } else if resp.hovered() {
-            th.text
-        } else {
-            th.text_med
-        };
-        paint_icon(
-            ui.painter(),
-            rect.left_center() + egui::vec2(8.0 + NAV_ICON * 0.5, 0.0),
-            NAV_ICON * 0.32,
-            icon,
-            color,
-        );
-        ui.painter().text(
-            rect.left_center() + egui::vec2(8.0 + NAV_ICON + 6.0, 0.0),
-            egui::Align2::LEFT_CENTER,
-            text,
-            egui::FontId::proportional(13.0),
-            color,
-        );
-        if let Some(count) = count {
-            ui.painter().text(
-                rect.right_center() + egui::vec2(-8.0, 0.0),
-                egui::Align2::RIGHT_CENTER,
-                count,
-                egui::FontId::monospace(11.0),
-                if selected { th.accent } else { th.text_dim },
-            );
-        }
-    }
-    if resp.hovered() {
-        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-    }
-    if resp.clicked() {
-        *current = view;
-    }
-}
-
-/// The heading of a navigation group: 10 px caps, the wide tracking of the mock-up (label-caps).
-fn nav_section(ui: &mut egui::Ui, text: &str) {
-    ui.add_space(8.0);
-    ui.label(
-        egui::RichText::new(text.to_uppercase())
-            .size(10.0)
-            .color(dim(ui)),
-    );
-    ui.add_space(2.0);
-}
-
-/// An item of the left list in the "Settings" dialog (M22.8): the icon and the word of the
-/// section, the active row on the accent fill with a 2 px accent edge (`photocat_4`'s
-/// `border-l-[3px]`, rounded down to the 2 px line of our layout), a mono value at the right edge —
-/// the state of the section before a click, as the mock-up's "ViT-B/32" and "4.8 GB".
-fn settings_nav_item(
-    ui: &mut egui::Ui,
-    selected: bool,
-    icon: Icon,
-    text: &str,
-    value: Option<&str>,
-) -> bool {
-    let (rect, resp) =
-        ui.allocate_exact_size(egui::vec2(ui.available_width(), NAV_H), egui::Sense::click());
-    if ui.is_rect_visible(rect) {
-        let th = theme(ui);
-        let fill = if selected {
-            selected_fill(ui)
-        } else if resp.hovered() {
-            ui.visuals().widgets.hovered.weak_bg_fill
-        } else {
-            egui::Color32::TRANSPARENT
-        };
-        ui.painter()
-            .rect_filled(rect, egui::CornerRadius::same(RADIUS_ITEM as u8), fill);
-        let color = if selected {
-            th.accent
-        } else if resp.hovered() {
-            th.text
-        } else {
-            th.text_med
-        };
-        if selected {
-            // The edge of the active row: a 2 px accent bar on the left, inside the fill.
-            ui.painter().rect_filled(
-                egui::Rect::from_min_size(rect.left_top(), egui::vec2(2.0, rect.height())),
-                0.0,
-                th.accent,
-            );
-        }
-        paint_icon(
-            ui.painter(),
-            rect.left_center() + egui::vec2(10.0 + NAV_ICON * 0.5, 0.0),
-            NAV_ICON * 0.32,
-            icon,
-            color,
-        );
-        ui.painter().text(
-            rect.left_center() + egui::vec2(10.0 + NAV_ICON + 6.0, 0.0),
-            egui::Align2::LEFT_CENTER,
-            text,
-            egui::FontId::proportional(13.0),
-            color,
-        );
-        // The value stands at the right edge only when it does not touch the word: a long section
-        // name must not collide with its counter.
-        if let Some(value) = value {
-            let width = |text: &str, font: egui::FontId| {
-                ui.painter()
-                    .layout_no_wrap(text.to_string(), font, color)
-                    .size()
-                    .x
-            };
-            let label_w = width(text, egui::FontId::proportional(13.0));
-            let value_w = width(value, egui::FontId::monospace(10.0));
-            if 10.0 + NAV_ICON + 6.0 + label_w + 8.0 + value_w + 8.0 <= rect.width() {
-                ui.painter().text(
-                    rect.right_center() + egui::vec2(-8.0, 0.0),
-                    egui::Align2::RIGHT_CENTER,
-                    value,
-                    egui::FontId::monospace(10.0),
-                    if selected { th.accent } else { th.text_dim },
-                );
-            }
-        }
-    }
-    if resp.hovered() {
-        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-    }
-    resp.clicked()
-}
-
 /// The file name on one line: the full path lives in the card, not in the status bar.
 fn file_name(path: &str) -> String {
     Path::new(path)
@@ -1428,37 +652,6 @@ fn file_name(path: &str) -> String {
         .and_then(|s| s.to_str())
         .unwrap_or(path)
         .to_string()
-}
-
-/// A flat section of a panel: no `Frame::group` border, the content across the whole width.
-/// A frame inside a frame competes with the photo for attention (M16, docs/UI.md § Layout).
-fn block(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
-    let w = ui.available_width();
-    ui.scope(|ui| {
-        ui.set_width(w);
-        add(ui);
-    });
-    ui.add_space(8.0);
-}
-
-/// A block of content on the card tone: an 8 px rounding, a 1 px border, 8 px of air inside.
-/// The screens the mock-up has no layout for are built from the same parts as the main one
-/// (M22.9, `plan/M22-ui-spec.md` §3), so a group of pictures is a card, not a `Frame::group`.
-fn card_block(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
-    let th = theme(ui);
-    // The frame adds its 8 px inner margin and its 1 px line on each side to the content: without
-    // them counted a block grew 2 px past the panel and the window (M22.12's rule, found again
-    // while checking the file card in M22.14).
-    let width = ui.available_width() - 2.0 * (8.0 + 1.0);
-    egui::Frame::new()
-        .fill(th.card)
-        .stroke(egui::Stroke::new(1.0, th.border))
-        .corner_radius(egui::CornerRadius::same(RADIUS_CARD as u8))
-        .inner_margin(egui::Margin::same(8))
-        .show(ui, |ui| {
-            ui.set_width(width.max(0.0));
-            add(ui);
-        });
 }
 
 /// What the owner pressed in the settings block of the People screen (M26.14). The block is drawn
@@ -1824,34 +1017,6 @@ impl FaceSettings<'_> {
     }
 }
 
-/// One threshold of the People screen (M26.16): the word on the left, the slider and its number on
-/// the right, one 26 px row. `true` when the value should be saved — on release, not on every
-/// frame of a drag.
-fn tuning_row(
-    ui: &mut egui::Ui,
-    label: &str,
-    value: &mut f32,
-    range: std::ops::RangeInclusive<f32>,
-    hint: &str,
-) -> bool {
-    let mut save = false;
-    // Wrapped, not a plain row: a 700 px window leaves ~400 px for the block, and a row that does
-    // not fit must fold instead of painting past the window (M26.6's rule).
-    ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing.x = 10.0;
-        ui.add_sized(
-            [160.0, 18.0],
-            egui::Label::new(egui::RichText::new(label).size(11.0)).truncate(),
-        );
-        let r = ui.add(egui::Slider::new(value, range).step_by(0.01));
-        if r.drag_stopped() || r.lost_focus() {
-            save = true;
-        }
-        r.on_hover_text(hint);
-    });
-    save
-}
-
 /// What the owner pressed in the settings block of the duplicates screen (M26.18). The block is
 /// drawn inside the content panel, where the rows and the groups are already borrowed, so it holds
 /// the threshold and the counted facts and reports the press for the frame to apply.
@@ -1981,22 +1146,6 @@ impl DupesSettings<'_> {
     }
 }
 
-/// The frame of a dialog (M22.10): the card tone, a 1 px line and the 8 px radius of a card, with
-/// 16 px of air inside. `egui::Modal` defaults to `Frame::popup`, which is the frame of a menu — a
-/// 6 px radius and 6 px of air — so without this a dialog would look like a dropdown.
-fn dialog_frame(ctx: &egui::Context) -> egui::Frame {
-    let th = if ctx.theme() == egui::Theme::Light {
-        LIGHT
-    } else {
-        DARK
-    };
-    egui::Frame::new()
-        .fill(th.card)
-        .stroke(egui::Stroke::new(1.0, th.border))
-        .corner_radius(egui::CornerRadius::same(RADIUS_CARD as u8))
-        .inner_margin(egui::Margin::same(16))
-}
-
 /// The width a dialog may ask for (M26.6): its design width, but never more than the window leaves
 /// once the 24 px margins of the modal and the padding of its card (16 px and a 1 px line on each
 /// side) are taken. A dialog is never wider than the window.
@@ -2007,16 +1156,6 @@ fn dialog_width(ctx: &egui::Context, want: f32) -> f32 {
 /// The same for the height: a short window shrinks the dialog's body, which scrolls.
 fn dialog_height(ctx: &egui::Context, want: f32) -> f32 {
     (ctx.content_rect().height() - DIALOG_MARGIN - DIALOG_FRAME_PAD).min(want)
-}
-
-/// The chip of an active filter: the word with "×"; a click removes only this filter (M16).
-fn filter_chip(ui: &mut egui::Ui, text: &str, lang: Lang) -> bool {
-    let resp = ui
-        .add(egui::Button::new(egui::RichText::new(format!("{text} ×")).size(12.0)).small())
-        .on_hover_text(t(lang, "remove the filter"));
-    #[cfg(test)]
-    tests::note_target(text, resp.rect.intersect(ui.clip_rect()));
-    resp.clicked()
 }
 
 /// A tag chip: 20 px high, mono 11, the word and its count after a middle dot, the picked chip in
@@ -2082,58 +1221,6 @@ fn years_range(years: &[(String, usize)], skip: usize) -> String {
     } else {
         format!("{oldest}–{newest_old}")
     }
-}
-
-/// A toggle chip of the filter block (M25.4): the 20 px chip of a tag with the word and the count
-/// after a middle dot, the picked one on the accent, dimmed and dead at zero files, the reason in
-/// the hint. Returns whether it was clicked while enabled.
-fn toggle_chip(
-    ui: &mut egui::Ui,
-    text: &str,
-    selected: bool,
-    enabled: bool,
-    hint: &str,
-) -> bool {
-    let th = theme(ui);
-    let font = egui::FontId::monospace(11.0);
-    let galley = ui
-        .painter()
-        .layout_no_wrap(text.to_owned(), font, th.text_med);
-    let size = egui::vec2(galley.size().x + 14.0, 20.0);
-    let sense = if enabled {
-        egui::Sense::click()
-    } else {
-        egui::Sense::hover()
-    };
-    let (rect, resp) = ui.allocate_exact_size(size, sense);
-    #[cfg(test)]
-    tests::note_target(text, rect.intersect(ui.clip_rect()));
-    if ui.is_rect_visible(rect) {
-        let (fill, border, color) = if !enabled {
-            (th.field, th.border, th.text_dim)
-        } else if selected {
-            (th.accent_soft, th.accent, th.accent)
-        } else if resp.hovered() {
-            (th.card, th.border_strong, th.text)
-        } else {
-            (th.field, th.border, th.text_med)
-        };
-        let radius = egui::CornerRadius::same(RADIUS_CTRL as u8);
-        ui.painter().rect_filled(rect, radius, fill);
-        ui.painter().rect_stroke(
-            rect,
-            radius,
-            egui::Stroke::new(1.0, border),
-            egui::StrokeKind::Inside,
-        );
-        ui.painter()
-            .galley(rect.center() - galley.size() / 2.0, galley, color);
-    }
-    if enabled && resp.hovered() {
-        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-    }
-    let resp = resp.on_hover_text(hint);
-    enabled && resp.clicked()
 }
 
 /// A snapshot of the active filters for the row of chips.
@@ -3139,73 +2226,6 @@ fn album_cards_of(
     cards
 }
 
-/// The mock-up's dashed "+ Add" chip (M22.20): the one path that puts a photo into an album from
-/// the file card. A dashed line says "a place to fill" without the weight of a button.
-fn dashed_add_chip(ui: &mut egui::Ui, text: &str) -> egui::Response {
-    let th = theme(ui);
-    let galley = ui.painter().layout_no_wrap(
-        text.to_owned(),
-        egui::FontId::monospace(11.0),
-        th.text_med,
-    );
-    let size = egui::vec2(galley.size().x + 16.0, 20.0);
-    let (rect, resp) = ui.allocate_exact_size(size, egui::Sense::click());
-    if ui.is_rect_visible(rect) {
-        let color = if resp.hovered() {
-            th.accent
-        } else {
-            th.border_strong
-        };
-        let st = egui::Stroke::new(1.0, color);
-        let r = rect.shrink(0.5);
-        let corners = [r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom()];
-        for i in 0..4 {
-            ui.painter().extend(egui::Shape::dashed_line(
-                &[corners[i], corners[(i + 1) % 4]],
-                st,
-                4.0,
-                3.0,
-            ));
-        }
-        ui.painter().galley(
-            egui::pos2(rect.left() + 8.0, rect.center().y - galley.size().y / 2.0),
-            galley,
-            if resp.hovered() {
-                th.accent
-            } else {
-                th.text_med
-            },
-        );
-        if resp.hovered() {
-            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-        }
-    }
-    resp
-}
-
-/// The progress row of a background pass: `done/total`, "Stop" next to it.
-/// Returns `true` if "Stop" was pressed.
-fn progress_row(ui: &mut egui::Ui, name: &str, p: &Arc<Progress>, running: bool) -> bool {
-    let (d, t) = (p.done(), p.total());
-    let frac = if t > 0 { d as f32 / t as f32 } else { 0.0 };
-    let mut stop = false;
-    ui.horizontal(|ui| {
-        ui.add_space(4.0);
-        ui.add(
-            egui::ProgressBar::new(frac)
-                .desired_width(320.0)
-                .text(if t > 0 {
-                    format!("{name}: {d}/{t}")
-                } else {
-                    p.msg()
-                }),
-        );
-        if running && word_button(ui, Icon::Stop, "Stop").clicked() {
-            stop = true;
-        }
-    });
-    stop
-}
 
 /// The language of a window that is about to open. On the very first launch it comes from the system
 /// locale and is stored once (`db::ensure_lang`), so the window, the CLI reports and the owner's
@@ -3226,7 +2246,7 @@ fn first_lang(db_path: &Path) -> i18n::Lang {
 /// it, so one square is enough; a PNG decoder is already here for the previews, and a missing or
 /// broken asset costs the icon, not the window.
 fn window_icon() -> Option<egui::IconData> {
-    const PNG: &[u8] = include_bytes!("../assets/photocat-icon-256.png");
+    const PNG: &[u8] = include_bytes!("../../assets/photocat-icon-256.png");
     let img = image::load_from_memory_with_format(PNG, image::ImageFormat::Png)
         .ok()?
         .to_rgba8();
@@ -7823,7 +6843,7 @@ impl App {
         if let Some(tex) = &self.mark_tex {
             return Some(tex.clone());
         }
-        const PNG: &[u8] = include_bytes!("../assets/photocat-mark-48.png");
+        const PNG: &[u8] = include_bytes!("../../assets/photocat-mark-48.png");
         let img = image::load_from_memory_with_format(PNG, image::ImageFormat::Png)
             .ok()?
             .to_rgba8();
@@ -12440,7 +11460,6 @@ impl App {
     }
 
 
-
     /// `Some(id)` — this photo only (the main action), `None` — a batch pass over the candidates.
     fn start_ocr(&mut self, file: Option<i64>) {
         let lang = self.settings.lang;
@@ -13083,41 +12102,6 @@ fn draw_face_cell(
     }
 }
 
-/// A round icon target over a tile: the tick circle, the "not him" slash and the trash's restore
-/// glyph. The scrim keeps the glyph readable on any crop; the picked state takes the accent fill
-/// (M22.26).
-fn tile_icon_target(
-    ui: &mut egui::Ui,
-    id: egui::Id,
-    rect: egui::Rect,
-    icon: Icon,
-    active: bool,
-    hint: &str,
-) -> egui::Response {
-    let resp = ui
-        .interact(rect, id, egui::Sense::click())
-        .on_hover_cursor(egui::CursorIcon::PointingHand)
-        .on_hover_text(hint);
-    if ui.is_rect_visible(rect) {
-        let th = theme(ui);
-        let bg = if active {
-            th.accent
-        } else if resp.hovered() {
-            egui::Color32::from_black_alpha(200)
-        } else {
-            egui::Color32::from_black_alpha(150)
-        };
-        ui.painter()
-            .circle_filled(rect.center(), rect.width() * 0.5, bg);
-        let color = if active {
-            th.on_accent
-        } else {
-            egui::Color32::WHITE
-        };
-        paint_icon(ui.painter(), rect.center(), rect.width() * 0.30, icon, color);
-    }
-    resp
-}
 
 /// A short version caption: the first line and the first three words ("ffmpeg version 9.0.2").
 fn short_version(line: &str) -> String {
@@ -13147,67 +12131,6 @@ fn score_percentile(sorted_desc: &[f32], score: f32) -> Option<u32> {
 }
 
 
-struct Cells<'a> {
-    /// The background of the parent under a tile (the grid canvas or a duplicate-group card).
-    bg: egui::Color32,
-    /// How the files are shown: the mock-up tile, rows by proportion or a list (M22).
-    cell_style: db::CellStyle,
-    /// A day strip in the calendar: every row falls on one date, so the caption shows the time
-    /// instead of the date — the only thing that tells the snapshots of a day apart (M22.5).
-    time_only: bool,
-    textures: &'a mut HashMap<i64, egui::TextureHandle>,
-    missing: &'a mut HashSet<i64>,
-    thumbs_dir: &'a Path,
-    selected: Option<i64>,
-    /// The multi-select (M18): the marked tiles get an outline and a check mark without hovering.
-    picked: &'a BTreeSet<i64>,
-    /// A click on a tile with the kind of the click (Ctrl/Shift) — `App` decides.
-    clicked: Option<(i64, PickClick)>,
-    /// A double click is the full-screen viewer.
-    open_clicked: Option<i64>,
-    /// Show the "keep" button on the tile (the "Duplicates" view).
-    show_keep: bool,
-    /// "Keep" was pressed on a file — apply the decision to its group.
-    keep_clicked: Option<i64>,
-    /// The "Trash" view: a "restore" button and a "in the trash" mark on the tile.
-    trash_mode: bool,
-    restore_clicked: Option<i64>,
-    /// The tile size, px: set by the slider in the left panel.
-    tile: f32,
-    /// The interface language: the captions on a tile ("no date", "spare") go through `t()`.
-    lang: i18n::Lang,
-    /// How many new textures to decode per frame: the rest on the next frame, otherwise fast
-    /// scrolling runs into JPEG decoding on the UI thread.
-    budget: usize,
-}
-
-fn load_texture(ctx: &egui::Context, path: &Path, name: &str) -> Option<egui::TextureHandle> {
-    let img = image::open(path).ok()?.to_rgba8();
-    let size = [img.width() as usize, img.height() as usize];
-    let color = egui::ColorImage::from_rgba_unmultiplied(size, &img.into_raw());
-    Some(ctx.load_texture(name, color, egui::TextureOptions::LINEAR))
-}
-
-/// Fit the picture into the tile square keeping its proportions: margins remain at the edges.
-fn fit_rect(bounds: egui::Rect, size: egui::Vec2) -> egui::Rect {
-    if size.x <= 0.0 || size.y <= 0.0 {
-        return bounds;
-    }
-    let scale = (bounds.width() / size.x).min(bounds.height() / size.y);
-    egui::Rect::from_center_size(bounds.center(), size * scale)
-}
-
-/// The tile filling: the picture covers the whole frame keeping its proportions, so the sides that
-/// do not fit are cut evenly on both edges (never stretched) — the mock-up's 4:3 crop (M22.15).
-/// The result is wider or taller than the frame, so a painter of this picture clips it to the frame.
-fn cover_rect(bounds: egui::Rect, size: egui::Vec2) -> egui::Rect {
-    if size.x <= 0.0 || size.y <= 0.0 {
-        return bounds;
-    }
-    let scale = (bounds.width() / size.x).max(bounds.height() / size.y);
-    egui::Rect::from_center_size(bounds.center(), size * scale)
-}
-
 /// The offset of a zoomed frame: the frame does not leave the edges of the area, and when it
 /// is fitted (one of the sides is not bigger than the area) it is centred along that side.
 fn clamp_pan(pan: egui::Vec2, image: egui::Vec2, area: egui::Rect) -> egui::Vec2 {
@@ -13215,86 +12138,6 @@ fn clamp_pan(pan: egui::Vec2, image: egui::Vec2, area: egui::Rect) -> egui::Vec2
     egui::vec2(pan.x.clamp(-room.x, room.x), pan.y.clamp(-room.y, room.y))
 }
 
-/// How a preview sits in the frame it is drawn into.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum ThumbFit {
-    /// The whole frame: the picture is fitted and the margins remain (the calendar, the series
-    /// strip, the file card — a preview is never cropped there).
-    Whole,
-    /// The whole frame: the picture fills it edge to edge and the sides that do not fit are cut
-    /// evenly (the grid tile, M22.15; a cell of an album cover, M22.29).
-    Filling,
-}
-
-/// One way to draw a preview: the grid, the calendar and the day thumbnails all use it.
-/// Returns `true` if the picture was drawn.
-fn paint_thumb(
-    ui: &egui::Ui,
-    ctx: &egui::Context,
-    cs: &mut Cells,
-    f: &FileRow,
-    rect: egui::Rect,
-) -> bool {
-    paint_thumb_as(ui, ctx, cs, f, rect, ThumbFit::Whole)
-}
-
-/// A preview that fills its frame: used by the grid tile only (M22.15).
-fn paint_thumb_filling(
-    ui: &egui::Ui,
-    ctx: &egui::Context,
-    cs: &mut Cells,
-    f: &FileRow,
-    rect: egui::Rect,
-) -> bool {
-    paint_thumb_as(ui, ctx, cs, f, rect, ThumbFit::Filling)
-}
-
-fn paint_thumb_as(
-    ui: &egui::Ui,
-    ctx: &egui::Context,
-    cs: &mut Cells,
-    f: &FileRow,
-    rect: egui::Rect,
-    fit: ThumbFit,
-) -> bool {
-    if !cs.textures.contains_key(&f.id) && !cs.missing.contains(&f.id) {
-        if cs.budget == 0 {
-            ctx.request_repaint();
-            return false;
-        }
-        cs.budget -= 1;
-        match f
-            .thumb
-            .as_ref()
-            .and_then(|rel| load_texture(ctx, &cs.thumbs_dir.join(rel), &format!("t{}", f.id)))
-        {
-            Some(t) => {
-                cs.textures.insert(f.id, t);
-            }
-            None => {
-                cs.missing.insert(f.id);
-            }
-        }
-    }
-    if let Some(t) = cs.textures.get(&f.id) {
-        let size = t.size_vec2();
-        let dst = match fit {
-            ThumbFit::Whole => fit_rect(rect, size),
-            ThumbFit::Filling => cover_rect(rect, size),
-        };
-        // A filling picture is bigger than the frame on one side: the frame clips the cut-off part.
-        let painter = ui.painter().with_clip_rect(ui.clip_rect().intersect(rect));
-        painter.image(
-            t.id(),
-            dst,
-            egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
-            egui::Color32::WHITE,
-        );
-        true
-    } else {
-        false
-    }
-}
 
 fn shift_month(year: i32, month: u32, delta: i32) -> (i32, u32) {
     let m = month as i32 - 1 + delta;
@@ -13620,312 +12463,6 @@ fn highlight_job(ui: &egui::Ui, text: &str) -> egui::text::LayoutJob {
     job
 }
 
-/// A geometric icon of the window (M22.8). The names are the mock-up's Material Symbols, the
-/// shapes are drawn by the painter: photocat bundles no icon font and no image, the binary does
-/// not grow, and an icon always stands next to its word (docs/UI.md § Icons). The playback signs
-/// (`Play`, `Pause`, `Prev`, `Next`, `Volume`) were the first of them and keep their geometry.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Icon {
-    // Actions of the shell.
-    Search,
-    Close,
-    Settings,
-    DockToRight,
-    Folder,
-    FolderSpecial,
-    CreateNewFolder,
-    Sync,
-    Refresh,
-    // The map of the application.
-    PhotoLibrary,
-    Photo,
-    Videocam,
-    CollectionsBookmark,
-    CalendarMonth,
-    CalendarToday,
-    Face,
-    BurstMode,
-    Verified,
-    // Views and lists.
-    Apps,
-    GridView,
-    ViewAgenda,
-    ViewList,
-    Sort,
-    // Words that repeat everywhere.
-    Add,
-    Remove,
-    Edit,
-    MoveTo,
-    ContentCopy,
-    Download,
-    Upload,
-    Check,
-    CheckCircle,
-    // The face tile: an empty tick circle and a head with a slash (M22.26).
-    Pick,
-    NotHim,
-    Delete,
-    Restore,
-    Stop,
-    ArrowUp,
-    ArrowDown,
-    ArrowBack,
-    ChevronLeft,
-    ChevronRight,
-    // The full screen and the files.
-    ZoomIn,
-    ZoomOut,
-    FitScreen,
-    OneToOne,
-    Rotate,
-    OpenInNew,
-    Info,
-    Warning,
-    Location,
-    Slideshow,
-    TextFields,
-    Preview,
-    CompareArrows,
-    Description,
-    // Sections of the settings and the model.
-    Psychology,
-    Label,
-    Inventory,
-    Terminal,
-    AutoAwesome,
-    Calculate,
-    Cleaning,
-    // The player.
-    Prev,
-    Next,
-    Play,
-    Pause,
-    Volume,
-}
-
-/// The stroke of a drawn icon. Not 1 px: a 1 px line of accent would be read as a selection
-/// frame by the calendar check, and it is too thin to see at 14 px.
-const ICON_W: f32 = 1.5;
-
-/// An icon button of the playback bar: 32 px, the tooltip is mandatory.
-fn icon_button(ui: &mut egui::Ui, icon: Icon, size: f32, hint: &str) -> egui::Response {
-    icon_button_tone(ui, icon, size, None, hint)
-}
-
-/// The same target in a given tone: the amber warning mark of the status bar (M26.2), where the
-/// colour itself is the signal — the shape says "attention", the tint says "not an error".
-/// `None` keeps the theme's own tone, which follows the pointer.
-fn icon_button_tone(
-    ui: &mut egui::Ui,
-    icon: Icon,
-    size: f32,
-    tone: Option<egui::Color32>,
-    hint: &str,
-) -> egui::Response {
-    let (rect, resp) = ui.allocate_exact_size(egui::vec2(size, size), egui::Sense::click());
-    #[cfg(test)]
-    tests::note_target(hint, rect.intersect(ui.clip_rect()));
-    let resp = resp
-        .on_hover_text(hint)
-        .on_hover_cursor(egui::CursorIcon::PointingHand);
-    let visuals = ui.style().interact(&resp);
-    ui.painter().rect_filled(rect, 4.0, visuals.bg_fill);
-    paint_icon(
-        ui.painter(),
-        rect.center(),
-        size * 0.30,
-        icon,
-        tone.unwrap_or(visuals.fg_stroke.color),
-    );
-    resp
-}
-
-/// An icon without an action — a caption next to the slider (the volume).
-fn icon_mark(ui: &mut egui::Ui, icon: Icon, size: f32) {
-    icon_mark_color(ui, icon, size, ui.visuals().text_color());
-}
-
-/// The same mark in a given tone: the brand glyph of the top bar is the accent.
-fn icon_mark_color(ui: &mut egui::Ui, icon: Icon, size: f32, color: egui::Color32) {
-    let (rect, _) = ui.allocate_exact_size(egui::vec2(size, size), egui::Sense::hover());
-    paint_icon(ui.painter(), rect.center(), size * 0.30, icon, color);
-}
-
-/// The width of a mono word: the selection bar, the status line and the digits at the right of a
-/// list row ("▶ 1:23", "1920×1080") are built of numbers.
-fn mono_width(ui: &egui::Ui, text: &str, size: f32) -> f32 {
-    ui.painter()
-        .layout_no_wrap(
-            text.to_owned(),
-            egui::FontId::monospace(size),
-            egui::Color32::WHITE,
-        )
-        .size()
-        .x
-}
-
-/// The width of a word in the UI family: the top bar centres the search between the mark and
-/// the tools, and the widths depend on the language.
-fn text_width(ui: &egui::Ui, text: &str, size: f32) -> f32 {
-    ui.painter()
-        .layout_no_wrap(
-            text.to_owned(),
-            egui::FontId::proportional(size),
-            egui::Color32::WHITE,
-        )
-        .size()
-        .x
-}
-
-/// The width of the "keep" target of a duplicate (M26.20): the word plus its padding, never below
-/// the 70 px the tile and the row used to hard-code. The Russian word for "keep" is more than twice
-/// as wide as the English one, and a fixed 70 px box wrapped it onto a second line inside a 20 px
-/// button — the label "floated".
-fn keep_width(ui: &egui::Ui, lang: i18n::Lang) -> f32 {
-    (text_width(ui, t(lang, "keep"), 12.0) + 20.0).max(70.0)
-}
-
-/// The "keep" target itself: its box follows the word, and the word never wraps. `right` and
-/// `center_y` are the edge and the middle it is pinned to, so a tile and a row place the same
-/// button without knowing its size.
-fn keep_button(ui: &mut egui::Ui, lang: i18n::Lang, right: f32, center_y: f32) -> bool {
-    let w = keep_width(ui, lang);
-    let rect = egui::Rect::from_min_size(
-        egui::pos2(right - w, center_y - 10.0),
-        egui::vec2(w, 20.0),
-    );
-    ui.place(
-        rect,
-        egui::Button::new(t(lang, "keep"))
-            .small()
-            .wrap_mode(egui::TextWrapMode::Extend),
-    )
-    .clicked()
-}
-
-/// A 28 px square that stays lit while the thing it toggles is on (the right panel): the
-/// mock-up's active state, and the only icon-only target of the top bar (docs/UI.md § Layout).
-fn toggle_icon_button(
-    ui: &mut egui::Ui,
-    icon: Icon,
-    size: f32,
-    on: bool,
-    hint: &str,
-) -> egui::Response {
-    let (rect, resp) = ui.allocate_exact_size(egui::vec2(size, size), egui::Sense::click());
-    #[cfg(test)]
-    tests::note_target(hint, rect.intersect(ui.clip_rect()));
-    let resp = resp
-        .on_hover_text(hint)
-        .on_hover_cursor(egui::CursorIcon::PointingHand);
-    let th = theme(ui);
-    let (fill, stroke, color) = if on {
-        (th.accent_soft, egui::Stroke::new(1.0, th.accent), th.accent)
-    } else if resp.hovered() {
-        (th.field, egui::Stroke::new(1.0, th.border_strong), th.text)
-    } else {
-        (th.card, egui::Stroke::new(1.0, th.border), th.text_med)
-    };
-    ui.painter().rect(
-        rect,
-        egui::CornerRadius::same(RADIUS_CTRL as u8),
-        fill,
-        stroke,
-        egui::StrokeKind::Inside,
-    );
-    paint_icon(ui.painter(), rect.center(), size * 0.30, icon, color);
-    resp
-}
-
-/// Which accent a word button carries: the ordinary field tone, the one main action of the
-/// screen (the accent fill), the OS-trash path (the danger tone) or a picked segment of a switch.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum WordKind {
-    Normal,
-    Primary,
-    Danger,
-}
-
-/// A button with an icon and a word: one widget for every action of the window (M22.8). The
-/// button keeps the geometry of `egui::Button` (26 px high, 10 px padding, 4 px radius) and adds
-/// a 14 px icon 6 px before the word; the word stays, an icon is never the only path
-/// (docs/UI.md § Layout).
-struct WordButton {
-    icon: Icon,
-    text: String,
-    kind: WordKind,
-    selected: bool,
-    small: bool,
-}
-
-impl WordButton {
-    fn new(icon: Icon, text: impl Into<String>) -> Self {
-        Self {
-            icon,
-            text: text.into(),
-            kind: WordKind::Normal,
-            selected: false,
-            small: false,
-        }
-    }
-
-    /// The one main action of the screen: the accent fill, the text on the accent.
-    fn primary(icon: Icon, text: impl Into<String>) -> Self {
-        Self {
-            kind: WordKind::Primary,
-            ..Self::new(icon, text)
-        }
-    }
-
-    /// A destructive path: the danger border, no fill (the OS trash only, AGENTS.md §1).
-    fn danger(icon: Icon, text: impl Into<String>) -> Self {
-        Self {
-            kind: WordKind::Danger,
-            ..Self::new(icon, text)
-        }
-    }
-
-    /// A segment of a switch or a filter: picked means the accent, the width follows the word
-    /// and not the state, so the row never moves on a click.
-    fn picked(icon: Icon, text: impl Into<String>, selected: bool) -> Self {
-        Self {
-            selected,
-            ..Self::new(icon, text)
-        }
-    }
-
-    /// A 20 px button of a dense row (the section list of the settings dialog).
-    fn small(icon: Icon, text: impl Into<String>) -> Self {
-        Self {
-            small: true,
-            ..Self::new(icon, text)
-        }
-    }
-
-    /// The same button in the 20 px rhythm of a strip switch.
-    fn compact(mut self) -> Self {
-        self.small = true;
-        self
-    }
-
-    fn size(&self, ui: &egui::Ui) -> (f32, f32, f32, f32) {
-        let font = if self.small { 11.0 } else { 13.0 };
-        let icon = if self.small { 12.0 } else { 14.0 };
-        let pad = if self.small { 6.0 } else { 10.0 };
-        let h = if self.small { 20.0 } else { 26.0 };
-        let w = ui
-            .painter()
-            .layout_no_wrap(
-                self.text.clone(),
-                egui::FontId::proportional(font),
-                egui::Color32::WHITE,
-            )
-            .size()
-            .x;
-        (pad + icon + 6.0 + w + pad, h, icon, font)
-    }
-}
 
 impl egui::Widget for WordButton {
     fn ui(self, ui: &mut egui::Ui) -> egui::Response {
@@ -13994,519 +12531,6 @@ impl egui::Widget for WordButton {
     }
 }
 
-/// A plain button with an icon: `word_button(ui, Icon::Add, "Add tag")`.
-fn word_button(ui: &mut egui::Ui, icon: Icon, text: impl Into<String>) -> egui::Response {
-    ui.add(WordButton::new(icon, text))
-}
-
-/// The geometry of an icon: `s` is half the height of the shape, `c` its centre.
-fn paint_icon(p: &egui::Painter, c: egui::Pos2, s: f32, icon: Icon, color: egui::Color32) {
-    let pt = |x: f32, y: f32| egui::pos2(c.x + x * s, c.y + y * s);
-    let st = egui::Stroke::new(ICON_W, color);
-    let line = |a: egui::Pos2, b: egui::Pos2| {
-        p.line_segment([a, b], st);
-    };
-    let seg = |pts: Vec<egui::Pos2>| {
-        p.add(egui::Shape::line(pts, st));
-    };
-    let frame = |pts: Vec<egui::Pos2>| {
-        p.add(egui::Shape::closed_line(pts, st));
-    };
-    let fill = |pts: Vec<egui::Pos2>| {
-        p.add(egui::Shape::convex_polygon(
-            pts,
-            color,
-            egui::Stroke::NONE,
-        ));
-    };
-    let boxed = |x0: f32, y0: f32, x1: f32, y1: f32| {
-        p.rect_stroke(
-            egui::Rect::from_min_max(pt(x0, y0), pt(x1, y1)),
-            1.0,
-            st,
-            egui::StrokeKind::Inside,
-        );
-    };
-    let block = |x0: f32, y0: f32, x1: f32, y1: f32| {
-        p.rect_filled(egui::Rect::from_min_max(pt(x0, y0), pt(x1, y1)), 1.0, color);
-    };
-    let disc = |x: f32, y: f32, r: f32| {
-        p.circle_filled(pt(x, y), r * s, color);
-    };
-    let ring = |x: f32, y: f32, r: f32| {
-        p.circle_stroke(pt(x, y), r * s, st);
-    };
-    let arc = |cx: f32, cy: f32, r: f32, a0: f32, a1: f32| {
-        let pts: Vec<egui::Pos2> = (0..=20)
-            .map(|i| {
-                let a = a0 + (a1 - a0) * i as f32 / 20.0;
-                pt(cx + r * a.cos(), cy + r * a.sin())
-            })
-            .collect();
-        seg(pts)
-    };
-    // An arrowhead whose tip is `a` and which points along `d` (in icon units).
-    let head = |a: egui::Pos2, d: egui::Vec2| {
-        let len = d.length().max(0.001);
-        let d = d / len;
-        let n = egui::vec2(-d.y, d.x);
-        fill(vec![
-            a,
-            a - d * s * 0.62 + n * s * 0.42,
-            a - d * s * 0.62 - n * s * 0.42,
-        ]);
-    };
-    let head_at = |radius: f32, angle: f32, dir: f32| {
-        let a = pt(radius * angle.cos(), radius * angle.sin());
-        head(a, egui::vec2(-angle.sin() * dir, angle.cos() * dir));
-    };
-    let folder = |plus: bool, sparkle: bool| {
-        frame(vec![
-            pt(-0.95, -0.5),
-            pt(-0.3, -0.5),
-            pt(-0.12, -0.25),
-            pt(0.95, -0.25),
-            pt(0.95, 0.75),
-            pt(-0.95, 0.75),
-        ]);
-        if plus {
-            line(pt(0.0, -0.02), pt(0.0, 0.52));
-            line(pt(-0.28, 0.25), pt(0.28, 0.25));
-        }
-        if sparkle {
-            fill(vec![
-                pt(0.0, -0.02),
-                pt(0.16, 0.25),
-                pt(0.0, 0.52),
-                pt(-0.16, 0.25),
-            ]);
-        }
-    };
-    match icon {
-        Icon::Search => {
-            ring(-0.15, -0.15, 0.62);
-            line(pt(0.32, 0.32), pt(0.95, 0.95));
-        }
-        Icon::ZoomIn | Icon::ZoomOut => {
-            ring(-0.1, -0.1, 0.6);
-            line(pt(0.36, 0.36), pt(0.95, 0.95));
-            line(pt(-0.42, -0.1), pt(0.22, -0.1));
-            if matches!(icon, Icon::ZoomIn) {
-                line(pt(-0.1, -0.42), pt(-0.1, 0.22));
-            }
-        }
-        Icon::Close => {
-            line(pt(-0.7, -0.7), pt(0.7, 0.7));
-            line(pt(-0.7, 0.7), pt(0.7, -0.7));
-        }
-        Icon::Add => {
-            line(pt(0.0, -0.85), pt(0.0, 0.85));
-            line(pt(-0.85, 0.0), pt(0.85, 0.0));
-        }
-        Icon::Remove => {
-            line(pt(-0.85, 0.0), pt(0.85, 0.0));
-        }
-        Icon::Check => seg(vec![pt(-0.85, 0.05), pt(-0.25, 0.65), pt(0.9, -0.7)]),
-        // The mock-up's `sort`: three rails, the shortest at the bottom.
-        Icon::Sort => {
-            line(pt(-0.9, -0.55), pt(0.9, -0.55));
-            line(pt(-0.9, 0.0), pt(0.45, 0.0));
-            line(pt(-0.9, 0.55), pt(0.0, 0.55));
-        }
-        Icon::CheckCircle => {
-            ring(0.0, 0.0, 0.92);
-            seg(vec![pt(-0.45, 0.02), pt(-0.12, 0.38), pt(0.5, -0.38)]);
-        }
-        // The tick of a face tile before it is picked (M22.26).
-        Icon::Pick => ring(0.0, 0.0, 0.9),
-        // "Not him": a head and shoulders with a slash across them (M22.26).
-        Icon::NotHim => {
-            ring(0.0, -0.32, 0.38);
-            arc(
-                0.0,
-                0.88,
-                0.62,
-                std::f32::consts::PI,
-                2.0 * std::f32::consts::PI,
-            );
-            line(pt(-0.82, -0.82), pt(0.82, 0.82));
-        }
-        // The mock-up's `tune` (the icon of the settings dialog there): three rails with a knob
-        // each. A 14 px gear reads as a sun, a rail reads at once.
-        Icon::Settings => {
-            for (y, x) in [(-0.6, -0.3), (0.0, 0.25), (0.6, -0.1)] {
-                line(pt(-0.95, y), pt(x - 0.26, y));
-                line(pt(x + 0.26, y), pt(0.95, y));
-                disc(x, y, 0.22);
-            }
-        }
-        Icon::DockToRight => {
-            boxed(-0.95, -0.8, 0.95, 0.8);
-            block(0.3, -0.8, 0.95, 0.8);
-        }
-        Icon::Folder => folder(false, false),
-        Icon::FolderSpecial => folder(false, true),
-        Icon::CreateNewFolder => folder(true, false),
-        Icon::Sync => {
-            arc(0.0, 0.0, 0.8, 0.15 * std::f32::consts::PI, 0.85 * std::f32::consts::PI);
-            head_at(0.8, 0.85 * std::f32::consts::PI, 1.0);
-            arc(0.0, 0.0, 0.8, 1.15 * std::f32::consts::PI, 1.85 * std::f32::consts::PI);
-            head_at(0.8, 1.85 * std::f32::consts::PI, 1.0);
-        }
-        Icon::Refresh | Icon::Rotate => {
-            arc(0.0, 0.0, 0.8, 0.2 * std::f32::consts::PI, 1.9 * std::f32::consts::PI);
-            head_at(0.8, 1.9 * std::f32::consts::PI, 1.0);
-        }
-        Icon::Restore => {
-            arc(0.0, 0.0, 0.8, 0.1 * std::f32::consts::PI, 1.8 * std::f32::consts::PI);
-            head_at(0.8, 0.1 * std::f32::consts::PI, -1.0);
-        }
-        Icon::PhotoLibrary => {
-            boxed(-0.95, -0.85, 0.45, 0.35);
-            boxed(-0.45, -0.35, 0.95, 0.85);
-            disc(-0.15, -0.05, 0.13);
-            seg(vec![pt(-0.35, 0.72), pt(0.05, 0.32), pt(0.4, 0.6), pt(0.85, 0.15)]);
-        }
-        Icon::Photo => {
-            boxed(-0.95, -0.75, 0.95, 0.75);
-            disc(-0.42, -0.28, 0.16);
-            seg(vec![
-                pt(-0.9, 0.55),
-                pt(-0.25, -0.1),
-                pt(0.15, 0.3),
-                pt(0.45, 0.0),
-                pt(0.9, 0.45),
-            ]);
-        }
-        Icon::Videocam => {
-            boxed(-0.95, -0.55, 0.3, 0.55);
-            fill(vec![pt(0.35, -0.15), pt(0.95, -0.6), pt(0.95, 0.6), pt(0.35, 0.15)]);
-        }
-        Icon::CollectionsBookmark => {
-            block(-0.85, -0.8, -0.45, 0.85);
-            block(-0.2, -0.8, 0.2, 0.85);
-            block(0.45, -0.8, 0.85, 0.4);
-        }
-        Icon::CalendarMonth | Icon::CalendarToday => {
-            boxed(-0.95, -0.75, 0.95, 0.9);
-            block(-0.95, -0.75, 0.95, -0.4);
-            if matches!(icon, Icon::CalendarToday) {
-                disc(0.0, 0.25, 0.24);
-            } else {
-                for x in [-0.5, 0.0, 0.5] {
-                    disc(x, 0.1, 0.15);
-                    disc(x, 0.55, 0.15);
-                }
-            }
-        }
-        Icon::Face => {
-            ring(0.0, 0.0, 0.92);
-            disc(-0.33, -0.25, 0.16);
-            disc(0.33, -0.25, 0.16);
-            arc(0.0, -0.05, 0.48, 0.6, std::f32::consts::PI - 0.6);
-        }
-        Icon::BurstMode => {
-            boxed(-0.95, -0.95, 0.25, 0.25);
-            boxed(-0.55, -0.55, 0.65, 0.65);
-            boxed(-0.15, -0.15, 0.95, 0.95);
-        }
-        Icon::Verified => {
-            frame(vec![
-                pt(0.0, -0.95),
-                pt(0.85, -0.6),
-                pt(0.75, 0.3),
-                pt(0.0, 0.95),
-                pt(-0.75, 0.3),
-                pt(-0.85, -0.6),
-            ]);
-            seg(vec![pt(-0.4, 0.0), pt(-0.1, 0.32), pt(0.45, -0.35)]);
-        }
-        Icon::Delete => {
-            line(pt(-0.85, -0.55), pt(0.85, -0.55));
-            line(pt(-0.3, -0.55), pt(-0.3, -0.85));
-            line(pt(0.3, -0.55), pt(0.3, -0.85));
-            frame(vec![
-                pt(-0.65, -0.55),
-                pt(-0.5, 0.9),
-                pt(0.5, 0.9),
-                pt(0.65, -0.55),
-            ]);
-            line(pt(-0.2, -0.25), pt(-0.2, 0.6));
-            line(pt(0.2, -0.25), pt(0.2, 0.6));
-        }
-        Icon::Apps => {
-            block(-0.85, -0.85, -0.15, -0.15);
-            block(0.15, -0.85, 0.85, -0.15);
-            block(-0.85, 0.15, -0.15, 0.85);
-            block(0.15, 0.15, 0.85, 0.85);
-        }
-        Icon::GridView => {
-            boxed(-0.85, -0.85, -0.15, -0.15);
-            boxed(0.15, -0.85, 0.85, -0.15);
-            boxed(-0.85, 0.15, -0.15, 0.85);
-            boxed(0.15, 0.15, 0.85, 0.85);
-        }
-        Icon::ViewAgenda => {
-            block(-0.9, -0.9, 0.9, -0.38);
-            block(-0.9, -0.26, 0.9, 0.26);
-            block(-0.9, 0.38, 0.9, 0.9);
-        }
-        Icon::ViewList => {
-            for y in [-0.6, 0.0, 0.6] {
-                disc(-0.75, y, 0.15);
-                line(pt(-0.4, y), pt(0.9, y));
-            }
-        }
-        Icon::Edit => {
-            fill(vec![
-                pt(-0.9, 0.45),
-                pt(0.45, -0.9),
-                pt(0.9, -0.45),
-                pt(-0.45, 0.9),
-            ]);
-            fill(vec![pt(-0.9, 0.45), pt(-0.45, 0.9), pt(-0.95, 0.95)]);
-            line(pt(-0.55, 0.7), pt(0.75, -0.6));
-        }
-        Icon::MoveTo => {
-            line(pt(-0.9, 0.0), pt(0.45, 0.0));
-            head(pt(0.9, 0.0), egui::vec2(1.0, 0.0));
-            line(pt(0.85, -0.8), pt(0.85, 0.8));
-        }
-        Icon::ContentCopy => {
-            boxed(-0.9, -0.9, 0.35, 0.35);
-            boxed(-0.35, -0.35, 0.9, 0.9);
-        }
-        Icon::Download => {
-            line(pt(0.0, -0.9), pt(0.0, 0.3));
-            head(pt(0.0, 0.7), egui::vec2(0.0, 1.0));
-            seg(vec![
-                pt(-0.9, 0.25),
-                pt(-0.9, 0.9),
-                pt(0.9, 0.9),
-                pt(0.9, 0.25),
-            ]);
-        }
-        Icon::Upload => {
-            line(pt(0.0, 0.85), pt(0.0, -0.3));
-            head(pt(0.0, -0.75), egui::vec2(0.0, -1.0));
-            seg(vec![
-                pt(-0.9, 0.25),
-                pt(-0.9, 0.9),
-                pt(0.9, 0.9),
-                pt(0.9, 0.25),
-            ]);
-        }
-        Icon::Stop => block(-0.72, -0.72, 0.72, 0.72),
-        Icon::ArrowUp | Icon::ArrowDown => {
-            let dir = if matches!(icon, Icon::ArrowUp) { -1.0 } else { 1.0 };
-            line(pt(0.0, -dir * 0.85), pt(0.0, dir * 0.85));
-            head(pt(0.0, dir * 0.95), egui::vec2(0.0, dir));
-        }
-        Icon::ArrowBack => {
-            line(pt(0.85, 0.0), pt(-0.5, 0.0));
-            head(pt(-0.9, 0.0), egui::vec2(-1.0, 0.0));
-        }
-        Icon::ChevronLeft => seg(vec![pt(0.4, -0.8), pt(-0.5, 0.0), pt(0.4, 0.8)]),
-        Icon::ChevronRight => seg(vec![pt(-0.4, -0.8), pt(0.5, 0.0), pt(-0.4, 0.8)]),
-        Icon::FitScreen => {
-            for (sx, sy) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
-                line(pt(sx * 0.9, sy * 0.4), pt(sx * 0.9, sy * 0.9));
-                line(pt(sx * 0.4, sy * 0.9), pt(sx * 0.9, sy * 0.9));
-            }
-        }
-        Icon::OneToOne => {
-            boxed(-0.9, -0.8, 0.9, 0.8);
-            line(pt(0.0, -0.8), pt(0.0, 0.8));
-        }
-        Icon::Location => {
-            // The mock-up's `location_on`: a round head over a point.
-            ring(0.0, -0.22, 0.52);
-            line(pt(-0.37, 0.15), pt(0.0, 0.92));
-            line(pt(0.37, 0.15), pt(0.0, 0.92));
-        }
-        Icon::OpenInNew => {
-            seg(vec![
-                pt(-0.9, -0.3),
-                pt(-0.9, 0.9),
-                pt(0.3, 0.9),
-                pt(0.3, 0.4),
-            ]);
-            line(pt(-0.15, 0.15), pt(0.75, -0.75));
-            seg(vec![pt(0.25, -0.9), pt(0.9, -0.9), pt(0.9, -0.25)]);
-        }
-        Icon::Info => {
-            ring(0.0, 0.0, 0.92);
-            disc(0.0, -0.42, 0.15);
-            line(pt(0.0, -0.05), pt(0.0, 0.55));
-        }
-        Icon::Warning => {
-            frame(vec![pt(0.0, -0.9), pt(0.92, 0.78), pt(-0.92, 0.78)]);
-            line(pt(0.0, -0.32), pt(0.0, 0.28));
-            line(pt(0.0, 0.5), pt(0.0, 0.62));
-        }
-        Icon::Slideshow => {
-            boxed(-0.95, -0.75, 0.95, 0.75);
-            fill(vec![pt(-0.2, -0.35), pt(-0.2, 0.35), pt(0.4, 0.0)]);
-        }
-        Icon::TextFields => {
-            line(pt(-0.7, -0.8), pt(0.7, -0.8));
-            line(pt(0.0, -0.8), pt(0.0, 0.85));
-            line(pt(-0.35, 0.85), pt(0.35, 0.85));
-        }
-        Icon::Preview => {
-            let eye = |up: f32| {
-                let pts: Vec<egui::Pos2> = (0..=20)
-                    .map(|i| {
-                        let u = i as f32 / 20.0;
-                        let x = -0.95 + 1.9 * u;
-                        // A quadratic curve through the tips: 0 at the ends, `up` in the middle.
-                        let y = up * 4.0 * u * (1.0 - u);
-                        pt(x, y)
-                    })
-                    .collect();
-                seg(pts)
-            };
-            eye(-0.75);
-            eye(0.75);
-            disc(0.0, 0.0, 0.24);
-        }
-        Icon::CompareArrows => {
-            line(pt(-0.9, -0.38), pt(0.55, -0.38));
-            head(pt(0.92, -0.38), egui::vec2(1.0, 0.0));
-            line(pt(0.9, 0.38), pt(-0.55, 0.38));
-            head(pt(-0.92, 0.38), egui::vec2(-1.0, 0.0));
-        }
-        Icon::Description => {
-            frame(vec![
-                pt(-0.7, -0.95),
-                pt(0.35, -0.95),
-                pt(0.7, -0.55),
-                pt(0.7, 0.95),
-                pt(-0.7, 0.95),
-            ]);
-            line(pt(0.35, -0.95), pt(0.35, -0.55));
-            line(pt(0.35, -0.55), pt(0.7, -0.55));
-            line(pt(-0.4, -0.1), pt(0.4, -0.1));
-            line(pt(-0.4, 0.3), pt(0.4, 0.3));
-            line(pt(-0.4, 0.7), pt(0.1, 0.7));
-        }
-        Icon::Psychology => {
-            ring(0.0, -0.2, 0.62);
-            line(pt(-0.5, 0.15), pt(-0.22, 0.45));
-            line(pt(0.5, 0.15), pt(0.22, 0.45));
-            line(pt(-0.25, 0.55), pt(0.25, 0.55));
-            line(pt(-0.2, 0.8), pt(0.2, 0.8));
-        }
-        Icon::Label => {
-            frame(vec![
-                pt(-0.9, -0.7),
-                pt(0.1, -0.7),
-                pt(0.9, 0.0),
-                pt(0.1, 0.7),
-                pt(-0.9, 0.7),
-            ]);
-            disc(-0.45, 0.0, 0.16);
-        }
-        Icon::Inventory => {
-            boxed(-0.9, -0.75, 0.9, 0.9);
-            line(pt(-0.9, -0.3), pt(0.9, -0.3));
-            line(pt(-0.25, -0.75), pt(-0.25, -0.3));
-            line(pt(0.25, -0.75), pt(0.25, -0.3));
-        }
-        Icon::Terminal => {
-            boxed(-0.95, -0.8, 0.95, 0.8);
-            seg(vec![pt(-0.55, -0.35), pt(-0.2, 0.0), pt(-0.55, 0.35)]);
-            line(pt(0.05, 0.35), pt(0.55, 0.35));
-        }
-        Icon::AutoAwesome => {
-            fill(vec![pt(0.0, -0.95), pt(0.26, 0.0), pt(0.0, 0.95), pt(-0.26, 0.0)]);
-            fill(vec![pt(-0.95, 0.0), pt(0.0, 0.26), pt(0.95, 0.0), pt(0.0, -0.26)]);
-            disc(0.7, -0.7, 0.16);
-        }
-        Icon::Calculate => {
-            boxed(-0.7, -0.95, 0.7, 0.95);
-            line(pt(-0.7, -0.4), pt(0.7, -0.4));
-            for y in [0.0, 0.45] {
-                for x in [-0.35, 0.0, 0.35] {
-                    disc(x, y, 0.13);
-                }
-            }
-        }
-        Icon::Cleaning => {
-            line(pt(0.9, -0.9), pt(0.15, -0.15));
-            fill(vec![
-                pt(-0.05, 0.05),
-                pt(0.3, 0.4),
-                pt(-0.4, 0.95),
-                pt(-0.85, 0.5),
-            ]);
-        }
-        Icon::Play => {
-            fill(vec![pt(-0.7, -1.0), pt(-0.7, 1.0), pt(1.0, 0.0)]);
-        }
-        Icon::Pause => {
-            block(-0.64, -1.0, -0.2, 1.0);
-            block(0.2, -1.0, 0.64, 1.0);
-        }
-        Icon::Prev | Icon::Next => {
-            let dir = if matches!(icon, Icon::Next) { 1.0 } else { -1.0 };
-            fill(vec![
-                pt(-dir * 0.9, -1.0),
-                pt(-dir * 0.9, 1.0),
-                pt(dir * 0.4, 0.0),
-            ]);
-            block(
-                if dir > 0.0 { 0.62 } else { -0.98 },
-                -1.0,
-                if dir > 0.0 { 0.98 } else { -0.62 },
-                1.0,
-            );
-        }
-        Icon::Volume => {
-            fill(vec![
-                pt(-1.0, -0.35),
-                pt(-0.5, -0.35),
-                pt(-0.05, -1.0),
-                pt(-0.05, 1.0),
-                pt(-0.5, 0.35),
-                pt(-1.0, 0.35),
-            ]);
-            seg(vec![pt(0.2, -0.5), pt(0.6, 0.0), pt(0.2, 0.5)]);
-        }
-    }
-}
-
-/// The big play button in the centre of a video frame: before the start it is visible that
-/// this is a video and not a photo, and one click starts it.
-fn paint_play_overlay(ui: &egui::Ui, area: egui::Rect, lang: i18n::Lang) {
-    let center = area.center();
-    let p = ui.painter();
-    let plate = egui::Rect::from_center_size(center, egui::vec2(76.0, 76.0));
-    p.rect_filled(plate, 4.0, egui::Color32::from_black_alpha(150));
-    p.rect_stroke(
-        plate,
-        4.0,
-        egui::Stroke::new(2.0, egui::Color32::from_gray(235)),
-        egui::StrokeKind::Inside,
-    );
-    paint_icon(
-        p,
-        center + egui::vec2(2.0, 0.0),
-        20.0,
-        Icon::Play,
-        egui::Color32::from_gray(235),
-    );
-    // A caption on a backing plate: over a light frame the text is unreadable otherwise.
-    let galley = p.layout_no_wrap(
-        t(lang, "video · press ▶ to play").into(),
-        egui::FontId::proportional(12.0),
-        egui::Color32::from_gray(235),
-    );
-    let pos = egui::pos2(area.left() + 8.0, area.bottom() - 8.0 - galley.size().y);
-    let bg = egui::Rect::from_min_size(pos, galley.size()).expand2(egui::vec2(4.0, 2.0));
-    p.rect_filled(bg, 4.0, egui::Color32::from_black_alpha(130));
-    p.galley(pos, galley, egui::Color32::from_gray(235));
-}
 
 /// One way to draw a frame in the full-screen viewer: 100% means fitted, more means
 /// zoomed; a zoomed frame is dragged with the mouse (`pan`) and does not leave the edges
@@ -14917,24 +12941,6 @@ fn draw_tiles(ui: &mut egui::Ui, ctx: &egui::Context, cs: &mut Cells, files: &[&
     }
 }
 
-/// The restore target of the trash: a round 24 px icon target on a tile or a row. The owner
-/// asked for an icon instead of the word (M22.27, after the face targets of M22.26); the word
-/// lives in the hint, so the action stays findable without a legend.
-fn restore_icon(
-    ui: &mut egui::Ui,
-    f: &FileRow,
-    rect: egui::Rect,
-    lang: i18n::Lang,
-) -> egui::Response {
-    tile_icon_target(
-        ui,
-        egui::Id::unique(("restore", f.id)),
-        rect,
-        Icon::Restore,
-        false,
-        t(lang, "Restore: back into the usual views — the file was untouched on disk"),
-    )
-}
 
 /// The row height from the "Tiles" slider: 24 + 0.16 × the value (40 px at 100, 66 px at 260).
 /// One slider value for three cell views (M22.2a).
@@ -18382,6 +16388,13 @@ impl eframe::App for App {
     }
 }
 
+/// The frame tests record every interactive target of a screen (M26.6); a widget that moved to
+/// `ui::icon` or `ui::widgets` still reports through this one door.
+#[cfg(test)]
+pub(crate) fn note_target(text: &str, rect: egui::Rect) {
+    tests::note_target(text, rect);
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
@@ -19740,7 +17753,8 @@ mod tests {
     /// and does not switch the scroll sources on or off.
     #[test]
     fn scroll_areas_do_not_set_their_own_multipliers() {
-        let src = include_str!("app.rs");
+        // The scroll profile lives in `ui/theme.rs` (M27.6): the rule covers the whole interface.
+        let src = concat!(include_str!("app.rs"), include_str!("theme.rs"));
         for needle in [concat!("wheel_scroll", "_multiplier"), concat!(".scroll_", "source(")] {
             assert!(!src.contains(needle), "a hand-rolled scroll rule was found: {needle}");
         }
@@ -27334,7 +25348,7 @@ mod tests {
     /// nobody can add an icon that no test ever paints.
     #[test]
     fn the_icon_inventory_covers_the_enum() {
-        let src = include_str!("app.rs");
+        let src = include_str!("icon.rs");
         let head = src.find("enum Icon {").expect("the Icon enum is gone");
         let body = &src[head + "enum Icon {".len()..];
         let body = &body[..body.find("\n}").expect("an unterminated enum")];
@@ -27467,9 +25481,19 @@ mod tests {
     /// tile or a row cannot hold both, and the "×" of a chip is part of the chip.
     #[test]
     fn every_button_of_the_window_has_an_icon() {
-        let src = include_str!("app.rs");
+        // The buttons live in four files since M27.6: a new screen, a widget and a helper are all
+        // held to the same rule.
+        let sources = [
+            include_str!("app.rs"),
+            include_str!("widgets.rs"),
+            include_str!("buttons.rs"),
+            include_str!("icon.rs"),
+        ];
         // Only the production code: the test module constructs widgets of its own.
-        let production = &src[..src.find("mod tests {").expect("no test module")];
+        let production: String = sources
+            .iter()
+            .map(|src| &src[..src.find("mod tests {").unwrap_or(src.len())])
+            .collect();
         const ALLOWED: &[&str] = &[
             // The "×" of a filter chip is part of the chip word, not a button of its own.
             "format!(\"{text} ×\")",
@@ -27497,7 +25521,7 @@ mod tests {
             "primary_button(",
             "danger_button(",
         ] {
-            let mut rest = production;
+            let mut rest = production.as_str();
             while let Some(i) = rest.find(marker) {
                 let line_start = rest[..i].rfind('\n').map_or(0, |n| n + 1);
                 let line = &rest[line_start..];

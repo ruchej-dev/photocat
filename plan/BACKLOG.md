@@ -2982,6 +2982,15 @@ viewer, the dialogs, the settings and each screen are found by their names.
    the test count is identical (364 + 3 at the start of the task).
 **Files.** `src/app.rs` → `src/ui/**`, `docs/UI.md` (the "where it lives" column), `plan/STATUS.md`.
 
+**Step 1 (2026-11-29).** `src/app.rs` is `src/ui/app.rs`, and the first move took out the palette
+(`theme.rs`, 300 lines), the text helpers (`text.rs`, 67), the drawn icons (`icon.rs`, 694 with
+`paint_icon` at 475), the buttons (`buttons.rs`, 179), the preview fitting (`image.rs`, 116), the
+widgets (`widgets.rs`, 608) and the frame metrics (`frame.rs`, 211). `app.rs`: 18 384 → 16 397
+production lines. Two files beyond the plan's five — `buttons.rs` and `image.rs` — because the icon,
+button and preview code did not fit one 700-line file without a new budget exemption. The frame
+tests pass unchanged; `cargo test` 367 + 3, clippy clean, `check.sh` 129 / 0, `rust-analyzer
+diagnostics` 0 errors.
+
 **M27.7 — the workspace: seven crates that make the layer map a compile error.**
 **Goal.** The rules of `AGENTS.md` §3 stop being conventions: a crate cannot see what it must not.
 **Acceptance criteria.**

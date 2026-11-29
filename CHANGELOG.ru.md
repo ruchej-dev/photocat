@@ -50,6 +50,10 @@
   `embed/kmeans.rs`; теги, поиск и кластеры не изменились [M27.5].
 - Лица — папка: `faces/detect.rs`, `faces/align.rs`, `faces/embed.rs`, `faces/clusters.rs` и
   `faces/matches.rs`; группы и совпадения не изменились [M27.5].
+- Интерфейс — папка: палитра (`ui/theme.rs`), текстовые помощники (`ui/text.rs`), нарисованные
+  иконки (`ui/icon.rs`), кнопки (`ui/buttons.rs`), вписывание превью (`ui/image.rs`), виджеты
+  (`ui/widgets.rs`) и метрики кадра (`ui/frame.rs`) уходят из `app.rs` в `src/ui/`; окно то же
+  [M27.6].
 
 ## [0.1.0] — первый релиз, 2026-11-29
 

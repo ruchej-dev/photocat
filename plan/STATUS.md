@@ -22,7 +22,7 @@ done:M27.3 (`db.rs` is a folder by subject; the schema, `SCHEMA_VERSION`, `open`
 `db/schema.rs`) → done:M27.4 (`i18n.rs` is a folder: `lang.rs`, `table.rs` and `terms/` by screen
 area) → done:M27.5 (`organize/`, `verify/`, `player/`, `embed/` and `faces/` are folders; no call
 site changed) →
-planned:M27.6–M27.8 (modules first, then seven crates); the product builds the 2026-11-27 plan asked
+doing:M27.6 (step 1 of 6: the theme, the text, the icons, the buttons, the image helpers, the widgets and the frame metrics leave `app.rs` for `src/ui/`; the window is identical) → planned:M27.7–M27.8 (modules first, then seven crates); the product builds the 2026-11-27 plan asked
 for (ADR 0056) shipped as the release pipeline of 2026-11-29 — ADR 0053 and 0054 — with one
 difference: the man page is still missing.
 → done:M28.3 (AUR: the PKGBUILD AUR carries is built from the release tarball with a real checksum, `push-to-aur.sh` commits the PKGBUILD and its `.SRCINFO`, and the name `photocat` was free; the channel: an `announce` job posts a plain-text message with the version and the release link, guarded by two secrets) → released:0.1.0 (2026-11-29 — the tag `v0.1.0` published a `.deb` 19 616 072 B, an Arch package
@@ -34,6 +34,23 @@ Mint 22+ — because the prebuilt ONNX Runtime needs glibc 2.38 and GCC 13, meas
 binary 69.1 MiB, the `.deb` 18.7 MiB, and `ort` no longer drags OpenSSL into the build; ADR 0053).
 
 ## Where we are
+
+**M27.6 — `app.rs` becomes `ui/`, step 1 (in progress).** `src/app.rs` is now `src/ui/app.rs`, and
+the first of the six moves took out the parts every screen is built from: `theme.rs` (300 lines: the
+palette, the radii, the scroll profile, `apply_theme`), `text.rs` (67: mono numbers, caps headings,
+width measuring), `icon.rs` (694: `Icon`, `paint_icon` at 475, the play overlay, the round tile
+targets), `buttons.rs` (179: `WordButton` and the icon buttons), `image.rs` (116: `load_texture`,
+`fit_rect`, `cover_rect`, the three preview painters), `widgets.rs` (608: chips, rows, blocks, the
+dialog frame) and `frame.rs` (211: the layout metrics, `PickClick`, `Cells`). `app.rs` is 16 397
+production lines (18 384 before) and 26 950 in total (28 644). The plan named five files; the move
+adds `buttons.rs` and `image.rs`, because the icons, the buttons and the preview code did not fit
+one 700-line file without a new exemption. `check.sh` gives `src/ui/` its own `ui` layer (the old
+`app` list), the egui rule names the folder instead of `app.rs`, and `BUDGET_EXEMPT` stays at 15:
+`paint_icon` moved with its 475 lines to `icon.rs`, and the `app.rs` ceiling fell to 16 397. The
+window is identical — the frame tests (`window_frame`, `dialog_parts`) pass without edits, and the
+192 `#[test]` functions are unchanged. `cargo test` 367 + 3, clippy clean, `check.sh` 129 / 0,
+`rust-analyzer diagnostics` 0 errors. Steps 2–6 (shell, grid + cards, inspector + viewer, the
+screens, the dialogs) are open.
 
 **M27.5 — the L2 modules become folders (done).** `src/organize.rs` (1 484 production
 lines) is `organize/`: `plan.rs` (312) builds the dry-run plan, `apply.rs` (53) creates the

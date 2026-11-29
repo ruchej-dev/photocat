@@ -51,6 +51,10 @@ maintainer needs. A release takes the `[Unreleased]` section, gives it a version
   [M27.5].
 - Faces are a folder: `faces/detect.rs`, `faces/align.rs`, `faces/embed.rs`, `faces/clusters.rs`
   and `faces/matches.rs`; the groups and the matches are unchanged [M27.5].
+- The interface is a folder: the palette (`ui/theme.rs`), the text helpers (`ui/text.rs`), the drawn
+  icons (`ui/icon.rs`), the buttons (`ui/buttons.rs`), the preview fitting (`ui/image.rs`), the
+  widgets (`ui/widgets.rs`) and the frame metrics (`ui/frame.rs`) leave `app.rs` for `src/ui/`; the
+  window is identical [M27.6].
 
 ## [0.1.0] — the first release, 2026-11-29
 

@@ -19,7 +19,6 @@
 //!   photocat export --album N --out DIR [--name TEMPLATE] [--apply]
 //!   photocat            (no arguments — the GUI)
 
-mod app;
 mod cli;
 mod db;
 mod derive;
@@ -35,6 +34,7 @@ mod player;
 mod recycle;
 mod storage;
 mod tools;
+mod ui;
 mod verify;
 
 pub use cli::{flag_num, flag_str, has_flag};
@@ -66,7 +66,7 @@ fn main() -> Result<()> {
         "eval" => cli::eval::run(&args),
         "clusters" => cli::clusters::run(&args),
         "doctor" => cli::doctor::run(&args),
-        "gui" | "" => app::run(flag_str(&args, "--db").map(PathBuf::from)),
+        "gui" | "" => ui::app::run(flag_str(&args, "--db").map(PathBuf::from)),
         "-h" | "--help" | "help" => {
             cli::usage(cli::language(&args).unwrap_or_default());
             Ok(())

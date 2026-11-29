@@ -81,7 +81,7 @@ src/
   embed/         model.rs, download.rs, tags.rs, search.rs, kmeans.rs
   faces/         detect.rs, align.rs, embed.rs, clusters.rs, matches.rs
   verify/        compare.rs, manifest.rs
-  ui/            theme.rs, icon.rs, widgets.rs, text.rs, frame.rs, app.rs,
+  ui/            theme.rs, text.rs, icon.rs, buttons.rs, image.rs, widgets.rs, frame.rs, app.rs,
                  shell/    top_strip, left_panel, ribbon, status_bar, selection_bar
                  screens/  grid, cards, inspector, dupes, faces, albums, calendar, trash,
                            integrity, viewer
@@ -162,6 +162,21 @@ faces, 637 groups, the same partition and the same match scores; only the numeri
 assigned afresh) stay the same. `check.sh` maps the folders to their layers; `BUDGET_EXEMPT` is
 down to 15 items: the two files still to move (`app.rs`, `derive.rs`), two `impl` blocks, ten
 functions and `organize/export.rs` (987). M27.5 is closed; `app.rs` is next (M27.6).
+
+**After M27.6, step 1 (2026-11-29).** `src/app.rs` is `src/ui/app.rs`, and the first of the six
+moves took out everything a screen composes from: `theme.rs` (300 lines) holds the palette, the
+radii, the scroll profile and `apply_theme`; `text.rs` (67) the mono numbers, the caps headings and
+the width measuring; `icon.rs` (694) the drawn `Icon` enum, `paint_icon` (475), the play overlay and
+the round tile targets; `buttons.rs` (179) `WordButton` and the icon buttons; `image.rs` (116) the
+texture cache lookup and the fitted/filling preview; `widgets.rs` (608) the chips, rows, blocks and
+dialog frame; `frame.rs` (211) the layout metrics, `PickClick` and `Cells`. `app.rs` is **16 397**
+production lines, from 18 384, and 26 950 in total, from 28 644. The plan named five files; the move
+adds `buttons.rs` and `image.rs`, because the icons, the buttons and the preview code did not fit
+one 700-line file without a new budget exemption. `check.sh` maps `src/ui/` to the `ui` layer and
+the egui rule now names the folder instead of `app.rs`; `BUDGET_EXEMPT` stays at 15 — `paint_icon`
+moved with its 475 lines to `icon.rs`, and the `app.rs` ceiling fell to 16 397. The window is
+identical: the frame tests pass without edits, `cargo test` 367 + 3, clippy clean, `check.sh` 129 /
+0, `rust-analyzer diagnostics` 0 errors. Step 1 of six; the shell is next.
 
 ## Indexing flow
 

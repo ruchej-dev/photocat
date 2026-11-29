@@ -34,9 +34,9 @@ declare -A ALLOWED=(
   [ocr]="derive db tools i18n"
   [faces]="derive db embed i18n"
   [player]=""
-  [app]="i18n derive db index dupes organize verify embed eval ocr faces player tools recycle storage"
-  [main]="i18n derive db index dupes organize verify embed eval ocr faces player app tools"
-  [cli]="i18n derive db index dupes organize verify embed eval ocr faces player tools app"
+  [ui]="i18n derive db index dupes organize verify embed eval ocr faces player tools recycle storage"
+  [main]="i18n derive db index dupes organize verify embed eval ocr faces player ui tools"
+  [cli]="i18n derive db index dupes organize verify embed eval ocr faces player tools ui"
 )
 
 echo "1. dependencies between modules"
@@ -45,6 +45,7 @@ for f in $(find src -name '*.rs' | sort); do
   # A folder is one layer: every file under src/cli/ belongs to `cli`, every file under src/db/ to
   # `db`, and every file under src/i18n/ to `i18n` (ADR 0055).
   case "$f" in
+    src/ui/*) mod=ui ;;
     src/cli/*) mod=cli ;;
     src/db/*) mod=db ;;
     src/i18n/*) mod=i18n ;;
@@ -68,10 +69,10 @@ done
 (( fail == 0 )) && note "ok" "all references stay inside the layers"
 
 # ---------------------------------------------------------------- 2. egui
-echo "2. egui only in app.rs"
-bad=$(grep -rlE '\b(egui|eframe)::|use eframe|use egui' src --include='*.rs' 2>/dev/null | grep -v '^src/app.rs$' || true)
+echo "2. egui only in src/ui/"
+bad=$(grep -rlE '\b(egui|eframe)::|use eframe|use egui' src --include='*.rs' 2>/dev/null | grep -v '^src/ui/' || true)
 if [[ -n $bad ]]; then
-  err "egui found outside src/app.rs: $(echo "$bad" | tr '\n' ' ')"
+  err "egui found outside src/ui/: $(echo "$bad" | tr '\n' ' ')"
 else
   pass
   note "ok" "the core does not know about the interface"
@@ -172,19 +173,21 @@ fi
 # and so does an entry whose item is now under the budget (remove the entry instead of keeping it).
 BUDGET_EXEMPT=(
   # +3 each on 2026-11-29: the M10 fix that creates the cache folder before writing the report.
-  "src/app.rs|file|-|18384"
-  "src/app.rs|impl|App|9064"
-  "src/app.rs|impl|eframe::App for App|2935"
-  "src/app.rs|fn|ui|2933"
-  "src/app.rs|fn|viewer_modal|855"
-  "src/app.rs|fn|file_card_content|656"
-  "src/app.rs|fn|paint_icon|475"
-  "src/app.rs|fn|roots_modal|374"
-  "src/app.rs|fn|draw|305"
-  "src/app.rs|fn|integrity_panel|305"
-  "src/app.rs|fn|reload|282"
-  "src/app.rs|fn|settings_model|236"
-  "src/app.rs|fn|settings_tag_dictionary|202"
+  # M27.6 step 1 moved the theme, the icons, the buttons, the widgets, the text helpers, the image
+  # helpers and the frame metrics out of app.rs: 18 384 → 16 397 production lines.
+  "src/ui/app.rs|file|-|16397"
+  "src/ui/app.rs|impl|App|9064"
+  "src/ui/app.rs|impl|eframe::App for App|2935"
+  "src/ui/app.rs|fn|ui|2933"
+  "src/ui/app.rs|fn|viewer_modal|855"
+  "src/ui/app.rs|fn|file_card_content|656"
+  "src/ui/icon.rs|fn|paint_icon|475"
+  "src/ui/app.rs|fn|roots_modal|374"
+  "src/ui/app.rs|fn|draw|305"
+  "src/ui/app.rs|fn|integrity_panel|305"
+  "src/ui/app.rs|fn|reload|282"
+  "src/ui/app.rs|fn|settings_model|236"
+  "src/ui/app.rs|fn|settings_tag_dictionary|202"
   "src/derive.rs|file|-|776"
   "src/organize/export.rs|file|-|987"
 )

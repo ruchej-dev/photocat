@@ -75,7 +75,7 @@ src/
   embed/         model.rs, download.rs, tags.rs, search.rs, kmeans.rs
   faces/         detect.rs, align.rs, embed.rs, clusters.rs, matches.rs
   verify/        compare.rs, manifest.rs
-  ui/            theme.rs, icon.rs, widgets.rs, text.rs, frame.rs, app.rs,
+  ui/            theme.rs, text.rs, icon.rs, buttons.rs, image.rs, widgets.rs, frame.rs, app.rs,
                  shell/    top_strip, left_panel, ribbon, status_bar, selection_bar
                  screens/  grid, cards, inspector, dupes, faces, albums, calendar, trash,
                            integrity, viewer
@@ -157,6 +157,21 @@ src/
 остаются прежними. `check.sh` относит папки к их слоям; в `BUDGET_EXEMPT` осталось 15 элементов:
 два ещё не переехавших файла (`app.rs`, `derive.rs`), два блока `impl`, десять функций и
 `organize/export.rs` (987). M27.5 закрыт; следующий — `app.rs` (M27.6).
+
+**После M27.6, шаг 1 (2026-11-29).** `src/app.rs` — теперь `src/ui/app.rs`, и первый из шести
+переносов вынес из него всё, из чего собирается экран: `theme.rs` (300 строк) держит палитру,
+радиусы, профиль прокрутки и `apply_theme`; `text.rs` (67) — моно-числа, капс-заголовки и замер
+ширины; `icon.rs` (694) — нарисованный `Icon`, `paint_icon` (475), оверлей воспроизведения и
+круглые цели на плитке; `buttons.rs` (179) — `WordButton` и кнопки с иконкой; `image.rs` (116) —
+поиск текстуры в кэше и вписанное/заполняющее превью; `widgets.rs` (608) — чипы, строки, блоки и
+рамка диалога; `frame.rs` (211) — метрики раскладки, `PickClick` и `Cells`. В `app.rs` —
+**16 397** рабочих строк вместо 18 384 и 26 950 всего вместо 28 644. План называл пять файлов;
+перенос добавляет `buttons.rs` и `image.rs`, потому что иконки, кнопки и код превью не уместились
+в один файл на 700 строк без новой записи в бюджете. `check.sh` относит `src/ui/` к слою `ui`, и
+правило egui теперь называет папку вместо `app.rs`; `BUDGET_EXEMPT` остаётся 15 — `paint_icon`
+переехал со своими 475 строками в `icon.rs`, а потолок `app.rs` опустился до 16 397. Окно то же:
+кадровые тесты проходят без правок, `cargo test` 367 + 3, clippy чисто, `check.sh` 129 / 0,
+`rust-analyzer diagnostics` 0 ошибок. Шаг 1 из шести; следующий — оболочка.
 
 ## Поток индексации
 
