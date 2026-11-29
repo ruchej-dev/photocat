@@ -6,6 +6,8 @@ pub(crate) mod card_tags;
 pub(crate) mod cards;
 pub(crate) mod grid;
 pub(crate) mod inspector;
+pub(crate) mod integrity;
+pub(crate) mod integrity_report;
 pub(crate) mod viewer;
 pub(crate) mod viewer_face_panel;
 pub(crate) mod viewer_frame;

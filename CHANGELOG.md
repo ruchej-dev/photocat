@@ -71,6 +71,8 @@ maintainer needs. A release takes the `[Unreleased]` section, gives it a version
   the header, the tools, the playback bar, the drawing and the face panel — lives in
   `ui/screens/viewer.rs`, `viewer_media.rs`, `viewer_parts.rs`, `viewer_frame.rs` and
   `viewer_face_panel.rs`; the window is identical [M27.6].
+- The "Integrity" screen is a file: the form, the reminder and the report live in
+  `ui/screens/integrity.rs` and `ui/screens/integrity_report.rs`; the window is identical [M27.6].
 
 ## [0.1.0] — the first release, 2026-11-29
 

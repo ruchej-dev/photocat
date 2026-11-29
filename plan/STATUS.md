@@ -37,9 +37,9 @@ binary 69.1 MiB, the `.deb` 18.7 MiB, and `ort` no longer drags OpenSSL into the
 ## Where we are
 
 **M27.6 — `app.rs` becomes `ui/`, step 5 (in progress).** Step 4 is closed: the inspector, the
-file card and the viewer left `app.rs` for `ui/screens/` (4a and 4b). Next are the screens —
-`dupes`, `faces`, `albums`, `calendar`, `trash` and `integrity` — and then the dialogs (step 6).
-The window stays identical at every move.
+file card and the viewer left `app.rs` for `ui/screens/` (4a and 4b). Step 5a moved the
+"Integrity" screen; next are `trash`, `dupes`, `faces`, `albums` and `calendar`, and then the
+dialogs (step 6). The window stays identical at every move.
 
 **The queue after M27.8 (planned 2026-11-30).** `plan/BACKLOG.md` § "The queue after the
 refactoring" holds seven milestones, in dependency order: M29 (a pass stops owning the window —
@@ -64,6 +64,19 @@ four skills are deleted, every English document lost its "Russian version" line,
 `src/i18n/terms/`, the CLI help and report strings, `CHANGELOG.ru.md`, `README.ru.md`,
 `docs/index.ru.md`, the package readme and the channel post — because nothing reads a development
 document in Russian except the owner, who reads the source in English.
+
+**M27.6, step 5a (done).** The "Integrity" screen left `app.rs` for `ui/screens/integrity.rs`
+(588: the form — the three paths, the three buttons, the reminder and the report — split into
+`integrity_fields`, `integrity_reminder` and `integrity_result`, so the 305-line `integrity_panel`
+is gone and its `BUDGET_EXEMPT` entry with it) and `ui/screens/integrity_report.rs` (171:
+`IntegrityOutcome` with the verdict, the status line and the report). The passes keep their place
+in `App` — `integrity_plan`, `integrity_start` and `note_integrity` moved with the types and are
+`pub(crate)`; `IntegrityJob`, `IntegrityOutcome`, `IntegrityPlan` and `IntegrityReply` are
+re-exported from `app.rs`, so `ui/shell/top_strip.rs` and the 192 test bodies did not change.
+`app.rs` is **9 453** production lines, from 10 159; `BUDGET_EXEMPT` falls 13 → 12. The window is
+identical: the frame tests pass without edits. `cargo test` 367 + 3, clippy clean, `check.sh` 181 /
+0, `rust-analyzer diagnostics` 0 errors. Step 5 of six; the remaining screens are `trash`, `dupes`,
+`faces`, `albums` and `calendar`.
 
 **M27.6, step 4b (done).** The viewer left `app.rs` for five files in `ui/screens/`: `viewer.rs`
 (606: the list for paging, `open_viewer`, the steps, the series of the day, `face_focus_for`, the

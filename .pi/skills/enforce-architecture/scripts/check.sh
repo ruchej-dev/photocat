@@ -181,14 +181,15 @@ BUDGET_EXEMPT=(
   # the identity, the albums and the text, so the 656-line function is gone from the list. Step 4b
   # moved the viewer into five files: → 10 159; `viewer_modal` was split into the header, the
   # tools, the body, the playback bar and the apply pass, so the 855-line function is gone too.
-  "src/ui/app.rs|file|-|10159"
-  "src/ui/app.rs|impl|App|5136"
-  "src/ui/app.rs|impl|eframe::App for App|2807"
-  "src/ui/app.rs|fn|ui|2805"
+  # Step 5a moved the "Integrity" screen into `ui/screens/integrity.rs` and `integrity_report.rs`:
+  # → 9 453; the 305-line `integrity_panel` is split into the fields, the reminder and the result.
+  "src/ui/app.rs|file|-|9453"
+  "src/ui/app.rs|impl|App|4625"
+  "src/ui/app.rs|impl|eframe::App for App|2801"
+  "src/ui/app.rs|fn|ui|2799"
   "src/ui/icon.rs|fn|paint_icon|475"
   "src/ui/app.rs|fn|roots_modal|374"
   "src/ui/app.rs|fn|draw|305"
-  "src/ui/app.rs|fn|integrity_panel|305"
   "src/ui/app.rs|fn|reload|282"
   "src/ui/app.rs|fn|settings_model|236"
   "src/ui/app.rs|fn|settings_tag_dictionary|202"

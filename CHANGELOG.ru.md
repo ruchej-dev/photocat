@@ -69,6 +69,8 @@
   панель воспроизведения, рисование и панель лиц — живёт в `ui/screens/viewer.rs`,
   `viewer_media.rs`, `viewer_parts.rs`, `viewer_frame.rs` и `viewer_face_panel.rs`; окно то же
   [M27.6].
+- Экран «Целостность» — отдельный файл: форма, напоминание и отчёт живут в
+  `ui/screens/integrity.rs` и `ui/screens/integrity_report.rs`; окно то же [M27.6].
 
 ## [0.1.0] — первый релиз, 2026-11-29
 
