@@ -1382,6 +1382,10 @@ a Windows machine with Visual Studio, or the GNU target with ONNX Runtime built 
 **Forbids:** a bundled Visual Studio dependency for the owner, a static ONNX Runtime rebuild, a
 vendored `esaxx-rs`, and shipping the release without its runtime DLLs.
 
+**Amended by ADR 0053:** the release is now built on a Windows runner with the official MSVC
+toolchain instead of `cargo xwin` on the owner's machine. The target, the dynamic CRT with its four
+DLLs, `DirectML.dll`, the tokenizer features and the portable `data\` folder are unchanged.
+
 ## 0051. An automatic face match waits in a quarantine; the owner's confirmation is the membership
 
 **Decision (2026-11-27).** The matching step (M26.11) proposes a face for a named person and moves
@@ -1446,3 +1450,77 @@ of the outside of the window only. A screenshot of the app must not depend on a 
 **Forbids:** pulling the logo into a widget, a background or a decal (that would be the first image in
 the interface, and the scaling tests of `docs/UI.md` would stop meaning anything); an SVG- or
 font-based mark that needs a new renderer; a network fetch for the icon.
+
+## 0053. A release is a tag: GitHub Actions builds a `.deb`, an Arch package, a portable folder, a Windows zip and a macOS `.dmg`
+
+**Decision (2026-11-29).** `git tag vX.Y.Z && git push origin vX.Y.Z` is the whole deploy. The
+`Release` workflow (`.github/workflows/release.yml`) builds five artifacts in parallel and attaches
+them, with `SHA256SUMS.txt`, to the GitHub release of that tag:
+
+| artifact | for |
+|---|---|
+| `photocat_X.Y.Z_amd64.deb` | Ubuntu 24.04+, Debian 13+, Linux Mint 22+ — every apt-based system |
+| `photocat-X.Y.Z-1-x86_64.pkg.tar.zst` | Arch Linux, built from `packaging/arch/PKGBUILD` inside `archlinux:base-devel` |
+| `photocat-X.Y.Z-linux-x86_64.tar.gz` | any other distribution with glibc 2.39+ (Fedora, openSUSE; Alpine no) |
+| `photocat-X.Y.Z-windows-x86_64.zip` | Windows 10/11 x64 — the portable folder of ADR 0050 |
+| `photocat-macos-X.Y.Z.dmg` + `.tar.gz` | macOS 11+ on Apple Silicon |
+
+The recipes live in `packaging/` and are the ones a person can run by hand: `packaging/linux/`
+(the apt deps and the static libjpeg-turbo, `make-deb.sh`, `build-in-docker.sh`),
+`packaging/arch/PKGBUILD`, `packaging/macos/make-app.sh`, `packaging/windows/` (the launchers and the
+two readmes). `docs/PACKAGING.md` is the user-facing description.
+
+**Why the Linux release is built in `ubuntu:24.04`, and why that is the floor.** A binary built
+against a newer glibc does not start on an older one, never the other way round, so the build image
+decides who can install the package. The floor here is not ours to choose: the prebuilt ONNX Runtime
+that `ort` downloads refers to `__isoc23_strtol` and to `_M_replace_cold` — glibc 2.38 and the
+libstdc++ of GCC 13 — and a release built in `ubuntu:22.04` (glibc 2.35, GCC 12) stops at the link
+with both symbols undefined. Measured 2026-11-29. Ubuntu 24.04 is the oldest base that can link it at
+all, and its glibc 2.39 is then the floor of the `.deb`: **Ubuntu 24.04+, Debian 13+, Linux Mint 22+**.
+An older Debian or Ubuntu would need an ONNX Runtime built against its own toolchain, or `ort`'s
+`load-dynamic` with a `libonnxruntime.so` we ship — both are follow-ups, not this release.
+
+**Why libjpeg-turbo is built from source there.** The `turbojpeg` crate asks for libjpeg-turbo 3.0 or
+newer (the DCT-scaled decode of the full-screen viewer, ADR 0028), and no Ubuntu LTS has it: 22.04
+ships 2.1.2 and 24.04 ships 2.1.5 — 3.x arrives with the 25.04 generation. `install-deps.sh` pins
+3.2.1 by sha256 and links it **statically**, so the `.deb` declares no `libturbojpeg` and the binary
+starts wherever glibc is new enough. The Arch package keeps the distribution's own `turbojpeg`
+dynamically: there it is 3.x, and it is the system's library to update.
+
+**Why Windows is built on a Windows runner (amends ADR 0050).** ADR 0050 built the Windows release on
+the owner's Linux machine with `cargo xwin` because there was no Windows machine; a GitHub runner is
+one, with the official MSVC toolchain and no 360 MB `xwin` cache to keep in step. Everything else of
+0050 stands unchanged: the MSVC target, the dynamic CRT and its four DLLs, `DirectML.dll` next to the
+exe, `tokenizers` without the `esaxx` fast path, and the portable `data\` folder behind
+`PHOTOCAT_CACHE`. The DLLs are not fetched separately — `ort`'s own Windows download carries
+`DirectML.dll` and copies it next to the binary, and the workflow fails if it is not there.
+
+**Why macOS is Apple Silicon only.** The prebuilt ONNX Runtime that `ort` links exists for
+`aarch64-apple-darwin` and **not** for `x86_64-apple-darwin`; an Intel build would need ONNX Runtime
+compiled from source (cmake, hours) or the `load-dynamic` feature with a `libonnxruntime.dylib` the
+user installs. Neither is done: the `.dmg` is arm64, and an Intel Mac gets a plain refusal with the
+reason in `docs/PACKAGING.md` rather than a package that cannot run the passes.
+
+**Why no AppImage.** M24.4 already said the target stays a release binary plus the cache. An AppImage
+bundles glibc-adjacent libraries and hides which system library a user really has; the `.deb` and the
+Arch package install into the system's own tree, and the `.tar.gz` is the honest fallback for the
+distributions we do not package.
+
+**Why the Arch package is built from the tag, not from the binary.** `makepkg` is the distributor
+here: a package built by the system's own toolchain, with the system's own `pacman` dependencies, is
+what an Arch user expects, and it costs one more parallel job. The PKGBUILD takes the source through
+`git+https://…#tag=v$pkgver`, so there is no tarball checksum to keep in step with a release; a
+future AUR entry would switch to the release tarball with `updpkgsums` (documented, not done).
+
+**What it costs.** Five jobs, two of them full compiles (Linux, Arch) at ~10 minutes each, one Windows
+and one macOS build; nothing in the repository holds a binary, and the release assets are built from
+the tag that is already public. No user data is involved anywhere: the workflow uploads the program
+and nothing else, and the program itself still sends nothing (ADR 0047).
+
+**Not doing yet.** Code signing certificates (Windows SmartScreen and the macOS Gatekeeper both warn
+about an unsigned program — the readmes say so), notarization, an auto-updater, a Flatpak or a Snap,
+an Intel macOS build, and an AUR submission.
+
+**Forbids:** shipping a `.deb` whose `libc6` floor is lower than the image it was built in;
+bundling `ffmpeg`, `tesseract` or the ML weights (ADR 0023); an installer that writes outside the
+package manager's directories; a release asset that is not reproducible from the tag.

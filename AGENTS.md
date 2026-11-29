@@ -172,6 +172,7 @@ bash .pi/skills/enforce-architecture/scripts/check.sh   # layer bounds; the arch
 ./target/release/photocat gui                            # GUI (language comes from settings)
 # weights: the "Download model" button in Settings (with consent) or `models download --id ID --yes`
 bash .pi/skills/corpus-bench/scripts/bench.sh            # measure on the real corpus
+bash packaging/linux/build-in-docker.sh                  # the Linux release: dist/*.deb + dist/*.tar.gz (docker)
 ```
 
 ## 6. Change rules

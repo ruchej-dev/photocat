@@ -1,0 +1,44 @@
+# Maintainer: Alexander Grigoryevich Vinogradov <ruchej.dev@gmail.com>
+# The Arch Linux package of photocat, built from the source at the release tag:
+#
+#   makepkg -si                     # build and install from this directory
+#   makepkg --printsrcinfo > .SRCINFO   # the file an AUR repository carries
+#
+# The release workflow builds the same file inside `archlinux:base-devel`, so the package that is
+# published with a release and the one a person builds by hand are the same recipe.
+pkgname=photocat
+pkgver=0.1.0
+pkgrel=1
+_tag=v$pkgver
+pkgdesc="Local-first catalog for a family photo archive: indexing, duplicates, CLIP search, OCR, faces"
+arch=('x86_64')
+url="https://ruchej-dev.github.io/photocat/"
+license=('Apache-2.0')
+depends=('gcc-libs' 'glibc' 'libjpeg-turbo' 'alsa-lib')
+makedepends=('cargo' 'rust' 'pkgconf' 'clang' 'lld' 'git')
+# A VCS source pins the tag, so there is no tarball checksum to keep in step with the release; `SKIP`
+# is what makepkg expects for one. A submitted AUR copy would take the release tarball and
+# `updpkgsums`.
+source=("$pkgname::git+https://github.com/ruchej-dev/photocat.git#tag=$_tag")
+sha256sums=('SKIP')
+options=('!lto' 'strip' '!debug')
+
+build() {
+  cd "$srcdir/$pkgname"
+  export CARGO_HOME="$srcdir/cargo-home"
+  cargo build --release --locked
+}
+
+package() {
+  cd "$srcdir/$pkgname"
+  install -Dm755 target/release/photocat "$pkgdir/usr/bin/photocat"
+  install -Dm644 packaging/linux/photocat.desktop \
+    "$pkgdir/usr/share/applications/photocat.desktop"
+  local size
+  for size in 32 64 128 256; do
+    install -Dm644 "assets/photocat-icon-$size.png" \
+      "$pkgdir/usr/share/icons/hicolor/${size}x${size}/apps/photocat.png"
+  done
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  install -Dm644 NOTICE "$pkgdir/usr/share/licenses/$pkgname/NOTICE"
+}

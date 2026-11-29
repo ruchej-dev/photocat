@@ -42,6 +42,11 @@ maintainer needs. A release takes the `[Unreleased]` section, gives it a version
   and the line under the title of both READMEs; `docs/_config.yml` gives it a sitemap and puts the
   social preview into `og:image`.
 
+- Releases for Linux, Windows and macOS: `git tag v0.1.0` builds a `.deb` for Ubuntu, Debian and
+  Linux Mint, an Arch Linux package, a portable Linux folder, a Windows zip and a macOS `.dmg`, and
+  attaches them with `SHA256SUMS.txt` to the GitHub release — `docs/PACKAGING.md` [M28.1].
+- A desktop entry and the four icon sizes in the Linux packages, so the program has a place in the
+  menu and an icon in the dock [M28.1].
 ### Changed
 
 - The top bar carries the logo itself, painted in the accent of the theme — `#b45309` on the

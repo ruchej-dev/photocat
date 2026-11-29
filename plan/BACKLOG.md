@@ -2824,3 +2824,47 @@ numbers in `plan/STATUS.md` when a measurement changes.
 
 **Files.** `src/app.rs`, `src/db.rs`, `src/tools.rs`, `src/i18n.rs`, `docs/UI.md`,
 `docs/ARCHITECTURE.md`, `plan/`.
+
+---
+
+## M28 — packaging and deploys (planned 2026-11-29)
+
+### M28.1 — a release for Linux, Windows and macOS (done 2026-11-29)
+
+**Goal.** The owner asked for deploys to Ubuntu, Debian, Arch Linux, Linux Mint, Windows and macOS.
+One tag must produce a package per system, the recipes must be runnable by hand, and the packages must
+say honestly what the program needs from the system.
+
+**Done.** `git tag vX.Y.Z` runs `.github/workflows/release.yml`, five jobs in parallel — Linux in an
+`ubuntu:24.04` container (`.deb` + `.tar.gz`), Arch in `archlinux:base-devel` (`makepkg` over
+`packaging/arch/PKGBUILD`), Windows on `windows-2022` (portable folder with `DirectML.dll` and the
+VC++ runtime), macOS on `macos-14` (`photocat.app` + `.dmg` + `.tar.gz`) — and a publish job that
+writes `SHA256SUMS.txt` and attaches everything to the release. `workflow_dispatch` builds the same
+artifacts without publishing and skips the Arch job (it builds from the tag).
+
+**The floor, measured.** A release built in `ubuntu:22.04` does not link: the prebuilt ONNX Runtime
+that `ort` downloads needs `__isoc23_strtol` (glibc 2.38) and `_M_replace_cold` (GCC 13's libstdc++).
+The oldest base that links it is `ubuntu:24.04`, so the binary asks for `GLIBC_2.39` at most and the
+`.deb` declares `libc6 (>= 2.39)`: Ubuntu 24.04+, Debian 13+, Linux Mint 22+. Debian 12 and Ubuntu
+22.04 are named as a follow-up, not silently shipped.
+
+**The size.** Release binary 72 465 152 B (69.1 MiB) after `strip`, `.deb` 19 615 556 B (18.7 MiB),
+installed 70 832 KiB, `.tar.gz` 27 950 467 B (26.7 MiB); a full build in the container 3 m 02 s from
+an empty target directory. The Arch package 25 736 930 B (24.5 MiB), 66.83 MiB installed, its binary
+70 031 472 B.
+
+**Checks.** The `.deb` installs into a clean `ubuntu:24.04` and starts (`--help`, `doctor`), pulling
+only `libasound2t64` and `hicolor-icon-theme`; `ldd` lists `libasound`, `libstdc++`, `libgcc_s`,
+`libm`, `libc` and no `libturbojpeg`, because libjpeg-turbo 3.2.1 is linked statically; the Arch
+package builds from a git tag inside `archlinux:base-devel` with the system `libjpeg-turbo` 3.x, is
+installed with `pacman -U` and lists `/usr/bin/photocat`, the desktop entry, the four icons and
+`/usr/share/licenses/photocat`; `cargo tree -i openssl-sys` finds nothing after `ort` was taken with
+`tls-rustls`.
+
+**Not doing.** Code signing and notarization, an auto-updater, Flatpak/Snap, AppImage (ADR 0053), an
+Intel macOS build (`ort` has no `x86_64-apple-darwin` dist), an AUR submission, and a Debian 12 /
+Ubuntu 22.04 build.
+
+**Files.** `.github/workflows/{ci,release}.yml`, `packaging/linux/`, `packaging/arch/PKGBUILD`,
+`packaging/macos/`, `packaging/windows/`, `Cargo.toml`, `docs/PACKAGING.md` + `.ru.md`,
+`docs/DECISIONS.md` (0053, 0050 amended), `plan/STATUS.md`.

@@ -1,0 +1,134 @@
+# Packaging and releases
+
+*Русская версия: [PACKAGING.ru.md](PACKAGING.ru.md).*
+
+The program is one binary, and a release is one GitHub release with a package for every supported
+system. There is no installer that writes outside the package manager, no service, no auto-update and
+no background process: a package puts `photocat`, its desktop entry and its icons in place, and the
+program keeps its database, previews, face crops and models in the user's cache.
+
+## What a release publishes
+
+A tag `vX.Y.Z` produces these files on the release page, with `SHA256SUMS.txt` beside them:
+
+| File | System | How it is installed |
+|---|---|---|
+| `photocat_X.Y.Z_amd64.deb` | Ubuntu 24.04+, Debian 13+, Linux Mint 22+ (every apt system) | `sudo apt install ./photocat_X.Y.Z_amd64.deb` |
+| `photocat-X.Y.Z-1-x86_64.pkg.tar.zst` | Arch Linux | `sudo pacman -U photocat-X.Y.Z-1-x86_64.pkg.tar.zst` |
+| `photocat-X.Y.Z-linux-x86_64.tar.gz` | any distribution with glibc 2.39 or newer that is not packaged above | unpack and run `./photocat` |
+| `photocat-X.Y.Z-windows-x86_64.zip` | Windows 10/11, x86_64 | unpack anywhere, run `photocat.cmd` |
+| `photocat-macos-X.Y.Z.dmg` | macOS 11+, Apple Silicon | open, drag `photocat.app` into Applications |
+| `photocat-macos-X.Y.Z.tar.gz` | the same, without the disk image, plus the plain binary | unpack and run |
+
+The `.deb` and the Arch package install the same tree:
+
+    /usr/bin/photocat
+    /usr/share/applications/photocat.desktop
+    /usr/share/icons/hicolor/{32x32,64x64,128x128,256x256}/apps/photocat.png
+    /usr/share/doc/photocat/           (copyright, NOTICE, changelog — the .deb)
+    /usr/share/licenses/photocat/      (LICENSE, NOTICE — the Arch package)
+
+## What the program needs from the system
+
+- **glibc 2.39 or newer** on Linux — that is Ubuntu 24.04, Debian 13, Linux Mint 22 and everything
+  newer. A binary built against a newer glibc does not start on an older system, so the build image
+  sets the floor, and the floor is not ours to choose: the prebuilt ONNX Runtime that `ort` links
+  refers to `__isoc23_strtol` and `_M_replace_cold` — glibc 2.38 and GCC 13's libstdc++ — and a
+  release built in `ubuntu:22.04` does not link at all (measured 2026-11-29). Ubuntu 22.04 and
+  Debian 12 are therefore not supported yet; see the last section.
+- **ALSA** (`libasound2`, `libasound2t64` on the 64-bit `time_t` systems, `alsa-lib` on Arch) for the
+  sound of the built-in player.
+- **libjpeg-turbo is inside the binary.** The `turbojpeg` crate needs 3.0 or newer (the DCT-scaled
+  decode of the full-screen viewer) and no Ubuntu LTS has it — 22.04 ships 2.1.2, 24.04 ships 2.1.5.
+  The release therefore links the pinned 3.2.1 statically (`packaging/linux/install-deps.sh`), and the
+  `.deb` declares no `libturbojpeg` at all. The Arch package, built by `makepkg` from source, uses the
+  distribution's own `turbojpeg`, which is 3.x there.
+- **`ffmpeg`, `ffprobe` and `tesseract` are optional** and are never bundled (ADR 0023): without them
+  photos work while video covers, the video player's fallback and text recognition are named as
+  unavailable. `photocat doctor` says what is present.
+- **The ML weights are not in the package** (218–393 MiB, and they change with the model, not with the
+  code): the program downloads them itself, over HTTPS, after an explicit press in Settings
+  (ADR 0047). Nothing is sent anywhere.
+
+The `.deb` recommends the optional programs (`Recommends: ffmpeg, tesseract-ocr, tesseract-ocr-rus,
+tesseract-ocr-eng`); `apt` installs them by default and the flags `--no-install-recommends` leaves
+them out.
+
+## How a release is made
+
+    git tag v0.1.0
+    git push origin v0.1.0
+
+`.github/workflows/release.yml` then runs five jobs in parallel:
+
+1. **Linux** — in an `ubuntu:24.04` container: `packaging/linux/install-deps.sh` installs the
+   development packages and builds libjpeg-turbo 3.2.1 statically, then a release build, `strip`,
+   `photocat --help`/`doctor` as a smoke test, then the `.deb` (`packaging/linux/make-deb.sh`) and
+   the `.tar.gz`. The `.deb` is installed into the container and started once before it is published.
+2. **Arch** — in an `archlinux:base-devel` container: `makepkg` over `packaging/arch/PKGBUILD` as a
+   non-root builder, then the package is installed with `pacman -U`, started once and removed.
+3. **Windows** — on `windows-2022` with the MSVC toolchain: the release build, then the portable
+   folder — `photocat.exe`, `DirectML.dll` and the other DLLs the `ort` download leaves in
+   `target\release`, the four VC++ runtime DLLs, the two launchers and the two readmes (ADR 0050).
+4. **macOS** — on `macos-14`: `aarch64-apple-darwin`, then `packaging/macos/make-app.sh` builds
+   `photocat.app` (Info.plist, the `.icns` from `assets/photocat-1024.png`, an ad-hoc signature), a
+   `.dmg` and a `.tar.gz` with the bundle and the plain binary.
+5. **Publish** — downloads every artifact, writes `SHA256SUMS.txt`, creates the GitHub release and
+   attaches everything to it. A tag with `-alpha`, `-beta` or `-rc` in it is published as a
+   pre-release.
+
+`workflow_dispatch` builds the same artifacts without publishing anything (the Arch job is skipped:
+it builds from the tag, and a manual run has none). That is how the pipeline itself is tested before
+a real release.
+
+The version comes from `Cargo.toml`, and a tag that disagrees with it stops the Linux job before
+anything is built.
+
+## Building a package by hand
+
+Every recipe is in the repository and does not depend on GitHub.
+
+**Linux (the same image and the same steps as CI):**
+
+    bash packaging/linux/build-in-docker.sh      # dist/*.deb and dist/*.tar.gz; needs docker
+
+**Arch Linux:**
+
+    cd packaging/arch && makepkg -si             # builds from the current tag, installs it
+
+**Windows:** `cargo build --release`, then copy `photocat.exe`, the DLLs from `target\release`,
+`msvcp140.dll`, `msvcp140_1.dll`, `vcruntime140.dll`, `vcruntime140_1.dll` (from
+`C:\Windows\System32`), `packaging/windows/*.cmd` and the readmes into one folder.
+
+**macOS (Apple Silicon):**
+
+    cargo build --release --target aarch64-apple-darwin
+    bash packaging/macos/make-app.sh target/aarch64-apple-darwin/release/photocat 0.1.0 dist
+
+The first build on a machine downloads the ONNX Runtime binaries `ort` ships for the target
+(`~/.cache/ort.pyke.io`, ~100 MiB, cached by CI as well). `Cargo.toml` takes `ort` with
+`tls-rustls`, so no OpenSSL headers are needed anywhere; the program itself uses `rustls` for the
+same reason (ADR 0047).
+
+## Known limitations
+
+- **The Windows download is unsigned**, so SmartScreen shows "Windows protected your PC" on the first
+  start: *More info → Run anyway*. **The macOS bundle is not notarized**, so Gatekeeper refuses the
+  first launch: right-click → *Open*, or `xattr -dr com.apple.quarantine /Applications/photocat.app`.
+  Both need a paid certificate and a notarization step that is not done yet.
+- **macOS is Apple Silicon only.** The prebuilt ONNX Runtime that `ort` links has no
+  `x86_64-apple-darwin` build, so an Intel Mac would need ONNX Runtime compiled from source or the
+  `load-dynamic` feature and a `libonnxruntime.dylib` installed by hand. Neither is done; an Intel
+  build does not exist rather than existing and failing on the ML passes.
+- **Alpine and other musl systems are not supported**: the release is linked against glibc.
+- **Ubuntu 22.04 and Debian 12 do not work yet.** Their glibc (2.35 and 2.36) is older than what the
+  prebuilt ONNX Runtime needs, and they ship libjpeg-turbo 2.x. Reaching them means shipping an ONNX
+  Runtime built against their toolchain, or `ort`'s `load-dynamic` with a `libonnxruntime.so` of our
+  own; both are written down in `plan/BACKLOG.md` as the next packaging step, not guessed at here.
+- **No AppImage, Flatpak or Snap.** The `.deb` and the Arch package install into the system's own
+  tree, and the `.tar.gz` is the fallback for the rest (ADR 0053).
+- **The AUR has no entry yet.** `packaging/arch/PKGBUILD` is what one would submit; it takes the
+  source through `git+https://…#tag=v$pkgver`, so a submitted copy would switch to the release
+  tarball and `updpkgsums`.
+- **The release is not hermetic**: `ort` fetches its ONNX Runtime build from the pyke CDN at compile
+  time, so a build needs the network. That is the price of statically linking 58 MB of runtime.

@@ -165,6 +165,7 @@ bash .pi/skills/enforce-architecture/scripts/check.sh   # границы сло�
 ./target/release/photocat gui                            # GUI
 # веса: кнопка «Скачать модель» в «Настройках» (с согласием) или `models download --id ID --yes`
 bash .pi/skills/corpus-bench/scripts/bench.sh            # замер на реальном корпусе
+bash packaging/linux/build-in-docker.sh                  # Linux-релиз: dist/*.deb + dist/*.tar.gz (docker)
 ```
 
 ## 6. Правила изменений

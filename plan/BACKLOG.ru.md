@@ -2376,3 +2376,47 @@ M28).
 
 **Файлы.** `src/app.rs`, `src/db.rs`, `src/tools.rs`, `src/i18n.rs`, `docs/UI.ru.md`,
 `docs/ARCHITECTURE.ru.md`, `plan/`.
+
+---
+
+## M28 — упаковка и деплои (план 2026-11-29)
+
+### M28.1 — релиз для Linux, Windows и macOS (сделано 2026-11-29)
+
+**Цель.** Владелец попросил деплои для Ubuntu, Debian, Arch Linux, Linux Mint, Windows и macOS.
+Один тег должен давать пакет на каждую систему, рецепты должны запускаться руками, а пакеты — честно
+говорить, что программе нужно от системы.
+
+**Сделано.** `git tag vX.Y.Z` запускает `.github/workflows/release.yml`: пять заданий параллельно —
+Linux в контейнере `ubuntu:24.04` (`.deb` + `.tar.gz`), Arch в `archlinux:base-devel` (`makepkg` по
+`packaging/arch/PKGBUILD`), Windows на `windows-2022` (переносимая папка с `DirectML.dll` и средой
+VC++), macOS на `macos-14` (`photocat.app` + `.dmg` + `.tar.gz`) — и задание публикации, которое
+пишет `SHA256SUMS.txt` и прикладывает всё к релизу. `workflow_dispatch` собирает те же артефакты,
+ничего не публикуя, и пропускает задание Arch (оно собирает из тега).
+
+**Граница, замеренная.** Релиз, собранный в `ubuntu:22.04`, не линкуется: готовому ONNX Runtime,
+который скачивает `ort`, нужны `__isoc23_strtol` (glibc 2.38) и `_M_replace_cold` (libstdc++ от
+GCC 13). Самый старый образ, на котором это линкуется, — `ubuntu:24.04`, поэтому бинарник просит не
+новее `GLIBC_2.39`, а `.deb` объявляет `libc6 (>= 2.39)`: Ubuntu 24.04+, Debian 13+, Linux Mint 22+.
+Debian 12 и Ubuntu 22.04 названы следующим шагом, а не выпущены молча.
+
+**Размер.** Релизный бинарник 72 465 152 Б (69.1 МиБ) после `strip`, `.deb` 19 615 556 Б (18.7 МиБ),
+в установленном виде 70 832 КиБ, `.tar.gz` 27 950 467 Б (26.7 МиБ); полная сборка в контейнере —
+3 мин 02 с с пустого каталога цели. Пакет Arch — 25 736 930 Б (24.5 МиБ), 66.83 МиБ в установленном
+виде, его бинарник 70 031 472 Б.
+
+**Проверки.** `.deb` ставится в чистый `ubuntu:24.04` и запускается (`--help`, `doctor`), подтягивая
+только `libasound2t64` и `hicolor-icon-theme`; `ldd` перечисляет `libasound`, `libstdc++`,
+`libgcc_s`, `libm`, `libc` и не содержит `libturbojpeg`, потому что libjpeg-turbo 3.2.1 слинкована
+статически; пакет Arch собирается из git-тега внутри `archlinux:base-devel` с системной
+`libjpeg-turbo` 3.x, ставится `pacman -U` и содержит `/usr/bin/photocat`, запись в меню, четыре
+иконки и `/usr/share/licenses/photocat`; `cargo tree -i openssl-sys` ничего не находит после того, как
+`ort` взят с `tls-rustls`.
+
+**Не делаем.** Подпись кода и нотаризацию, автообновление, Flatpak/Snap, AppImage (ADR 0053), сборку
+под Intel macOS (у `ort` нет dist для `x86_64-apple-darwin`), заявку в AUR и сборку под Debian 12 /
+Ubuntu 22.04.
+
+**Файлы.** `.github/workflows/{ci,release}.yml`, `packaging/linux/`, `packaging/arch/PKGBUILD`,
+`packaging/macos/`, `packaging/windows/`, `Cargo.toml`, `docs/PACKAGING.md` + `.ru.md`,
+`docs/DECISIONS.md` (0053, дополнение 0050), `plan/STATUS.md`.

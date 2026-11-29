@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=photocat
+GenericName=Photo catalog
+Comment=Index, search and sort a family photo archive — originals untouched
+Comment[ru]=Индекс, поиск и порядок в семейном фотоархиве — оригиналы не трогаются
+Keywords=photo;catalog;duplicates;faces;search;archive;
+Keywords[ru]=фото;каталог;дубликаты;лица;поиск;архив;
+Exec=photocat gui
+Icon=photocat
+Terminal=false
+Categories=Graphics;Photography;Viewer;
+StartupNotify=true
+StartupWMClass=photocat

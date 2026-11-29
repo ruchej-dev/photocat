@@ -13,7 +13,10 @@ Renaming originals was rejected by the owner — §1 AGENTS.md stays unchanged.
 → done:M26.19 (the mark: the cat-aperture logo and its lockup in `assets/` — a 256 px PNG
 embedded in the binary and handed to the window as its icon, ADR 0052; no new dependency,
 +46 KiB to the 90 MB binary, the icon decodes in a test and the window lives to the smoke
-timeout).
+timeout). → done:M28.1 (deploys: a tag builds a `.deb`, an Arch package, a portable Linux folder, a Windows
+zip and a macOS `.dmg` on GitHub Actions; the Linux floor is glibc 2.39 — Ubuntu 24.04+, Debian 13+,
+Mint 22+ — because the prebuilt ONNX Runtime needs glibc 2.38 and GCC 13, measured on 22.04; the
+binary 69.1 MiB, the `.deb` 18.7 MiB, and `ort` no longer drags OpenSSL into the build; ADR 0053).
 
 ## Where we are
 
@@ -4382,3 +4385,68 @@ Measured: both renders 800×220, air 21/20 left and right and 19/18 above and be
 
 **Documents.** `assets/README.md` (the lockup row: 800×220, the measured ink, the width-only rule),
 `plan/BACKLOG.md` § M26.22, `CHANGELOG.md` + `CHANGELOG.ru.md`.
+
+## M28.1 — deploys for Linux, Windows and macOS (2026-11-29)
+
+A release is a tag again. `git tag v0.1.0 && git push origin v0.1.0` runs
+`.github/workflows/release.yml` and puts five artifacts on the GitHub release, with `SHA256SUMS.txt`:
+a `.deb` for Ubuntu, Debian and Linux Mint, an Arch Linux package, a portable Linux folder, a Windows
+zip and a macOS `.dmg`. `packaging/` holds the recipes, `docs/PACKAGING.md` is the description for a
+person, ADR 0053 is the decision.
+
+**The floor is not ours to choose.** The first attempt built the Linux release in `ubuntu:22.04` to
+keep glibc 2.35 and reach Ubuntu 22.04, Linux Mint 21 and Debian 12. It did not link:
+`__isoc23_strtol`, `__isoc23_strtoull` and `__isoc23_strtoll` (glibc 2.38) and
+`std::__cxx11::basic_string<…>::_M_replace_cold` (GCC 13's libstdc++) are undefined there, because
+the prebuilt ONNX Runtime that `ort` downloads is compiled against a newer toolchain. The oldest base
+that links it at all is **Ubuntu 24.04** (glibc 2.39, GCC 13), and its glibc is therefore the floor:
+Ubuntu 24.04+, Debian 13+, Linux Mint 22+. Measuring it took one full container build per attempt;
+the failed run's linker output is the evidence, and ADR 0053 records it so nobody re-discovers it.
+
+**libjpeg-turbo comes from source.** The `turbojpeg` crate asks for 3.0 or newer; Ubuntu 22.04 ships
+2.1.2 and 24.04 ships 2.1.5 (3.x arrives with 25.04). `packaging/linux/install-deps.sh` pins 3.2.1 by
+sha256 and links it **statically** — measured: `ldd` of the release binary lists `libasound`,
+`libstdc++`, `libgcc_s`, `libm`, `libc` and no `libturbojpeg`, so the `.deb` depends on
+`libc6 (>= 2.39), libasound2t64 | libasound2, hicolor-icon-theme` and nothing else.
+
+**No OpenSSL anywhere in the build.** `ort`'s default features bring `native-tls`, so its build
+script needed OpenSSL headers on every machine (`openssl-sys` in the tree, and a clean box without
+them could not build at all). `Cargo.toml` takes `ort` with `default-features = false` and
+`tls-rustls` — the same choice the program made for itself in ADR 0047. `cargo tree -i openssl-sys`
+now finds nothing; the lock lost 15 crates (`openssl`, `native-tls`, `security-framework`,
+`schannel`, …).
+
+**Measured on the release build (Ubuntu 24.04 container, 2026-11-29).** `cargo build --release`
+3 m 02 s from an empty target directory; the binary 72 465 152 B (69.1 MiB) after `strip`; the `.deb`
+19 615 556 B (18.7 MiB), installed size 70 832 KiB; the `.tar.gz` 27 950 467 B (26.7 MiB). The Arch
+package, built by `makepkg` from a git tag inside `archlinux:base-devel`, is 25 736 930 B (24.5 MiB)
+and 66.83 MiB installed, its binary 70 031 472 B — `strip` with `!debug` in the PKGBUILD, so no
+`-debug` package and no debug sections. The `.deb`
+was installed into a clean `ubuntu:24.04` and started: `photocat --help` and `doctor` answer, and
+`apt` pulled only `libasound2t64` and `hicolor-icon-theme` with it. The binary asks for `GLIBC_2.39`
+at most and `GLIBCXX_3.4.31`, which is exactly what the `libc6 (>= 2.39)` line claims.
+
+**What each package carries.** `/usr/bin/photocat`, `/usr/share/applications/photocat.desktop` (the
+entry M26.22 was waiting for: the icon now comes from the desktop entry instead of the client),
+`/usr/share/icons/hicolor/{32,64,128,256}/apps/photocat.png`, and the licence: `copyright` +
+`NOTICE` + `changelog.gz` in the `.deb`, `LICENSE` + `NOTICE` in `/usr/share/licenses/photocat/` in
+the Arch package. Windows keeps the portable folder of ADR 0050 (`photocat.cmd` with `PHOTOCAT_CACHE`
+in `data\`, `photocat-gl.cmd`, the VC++ runtime DLLs, `DirectML.dll`, a readme in both languages) and
+macOS gets a real `photocat.app` with an `.icns` rendered from `assets/photocat-1024.png`, an ad-hoc
+signature, a `.dmg` and a `.tar.gz`.
+
+**macOS is Apple Silicon only.** `ort` ships a prebuilt ONNX Runtime for `aarch64-apple-darwin` and
+none for `x86_64-apple-darwin` (its `dist.tsv` has no such row), so an Intel Mac would need ONNX
+Runtime from source or `ort`'s `load-dynamic` with a `libonnxruntime.dylib` installed by hand. No
+Intel build exists rather than one that cannot run the ML passes; the reason is in the doc.
+
+**Files.** `.github/workflows/ci.yml`, `.github/workflows/release.yml`, `packaging/linux/`
+(`install-deps.sh`, `make-deb.sh`, `build-in-docker.sh`, `photocat.desktop`, `README.txt`),
+`packaging/arch/PKGBUILD`, `packaging/macos/` (`Info.plist`, `make-app.sh`), `packaging/windows/`
+(`photocat.cmd`, `photocat-gl.cmd`, `README.txt`, `README.ru.txt`), `Cargo.toml` (the `ort`
+features), `Cargo.lock`, `.gitignore`, `AGENTS.md` (§5), `docs/PACKAGING.md` + `.ru.md`, ADR 0053 +
+the amendment of 0050, `docs/_config.yml`, `CHANGELOG.md` + `.ru.md`.
+
+**Not doing.** Code signing and notarization (no certificate), an auto-updater, Flatpak/Snap,
+AppImage, an Intel macOS build, an AUR submission, and a Debian 12 / Ubuntu 22.04 build (it needs an
+ONNX Runtime built against their toolchain — a follow-up, not a flag).

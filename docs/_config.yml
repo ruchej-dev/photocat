@@ -14,6 +14,8 @@ exclude:
   - ARCHITECTURE.ru.md
   - DECISIONS.md
   - DECISIONS.ru.md
+  - PACKAGING.md
+  - PACKAGING.ru.md
   - SCREENSHOTS.md
   - SCREENSHOTS.ru.md
   - UI.md

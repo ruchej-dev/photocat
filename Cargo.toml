@@ -19,7 +19,19 @@ egui = "0.37.0"
 image = { version = "0.25.10", features = ["jpeg", "png", "gif", "webp", "tiff", "bmp"] }
 image_hasher = "3.1.1"
 kamadak-exif = "0.6.2"
-ort = "2.0.0-rc.15"
+# The ONNX Runtime build is fetched by `ort`'s own build script over HTTPS. Its default features
+# bring `native-tls`, so that build script needs OpenSSL headers on every machine and in every CI
+# image (and a clean Arch box without `openssl` headers cannot build at all). `tls-rustls` is the
+# same choice the program itself made (ADR 0047): no OpenSSL anywhere in the build.
+ort = { version = "2.0.0-rc.15", default-features = false, features = [
+    "std",
+    "ndarray",
+    "tracing",
+    "download-binaries",
+    "tls-rustls",
+    "copy-dylibs",
+    "api-31",
+] }
 rayon = "1.12.0"
 rff-codec = "0.8"
 rff-codec-aac = "1.1"
