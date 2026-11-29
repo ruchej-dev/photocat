@@ -2449,3 +2449,34 @@ glibc 2.35–2.36 вместо 2.39 у релиза.
 
 **Файлы (ожидаемые).** `Cargo.toml`, `src/embed.rs`, `packaging/linux/`,
 `.github/workflows/release.yml`, `docs/PACKAGING.md` + `.ru.md`, `plan/STATUS.md`.
+
+### M28.3 — AUR и канал (сделано 2026-11-29)
+
+**Цель.** Пакет Arch доезжает до AUR без переписанного руками списка шагов, а релиз говорит об этом
+в канале проекта — и ни то, ни другое не становится местом, откуда утекает архив.
+
+**Сделано.** `packaging/arch/PKGBUILD` теперь тот файл, что лежит в AUR: источник — релизный архив
+тега, `sha256sums` держит его настоящую сумму (0.1.0: `ed7d33aa…719ab1`), а `RUSTFLAGS` переназначает
+`$srcdir`, чтобы `namcap` перестал сообщать о ссылке на каталог сборки. `release-pkgbuild.sh VERSION
+OUTDIR` пишет версию и контрольную сумму для тега, и релизный workflow собирает пакет Arch из этого
+сгенерированного файла — значит CI и AUR собирают один рецепт. `push-to-aur.sh VERSION [--dry-run]`
+клонирует `ssh://aur@aur.archlinux.org/photocat.git`, коммитит PKGBUILD с его `.SRCINFO` и
+отправляет; имя `photocat` 2026-11-29 было свободно. В workflow `Release` появилось задание
+`announce`, которое отправляет `packaging/telegram/message.ru.md` (английский источник —
+`message.md`) простым текстом с подставленными `@VERSION@` и `@URL@`, под защитой
+`TELEGRAM_BOT_TOKEN` и `TELEGRAM_CHAT_ID` — без них оно печатает одну строку и ничего не отправляет.
+
+**Проверки.** Сгенерированный PKGBUILD собирается внутри `archlinux:base-devel` из архива тега с
+проверенной контрольной суммой, ставится `pacman -U` и запускается (пакет 25 734 860 Б); `makepkg
+--printsrcinfo` даёт тот `.SRCINFO`, который ждёт AUR (`pkgbase`, `pkgver`, `sha256sums`); режим
+`--dry-run` у скрипта отправки останавливается до `git push`. Шаг Telegram без двух секретов не
+проверить: он написан так, чтобы громко падать (`curl --fail-with-body`) и ничего не делать, когда их
+нет.
+
+**Не делаем.** Публикацию в AUR из CI (ключ остаётся на машине владельца, ADR 0054); пост с
+Markdown-разметкой; пост по любому поводу, кроме релиза; варианты `photocat-bin`/`-git` (пакет из
+исходников покрывает и AUR, и релиз).
+
+**Файлы.** `packaging/arch/{PKGBUILD,release-pkgbuild.sh,push-to-aur.sh}`,
+`packaging/telegram/{message.md,message.ru.md}`, `.github/workflows/release.yml`,
+`docs/PACKAGING.md` + `.ru.md`, ADR 0054, `CHANGELOG.md` + `.ru.md`.

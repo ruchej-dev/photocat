@@ -81,8 +81,56 @@ them out.
 it builds from the tag, and a manual run has none). That is how the pipeline itself is tested before
 a real release.
 
+When the release is published, a sixth job posts the announcement to the Telegram channel — the same
+tag, the version and the release link, nothing else (see below).
+
 The version comes from `Cargo.toml`, and a tag that disagrees with it stops the Linux job before
 anything is built.
+
+## Arch User Repository
+
+The AUR entry is `photocat`: the package builds from the release tarball of the tag and verifies its
+`sha256`, which is the form AUR expects. One-time setup:
+
+1. an account at [aur.archlinux.org](https://aur.archlinux.org) — no approval is involved;
+2. the SSH public key registered there: *My Account → SSH Public Key*.
+
+Then a release is one command from the repository:
+
+    packaging/arch/push-to-aur.sh 0.1.0            # writes PKGBUILD + .SRCINFO, commits, pushes
+    packaging/arch/push-to-aur.sh 0.1.0 --dry-run  # the same without the push
+
+It runs `release-pkgbuild.sh` (the tag's tarball, its `sha256`, the `.SRCINFO`), clones
+`ssh://aur@aur.archlinux.org/photocat.git`, commits and pushes. `makepkg` is needed (Arch, or an
+`archlinux:base-devel` container); the package itself is not built here — AUR builds it for the
+person who installs it.
+
+The PKGBUILD in the repository is the same file AUR carries, kept at the last release: change
+`pkgver` and the checksum with `release-pkgbuild.sh`, and bump `pkgrel` by hand when only the
+packaging changed.
+
+AUR is fed by that command and not by CI on purpose: it needs the owner's SSH key, and a key that
+lives in a CI secret can publish anything the key can reach. The release workflow still builds and
+publishes the Arch package itself, from the same PKGBUILD.
+
+## The channel post
+
+The `Release` workflow posts one message to Telegram after the release:
+
+- the text is `packaging/telegram/message.ru.md` (the English source of the same text is
+  `message.md`); the workflow fills `@VERSION@` and `@URL@` in it;
+- the message is plain text — no Markdown parse mode, so no escaping can break it;
+- `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` live in the repository's secrets (*Settings → Secrets
+  and variables → Actions*). Without them the step prints one line and posts nothing, so a fork of
+  the repository releases normally;
+- the bot is created with [@BotFather](https://t.me/BotFather) (`/newbot`), added to the channel as
+  an administrator, and the chat id is `@channelname` or the number `-100…`.
+
+The post carries the version and the release link and nothing else: no paths, no counts, no
+statistics of the archive (`AGENTS.md` §1 — nothing about the owner's archive leaves the machine).
+If the secrets were added after a release, the post is sent by re-running that one job: *Actions →
+Release → the run of the tag → Re-run failed jobs* (the `announce` job only reads the tag and the
+workflow file, so nothing is rebuilt).
 
 ## Building a package by hand
 

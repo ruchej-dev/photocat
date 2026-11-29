@@ -1536,3 +1536,47 @@ an Intel macOS build, and an AUR submission.
 **Forbids:** shipping a `.deb` whose `libc6` floor is lower than the image it was built in;
 bundling `ffmpeg`, `tesseract` or the ML weights (ADR 0023); an installer that writes outside the
 package manager's directories; a release asset that is not reproducible from the tag.
+
+## 0054. AUR and the channel are fed by the release: a tarball with a checksum, and a post that carries nothing but the version
+
+**Decision (2026-11-29).** Two channels join the release of ADR 0053.
+
+*The Arch User Repository.* `packaging/arch/PKGBUILD` is the file AUR carries: the source is the
+release tarball of the tag, `sha256sums` holds its real hash, and the installed tree is the same one
+the release package has (`/usr/bin/photocat`, the desktop entry, four icons, the licences). The AUR
+entry is published by `packaging/arch/push-to-aur.sh VERSION` from the owner's machine, after a
+one-time account and an SSH key at aur.archlinux.org — the name `photocat` was free on 2026-11-29.
+`release-pkgbuild.sh` writes the `pkgver` and the checksum for a tag, so the file the release
+workflow builds is byte-identical to the one AUR gets.
+
+*The channel post.* The `Release` workflow, after the GitHub release is published, sends one message
+to the project's Telegram channel: the text is `packaging/telegram/message.ru.md` with `@VERSION@`
+and `@URL@` filled in, posted as plain text. Two repository secrets drive it (`TELEGRAM_BOT_TOKEN`,
+`TELEGRAM_CHAT_ID`); without them the step says so and posts nothing, so a fork releases normally.
+
+**Why the tarball and not `git+…#tag=v$pkgver`.** AUR's contract is a source and its checksum; a VCS
+source would need `sha256sums=('SKIP')`, which is a warning reviewers act on and a promise that the
+tag never moves (this release already force-moved `v0.1.0` once). The checksum cannot be written
+before the tag exists, so the workflow computes it from the tag archive at release time — which has
+the side benefit that CI builds exactly what AUR builds.
+
+**Why AUR is not automated in CI.** It would need the owner's SSH key in a repository secret, and a
+key that lives there can publish anything the key can reach. The price of keeping it on the owner's
+machine is one command per release; the Arch *package* is still built and published by CI from the
+same PKGBUILD.
+
+**Why the post is in CI, and why it is plain text.** It is the one step of a release that is a
+promise to other people, and a promise made by hand is forgotten; the job holds no more than a token
+for one chat. Telegram's MarkdownV2 asks 18 characters to be escaped and one stray `.` in a version
+number breaks the send, so the message goes out as plain text, where a bare URL becomes a link
+preview anyway. The text is a file in the repository, so the wording is reviewable and diffable
+instead of being typed into a chat window.
+
+**What it costs and what we would do without it.** A second place where a release is a release
+(two more steps in `docs/PACKAGING.md`), a 9 MB download per Arch build, one more job and two
+secrets. Without it an Arch user builds from the tarball by hand, and the owner copies the release
+link into the channel himself — which is what happened for 0.1.0.
+
+**Forbids:** `sha256sums=('SKIP')` in the published PKGBUILD; publishing to AUR from CI; a bot token
+or an SSH key inside the repository, in a log or in a commit; a post that names paths, counts or any
+statistic of the owner's archive; a Markdown parse mode in the post.

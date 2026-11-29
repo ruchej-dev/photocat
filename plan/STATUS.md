@@ -13,7 +13,7 @@ Renaming originals was rejected by the owner — §1 AGENTS.md stays unchanged.
 → done:M26.19 (the mark: the cat-aperture logo and its lockup in `assets/` — a 256 px PNG
 embedded in the binary and handed to the window as its icon, ADR 0052; no new dependency,
 +46 KiB to the 90 MB binary, the icon decodes in a test and the window lives to the smoke
-timeout). → released:0.1.0 (2026-11-29 — the tag `v0.1.0` published a `.deb` 19 616 072 B, an Arch package
+timeout). → done:M28.3 (AUR: the PKGBUILD AUR carries is built from the release tarball with a real checksum, `push-to-aur.sh` commits the PKGBUILD and its `.SRCINFO`, and the name `photocat` was free; the channel: an `announce` job posts a plain-text message with the version and the release link, guarded by two secrets) → released:0.1.0 (2026-11-29 — the tag `v0.1.0` published a `.deb` 19 616 072 B, an Arch package
 25 732 482 B, a portable Linux folder 27 954 723 B, a Windows zip 33 307 055 B, a macOS `.dmg`
 26 386 590 B and `.tar.gz` 46 395 953 B with `SHA256SUMS.txt`; all five jobs green; the Arch job
 needed `makepkg` run from its own directory — `-p path` is refused) → done:M28.1 (deploys: a tag builds a `.deb`, an Arch package, a portable Linux folder, a Windows
@@ -4476,3 +4476,34 @@ the amendment of 0050, `docs/_config.yml`, `CHANGELOG.md` + `.ru.md`.
 **Not doing.** Code signing and notarization (no certificate), an auto-updater, Flatpak/Snap,
 AppImage, an Intel macOS build, an AUR submission, and a Debian 12 / Ubuntu 22.04 build (it needs an
 ONNX Runtime built against their toolchain — a follow-up, not a flag).
+
+## M28.3 — AUR and the channel (2026-11-29)
+
+The Arch package can now reach AUR, and a release says so in the channel. `packaging/arch/PKGBUILD`
+is the file AUR carries — the source is the release tarball of the tag with its real `sha256`, and
+`RUSTFLAGS` remaps `$srcdir` so the package stops referring to the build folder (`namcap`'s one
+warning). `release-pkgbuild.sh VERSION OUTDIR` writes the version and the checksum for a tag, and the
+release workflow builds the Arch package from that generated file, so CI and AUR build one recipe.
+`push-to-aur.sh VERSION [--dry-run]` clones `ssh://aur@aur.archlinux.org/photocat.git`, commits the
+PKGBUILD with its `.SRCINFO` and pushes; the name `photocat` was free on 2026-11-29, and AUR is fed
+by that command rather than by CI because it needs the owner's key (ADR 0054).
+
+**Measured.** The generated PKGBUILD built inside `archlinux:base-devel` from the tag tarball with
+the checksum verified (25 733 440 B package, installed with `pacman -U`, `photocat --help` answers);
+`makepkg --printsrcinfo` gave the `.SRCINFO` AUR expects — `pkgbase = photocat`, `pkgver = 0.1.0`,
+`sha256sums = ed7d33aa…719ab1`.
+
+**The channel.** The `Release` workflow gained an `announce` job after the publish step: it fills
+`@VERSION@` and `@URL@` into `packaging/telegram/message.ru.md` (English source: `message.md`), sends
+it as plain text (Telegram's MarkdownV2 needs 18 escaped characters and one stray dot in a version
+number would break the send) and is driven by two secrets. Without them it prints one line and posts
+nothing, so a fork releases normally. The post names the version and the release link and nothing
+else — no paths, no counts, no statistics of the archive.
+
+**Not verified.** The Telegram step cannot be run without `TELEGRAM_BOT_TOKEN` and
+`TELEGRAM_CHAT_ID`; it is written to fail loudly and to do nothing when they are missing. The AUR
+push needs an account and an SSH key that the owner has to register once.
+
+**Files.** `packaging/arch/{PKGBUILD,release-pkgbuild.sh,push-to-aur.sh}`,
+`packaging/telegram/{message.md,message.ru.md}`, `.github/workflows/release.yml`,
+`docs/PACKAGING.md` + `.ru.md`, ADR 0054, `CHANGELOG.md` + `.ru.md`, `plan/BACKLOG.md` § M28.3.

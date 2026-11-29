@@ -2896,3 +2896,34 @@ and `plan/STATUS.md` records the sizes (the `.so` is 29.3 MB on disk).
 
 **Files (expected).** `Cargo.toml`, `src/embed.rs`, `packaging/linux/`,
 `.github/workflows/release.yml`, `docs/PACKAGING.md` + `.ru.md`, `plan/STATUS.md`.
+
+### M28.3 — AUR and the channel (done 2026-11-29)
+
+**Goal.** The Arch package reaches AUR without a hand-written XML of steps, and a release says so in
+the project's channel — without either of them becoming a place where the archive leaks.
+
+**Done.** `packaging/arch/PKGBUILD` is now what AUR carries: the source is the release tarball of the
+tag, `sha256sums` holds its real hash (0.1.0: `ed7d33aa…719ab1`), and `RUSTFLAGS` remaps `$srcdir`
+so `namcap` stops reporting a reference to the build folder. `release-pkgbuild.sh VERSION OUTDIR`
+writes the version and the checksum for a tag, and the release workflow builds the Arch package from
+that generated file — so CI and AUR build the same recipe. `push-to-aur.sh VERSION [--dry-run]`
+clones `ssh://aur@aur.archlinux.org/photocat.git`, commits the PKGBUILD with its `.SRCINFO` and
+pushes; the name `photocat` was free on 2026-11-29. The `Release` workflow gained an `announce` job
+that posts `packaging/telegram/message.ru.md` (English source: `message.md`) as plain text with
+`@VERSION@` and `@URL@` filled in, guarded by `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` — without
+them it prints one line and posts nothing.
+
+**Checks.** The generated PKGBUILD builds inside `archlinux:base-devel` from the tag tarball with the
+checksum verified, installs with `pacman -U` and starts (25 734 860 B package); `makepkg
+--printsrcinfo` produces the `.SRCINFO` AUR expects (`pkgbase`, `pkgver`, `sha256sums`); the
+`--dry-run` path of the push script stops before `git push`. The Telegram step cannot be verified
+without the two secrets: it is written to fail loudly (`curl --fail-with-body`) and to do nothing
+when they are absent.
+
+**Not doing.** Publishing to AUR from CI (the key stays on the owner's machine, ADR 0054); a
+Markdown-formatted post; a post on anything but a release; `photocat-bin`/`-git` variants (the
+source package covers both the AUR and the release).
+
+**Files.** `packaging/arch/{PKGBUILD,release-pkgbuild.sh,push-to-aur.sh}`,
+`packaging/telegram/{message.md,message.ru.md}`, `.github/workflows/release.yml`,
+`docs/PACKAGING.md` + `.ru.md`, ADR 0054, `CHANGELOG.md` + `.ru.md`.

@@ -1,36 +1,37 @@
 # Maintainer: Alexander Grigoryevich Vinogradov <ruchej.dev@gmail.com>
-# The Arch Linux package of photocat, built from the source at the release tag:
+# The Arch Linux package of photocat, built from the release tarball of the tag with its checksum —
+# the form AUR stores, `makepkg -si` and the release workflow all use:
 #
-#   makepkg -si                     # build and install from this directory
-#   makepkg --printsrcinfo > .SRCINFO   # the file an AUR repository carries
+#   makepkg -si                          # build and install from this directory
+#   makepkg --printsrcinfo > .SRCINFO    # the file AUR stores next to the PKGBUILD
 #
-# The release workflow builds the same file inside `archlinux:base-devel`, so the package that is
-# published with a release and the one a person builds by hand are the same recipe.
+# `release-pkgbuild.sh` rewrites `pkgver` and `sha256sums` for a new tag, so the recipe the release
+# publishes, the one AUR carries and the one built by hand are the same file.
 pkgname=photocat
 pkgver=0.1.0
 pkgrel=1
-_tag=v$pkgver
 pkgdesc="Local-first catalog for a family photo archive: indexing, duplicates, CLIP search, OCR, faces"
 arch=('x86_64')
 url="https://ruchej-dev.github.io/photocat/"
 license=('Apache-2.0')
 depends=('gcc-libs' 'glibc' 'libjpeg-turbo' 'alsa-lib')
-makedepends=('cargo' 'rust' 'pkgconf' 'clang' 'lld' 'git')
-# A VCS source pins the tag, so there is no tarball checksum to keep in step with the release; `SKIP`
-# is what makepkg expects for one. A submitted AUR copy would take the release tarball and
-# `updpkgsums`.
-source=("$pkgname::git+https://github.com/ruchej-dev/photocat.git#tag=$_tag")
-sha256sums=('SKIP')
+makedepends=('cargo' 'rust' 'pkgconf' 'clang' 'lld')
+_upstream="https://github.com/ruchej-dev/photocat"
+source=("$pkgname-$pkgver.tar.gz::$_upstream/archive/refs/tags/v$pkgver.tar.gz")
+sha256sums=('ed7d33aaeba0134393e06972ebaed4cf3ae499ba2dd46527f23f144aaa719ab1')
 options=('!lto' 'strip' '!debug')
 
 build() {
-  cd "$srcdir/$pkgname"
+  cd "$srcdir/$pkgname-$pkgver"
   export CARGO_HOME="$srcdir/cargo-home"
+  # The build folder is baked into panic messages otherwise, and `namcap` reports the package as
+  # carrying a reference to `$srcdir`; the remap makes the build reproducible as well.
+  export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$srcdir=/build"
   cargo build --release --locked
 }
 
 package() {
-  cd "$srcdir/$pkgname"
+  cd "$srcdir/$pkgname-$pkgver"
   install -Dm755 target/release/photocat "$pkgdir/usr/bin/photocat"
   install -Dm644 packaging/linux/photocat.desktop \
     "$pkgdir/usr/share/applications/photocat.desktop"
