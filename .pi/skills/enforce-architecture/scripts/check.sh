@@ -174,11 +174,12 @@ fi
 BUDGET_EXEMPT=(
   # +3 each on 2026-11-29: the M10 fix that creates the cache folder before writing the report.
   # M27.6 step 1 moved the theme, the icons, the buttons, the widgets, the text helpers, the image
-  # helpers and the frame metrics out of app.rs: 18 384 → 16 397 production lines.
-  "src/ui/app.rs|file|-|16397"
-  "src/ui/app.rs|impl|App|9064"
-  "src/ui/app.rs|impl|eframe::App for App|2935"
-  "src/ui/app.rs|fn|ui|2933"
+  # helpers and the frame metrics out of app.rs: 18 384 → 16 397 production lines. Step 2 moved the
+  # shell (top strip, left panel, ribbon, status line, selection bar) into `ui/shell/`: → 13 969.
+  "src/ui/app.rs|file|-|13969"
+  "src/ui/app.rs|impl|App|7348"
+  "src/ui/app.rs|impl|eframe::App for App|2807"
+  "src/ui/app.rs|fn|ui|2805"
   "src/ui/app.rs|fn|viewer_modal|855"
   "src/ui/app.rs|fn|file_card_content|656"
   "src/ui/icon.rs|fn|paint_icon|475"

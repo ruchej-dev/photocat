@@ -76,7 +76,8 @@ src/
   faces/         detect.rs, align.rs, embed.rs, clusters.rs, matches.rs
   verify/        compare.rs, manifest.rs
   ui/            theme.rs, text.rs, icon.rs, buttons.rs, image.rs, widgets.rs, frame.rs, app.rs,
-                 shell/    top_strip, left_panel, ribbon, status_bar, selection_bar
+                 shell/    top_strip, left_panel, ribbon, status_bar, selection, catalog,
+                           chips, years, tags, faces_block, model_block
                  screens/  grid, cards, inspector, dupes, faces, albums, calendar, trash,
                            integrity, viewer
                  dialogs/  settings/*, roots, export, album, limited
@@ -172,6 +173,21 @@ src/
 переехал со своими 475 строками в `icon.rs`, а потолок `app.rs` опустился до 16 397. Окно то же:
 кадровые тесты проходят без правок, `cargo test` 367 + 3, clippy чисто, `check.sh` 129 / 0,
 `rust-analyzer diagnostics` 0 ошибок. Шаг 1 из шести; следующий — оболочка.
+
+**После M27.6, шаг 2 (2026-11-29).** Оболочка окна — `src/ui/shell/`: `top_strip.rs` (490 строк)
+держит знак и поле поиска, пилюлю «Плитка», строки проходов и баннер сверки; `catalog.rs` (435) —
+пилюлю каталога, её меню, охват и действия с хранилищем; `left_panel.rs` (280) — карту приложения;
+`ribbon.rs` (277) — измеренную строку заголовка и элементов управления и, превращённые из двух
+встроенных блоков `App::ui` в функции, ленту и плашку выделения; `chips.rs` (258) — `Chips`,
+`FilterClear` и нарисованные чипы; `tags.rs` (230) — облако тегов и его порог; `faces_block.rs`
+(200) — список групп экрана «Люди»; `selection.rs` (123) — плавающую плашку; `model_block.rs`
+(111), `years.rs` (106) и `status_bar.rs` (104) — блоки поменьше. В `app.rs` — **13 969** рабочих
+строк вместо 16 397 и 24 522 всего вместо 26 950; дерево выросло на 200 строк — заголовки модулей
+и две новые точки входа. Видимость сделала то, чего не пришлось делать ни одному месту вызова:
+перенесённые методы и свободные помощники — `pub(crate)`, `App` с полями — `pub(super)`, а `app.rs`
+импортирует обратно то, что ещё вызывает. Окно то же — кадровые тесты проходят без правок, 192
+функции `#[test]` не тронуты. `cargo test` 367 + 3, clippy чисто, `check.sh` 152 / 0,
+`rust-analyzer diagnostics` 0 ошибок. Шаг 2 из шести; следующие — сетка и карточки.
 
 ## Поток индексации
 

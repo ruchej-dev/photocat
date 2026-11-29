@@ -22,7 +22,9 @@ done:M27.3 (`db.rs` is a folder by subject; the schema, `SCHEMA_VERSION`, `open`
 `db/schema.rs`) → done:M27.4 (`i18n.rs` is a folder: `lang.rs`, `table.rs` and `terms/` by screen
 area) → done:M27.5 (`organize/`, `verify/`, `player/`, `embed/` and `faces/` are folders; no call
 site changed) →
-doing:M27.6 (step 1 of 6: the theme, the text, the icons, the buttons, the image helpers, the widgets and the frame metrics leave `app.rs` for `src/ui/`; the window is identical) → planned:M27.7–M27.8 (modules first, then seven crates); the product builds the 2026-11-27 plan asked
+doing:M27.6 (step 2 of 6: the shell — the top strip, the left panel, the ribbon, the status line and
+the selection bar — leaves `app.rs` for `ui/shell/`; the window is identical; step 1 moved the
+theme, the text, the icons, the buttons, the image helpers, the widgets and the frame metrics) → planned:M27.7–M27.8 (modules first, then seven crates); the product builds the 2026-11-27 plan asked
 for (ADR 0056) shipped as the release pipeline of 2026-11-29 — ADR 0053 and 0054 — with one
 difference: the man page is still missing.
 → done:M28.3 (AUR: the PKGBUILD AUR carries is built from the release tarball with a real checksum, `push-to-aur.sh` commits the PKGBUILD and its `.SRCINFO`, and the name `photocat` was free; the channel: an `announce` job posts a plain-text message with the version and the release link, guarded by two secrets) → released:0.1.0 (2026-11-29 — the tag `v0.1.0` published a `.deb` 19 616 072 B, an Arch package
@@ -35,8 +37,24 @@ binary 69.1 MiB, the `.deb` 18.7 MiB, and `ort` no longer drags OpenSSL into the
 
 ## Where we are
 
-**M27.6 — `app.rs` becomes `ui/`, step 1 (in progress).** `src/app.rs` is now `src/ui/app.rs`, and
-the first of the six moves took out the parts every screen is built from: `theme.rs` (300 lines: the
+**M27.6 — `app.rs` becomes `ui/`, step 2 (in progress).** The shell of the window left `app.rs` for
+`src/ui/shell/`: `top_strip.rs` (490: the mark, the search well, the "Tiles" pill, the pass rows,
+the verify banner and the reminder check), `catalog.rs` (435: the catalog pill, its menu, the scope
+and the storage actions), `left_panel.rs` (280), `ribbon.rs` (277: the measured title/controls row and
+the `ribbon` entry point that replaced the inline block), `chips.rs` (258: `Chips`, `FilterClear`,
+the drawn chips), `tags.rs` (230), `faces_block.rs` (200),
+`selection.rs` (123), `model_block.rs` (111), `years.rs` (106), `status_bar.rs` (104) and `mod.rs`
+(14). `app.rs` is **13 969** production lines, from 16 397, and 24 522 in total, from 26 950; the
+whole tree grew by 200 lines — the module headers and the two new entry points. The moved methods
+and free helpers are `pub(crate)`, `App` and its fields are `pub(super)`, and `app.rs` re-imports
+what it still calls, so not one call site or test body changed. The window is identical: the frame
+tests (`window_frame`, `dialog_parts`) pass without edits and the 192 `#[test]` functions are
+untouched. `cargo test` 367 + 3, clippy clean, `check.sh` 152 / 0 (the count follows the files),
+`rust-analyzer diagnostics` 0 errors. Steps 3–6 (grid + cards, inspector + viewer, the screens, the
+dialogs) are open.
+
+**M27.6, step 1 (done).** `src/app.rs` is now `src/ui/app.rs`, and the first of the six moves
+took out the parts every screen is built from: `theme.rs` (300 lines: the
 palette, the radii, the scroll profile, `apply_theme`), `text.rs` (67: mono numbers, caps headings,
 width measuring), `icon.rs` (694: `Icon`, `paint_icon` at 475, the play overlay, the round tile
 targets), `buttons.rs` (179: `WordButton` and the icon buttons), `image.rs` (116: `load_texture`,
@@ -49,8 +67,7 @@ one 700-line file without a new exemption. `check.sh` gives `src/ui/` its own `u
 `paint_icon` moved with its 475 lines to `icon.rs`, and the `app.rs` ceiling fell to 16 397. The
 window is identical — the frame tests (`window_frame`, `dialog_parts`) pass without edits, and the
 192 `#[test]` functions are unchanged. `cargo test` 367 + 3, clippy clean, `check.sh` 129 / 0,
-`rust-analyzer diagnostics` 0 errors. Steps 2–6 (shell, grid + cards, inspector + viewer, the
-screens, the dialogs) are open.
+`rust-analyzer diagnostics` 0 errors. Step 1 of six; the shell was next.
 
 **M27.5 — the L2 modules become folders (done).** `src/organize.rs` (1 484 production
 lines) is `organize/`: `plan.rs` (312) builds the dry-run plan, `apply.rs` (53) creates the

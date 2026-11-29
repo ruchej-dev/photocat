@@ -82,7 +82,8 @@ src/
   faces/         detect.rs, align.rs, embed.rs, clusters.rs, matches.rs
   verify/        compare.rs, manifest.rs
   ui/            theme.rs, text.rs, icon.rs, buttons.rs, image.rs, widgets.rs, frame.rs, app.rs,
-                 shell/    top_strip, left_panel, ribbon, status_bar, selection_bar
+                 shell/    top_strip, left_panel, ribbon, status_bar, selection, catalog,
+                           chips, years, tags, faces_block, model_block
                  screens/  grid, cards, inspector, dupes, faces, albums, calendar, trash,
                            integrity, viewer
                  dialogs/  settings/*, roots, export, album, limited
@@ -177,6 +178,22 @@ the egui rule now names the folder instead of `app.rs`; `BUDGET_EXEMPT` stays at
 moved with its 475 lines to `icon.rs`, and the `app.rs` ceiling fell to 16 397. The window is
 identical: the frame tests pass without edits, `cargo test` 367 + 3, clippy clean, `check.sh` 129 /
 0, `rust-analyzer diagnostics` 0 errors. Step 1 of six; the shell is next.
+
+**After M27.6, step 2 (2026-11-29).** The shell of the window is `src/ui/shell/`: `top_strip.rs`
+(490 lines) holds the mark and the search well, the "Tiles" pill, the pass rows and the verify
+banner; `catalog.rs` (435) the catalog pill, its menu, the scope and the storage actions;
+`left_panel.rs` (280) the map of the application; `ribbon.rs` (277) the measured title/controls row
+and, turned from two inline blocks of `App::ui` into functions, the ribbon and the selection bar;
+`chips.rs` (258) `Chips`, `FilterClear` and the drawn chips; `tags.rs` (230) the tag cloud and its
+threshold; `faces_block.rs` (200) the group list of the People screen; `selection.rs` (123) the
+floating bar; `model_block.rs` (111), `years.rs` (106) and `status_bar.rs` (104) the smaller blocks.
+`app.rs` is **13 969** production lines, from 16 397, and 24 522 in total, from 26 950; the tree
+grew by 200 lines, the module headers and the two new entry points. Visibility did the work no call
+site had to do: the moved methods and free helpers are `pub(crate)`, `App` and its fields are
+`pub(super)`, and `app.rs` re-imports what it still calls. The window is identical — the frame tests
+pass without edits and the 192 `#[test]` functions are untouched. `cargo test` 367 + 3, clippy
+clean, `check.sh` 152 / 0, `rust-analyzer diagnostics` 0 errors. Step 2 of six; the grid and the
+cards are next.
 
 ## Indexing flow
 

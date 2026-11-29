@@ -18,9 +18,14 @@ use crate::ui::buttons::*;
 use crate::ui::frame::*;
 use crate::ui::icon::*;
 use crate::ui::image::*;
+use crate::ui::shell::chips::{shorten, FilterClear};
+use crate::ui::shell::ribbon::{ribbon, RibbonState};
+use crate::ui::shell::selection::selection_bar;
 use crate::ui::text::*;
 use crate::ui::theme::*;
 use crate::ui::widgets::*;
+#[cfg(test)]
+use crate::ui::shell::catalog::catalog_name;
 use anyhow::{Context, Result};
 use chrono::Datelike;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
@@ -28,14 +33,14 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc;
 
-type SearchReply = Result<(embed::Model, Vec<(i64, f32)>, f32)>;
-type EmbedReply = Result<(embed::EmbedStats, embed::RetagStats)>;
-type OcrReply = Result<ocr::Stats>;
-type TrashReply = Result<recycle::Report>;
-type PhotoReply = (i64, Result<(usize, usize, Vec<u8>)>);
-type IntegrityReply = (IntegrityJob, Result<IntegrityOutcome>);
+pub(super) type SearchReply = Result<(embed::Model, Vec<(i64, f32)>, f32)>;
+pub(super) type EmbedReply = Result<(embed::EmbedStats, embed::RetagStats)>;
+pub(super) type OcrReply = Result<ocr::Stats>;
+pub(super) type TrashReply = Result<recycle::Report>;
+pub(super) type PhotoReply = (i64, Result<(usize, usize, Vec<u8>)>);
+pub(super) type IntegrityReply = (IntegrityJob, Result<IntegrityOutcome>);
 
-enum FaceReply {
+pub(super) enum FaceReply {
     Scan(Result<faces::Stats>),
     Cluster(Result<faces::ClusterStats>),
     /// Only the matching step (M26.17): the proposals for the named people, no rebuild.
@@ -56,7 +61,7 @@ pub(crate) enum View {
 /// What the "Integrity" screen does: compare two copies, snapshot a folder, or check a
 /// folder against a snapshot. Three buttons — three background passes over the same CLI functions.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum IntegrityJob {
+pub(super) enum IntegrityJob {
     Verify,
     Manifest,
     Check,
@@ -76,7 +81,7 @@ impl IntegrityJob {
 }
 
 /// The finished result of a pass: it keeps both the report and the paths it was made for.
-enum IntegrityOutcome {
+pub(super) enum IntegrityOutcome {
     Verify {
         a: PathBuf,
         b: PathBuf,
@@ -239,7 +244,7 @@ impl IntegrityOutcome {
 }
 
 /// What exactly to start after the fields are checked: the folders are parsed into `PathBuf`.
-enum IntegrityPlan {
+pub(super) enum IntegrityPlan {
     Verify(PathBuf, PathBuf),
     Manifest(PathBuf, PathBuf),
     Check(PathBuf, PathBuf),
@@ -248,14 +253,14 @@ enum IntegrityPlan {
 /// The format in the grid: everything, photos only, video only (M16). One notion of "filter"
 /// lives in the "Filter" section of the left panel and is repeated by a chip above the grid.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum KindFilter {
+pub(crate) enum KindFilter {
     All,
     Images,
     Videos,
 }
 
 impl KindFilter {
-    fn label(self, lang: i18n::Lang) -> &'static str {
+    pub(crate) fn label(self, lang: i18n::Lang) -> &'static str {
         t(
             lang,
             match self {
@@ -267,7 +272,7 @@ impl KindFilter {
     }
 
     /// The caption of the chip above the grid; `None` means no filter.
-    fn chip(self, lang: i18n::Lang) -> Option<&'static str> {
+    pub(crate) fn chip(self, lang: i18n::Lang) -> Option<&'static str> {
         match self {
             KindFilter::All => None,
             KindFilter::Images => Some(t(lang, "photos only")),
@@ -279,7 +284,7 @@ impl KindFilter {
 /// What is cleaned in "Storage": the preview cache, the face crops, the index rows, or the free
 /// pages of the database file itself (M26.8).
 #[derive(Clone, Copy, PartialEq)]
-enum StorageAction {
+pub(super) enum StorageAction {
     Thumbs,
     Faces,
     Index,
@@ -289,7 +294,7 @@ enum StorageAction {
 /// The calendar gradation: year, month, week and day. A double click goes one layer down,
 /// the tabs left of the heading go back up (docs/UI.md).
 #[derive(Clone, Copy, PartialEq, Debug)]
-enum CalScale {
+pub(super) enum CalScale {
     Year,
     Month,
     Week,
@@ -309,7 +314,7 @@ impl CalScale {
 }
 
 /// The textures for the full screen: the current frame, the thumbnail and the previous sharp frame.
-struct ViewerTextures<'a> {
+pub(super) struct ViewerTextures<'a> {
     full: Option<&'a (i64, egui::TextureHandle)>,
     preview: Option<&'a egui::TextureHandle>,
     stale: Option<&'a egui::TextureHandle>,
@@ -321,7 +326,7 @@ struct ViewerTextures<'a> {
 
 /// What the full screen draws this frame: the frame itself, the turn of the view and the faces
 /// over it (M22.7).
-struct ViewerFrame<'a> {
+pub(super) struct ViewerFrame<'a> {
     textures: ViewerTextures<'a>,
     /// The turn of the view by 90° steps: 0, 90, 180 or 270 degrees clockwise.
     rot: u8,
@@ -330,7 +335,7 @@ struct ViewerFrame<'a> {
 }
 
 /// The full-screen viewer: one photo over the whole grid, with a slideshow and text.
-struct Viewer {
+pub(super) struct Viewer {
     ids: Vec<i64>,
     idx: usize,
     zoom: f32,
@@ -359,7 +364,7 @@ struct Viewer {
 /// The face picked in the full screen (M22.28): its group and every photo that carries it. The
 /// list is built once, on the click, and ordered by date — the panel is the story of one face.
 #[derive(Clone)]
-struct FaceFocus {
+pub(super) struct FaceFocus {
     /// The name of the group; empty while the group has no name.
     label: String,
     /// `None` while the face is not grouped yet: only the frame on screen is listed.
@@ -370,7 +375,7 @@ struct FaceFocus {
 /// A neighbour in the series strip of the full screen: where it sits in the viewer order, the
 /// file itself and its position inside its day (M22.7).
 #[derive(Clone)]
-struct StripItem {
+pub(super) struct StripItem {
     idx: usize,
     id: i64,
     thumb: Option<String>,
@@ -380,7 +385,7 @@ struct StripItem {
 
 /// A section of the "Settings" dialog: rare settings do not take the screen from the grid.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-enum SettingsTab {
+pub(super) enum SettingsTab {
     Interface,
     Model,
     Index,
@@ -434,7 +439,7 @@ impl SettingsTab {
 
 /// What the album dialog does (M19): create, rename, move or delete.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum AlbumDialog {
+pub(super) enum AlbumDialog {
     New,
     Sub,
     Rename,
@@ -457,7 +462,7 @@ impl AlbumDialog {
 /// An action of the "Albums" panel: applied after the frame, when the texture borrows are
 /// released (`M19`). The dialogs open separately.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum AlbumAction {
+pub(super) enum AlbumAction {
     Select(i64),
     /// Back to the root: the cards of the top level albums (M22.20).
     Root,
@@ -472,7 +477,7 @@ enum AlbumAction {
 /// The "add photos to an album" dialog (M22.20). It is the one path for adding a photo: from the
 /// file card (one photo), from the selection of the grid (N photos) and from inside an album.
 /// Nothing here opens a file: rows only.
-struct AlbumPick {
+pub(super) struct AlbumPick {
     /// The files to add, in the order they were picked.
     files: Vec<i64>,
     /// The chosen target: 0 means "nothing chosen yet".
@@ -500,7 +505,7 @@ fn pick_kind(mods: &egui::Modifiers) -> PickClick {
 /// older than the newest five in the cloud". The cloud never grows — the ellipsis is a filter,
 /// not an expander.
 #[derive(Clone, PartialEq, Eq, Debug)]
-enum YearPick {
+pub(crate) enum YearPick {
     Year(String),
     /// Everything strictly before this year: the boundary is the oldest year of the cloud.
     Older(String),
@@ -523,7 +528,7 @@ impl YearPick {
 /// Why the built-in player refused to open a file (M26.12): the viewer names the reason and
 /// offers an external player only by an explicit press.
 #[derive(Clone, Debug)]
-struct VideoError {
+pub(super) struct VideoError {
     file_id: i64,
     path: String,
     reason: String,
@@ -533,7 +538,7 @@ struct VideoError {
 /// While it stays the same the selection lives; a change of any field clears it (M18), so
 /// that an action does not touch files that are no longer on the screen.
 #[derive(Clone, PartialEq)]
-struct PickScope {
+pub(super) struct PickScope {
     view: View,
     query: String,
     /// The catalog scope (M26.7): another catalog means another set of files.
@@ -555,28 +560,25 @@ struct PickScope {
 
 /// The tooltip of the path/date field (M25.3): the filter is literal, and the content search lives
 /// in another field. One source for the hint and the test.
-const PATH_DATE_HINT: &str = "The field is literal: a case-insensitive part of the path or of the ISO date — “2024-05” finds May 2024, “vacation” finds a folder or a file with that word. A search by what is on the photo is in the top bar: “Semantic / By text”.";
-/// The hint of the state word in the status bar (M25.8): it names every pass the dot can report and
-/// says where their progress rows live.
-const PASS_HINT: &str = "The dot and the word name a running background pass: Indexing, CLIP, OCR, People, Trash, Export, Integrity or Compact; two or more of them show “N passes”. Their progress rows and the Stop button are in the top strip, under the search field. Nothing is sent anywhere.";
+pub(super) const PATH_DATE_HINT: &str = "The field is literal: a case-insensitive part of the path or of the ISO date — “2024-05” finds May 2024, “vacation” finds a folder or a file with that word. A search by what is on the photo is in the top bar: “Semantic / By text”.";
 /// The hint of the location row (M25.9): what the file knows and why half of the mock-up's row is
 /// absent. A place name is not in a photograph.
 const LOCATION_HINT: &str = "EXIF carries the coordinates only — a place name is not in the file. A name needs a reverse geocoder: the network is forbidden by §1 of AGENTS.md, and an offline data set is a new dependency and an ADR (docs/DECISIONS.md). The button copies the coordinates.";
 /// The tooltips of the two archive buttons (M25.7): what a pass does and what it never touches. One
 /// source for the window and the test.
-const INDEX_HINT: &str = "Walk the folders and read only the new and changed files — the path, the size and the modification time decide. The pass computes the hash, the date, the dimensions, the sharpness and a 320 px preview, and gives a video its cover through ffmpeg. It writes to the cache only — the database and the previews, never the archive — and it can be stopped and resumed.";
+pub(super) const INDEX_HINT: &str = "Walk the folders and read only the new and changed files — the path, the size and the modification time decide. The pass computes the hash, the date, the dimensions, the sharpness and a 320 px preview, and gives a video its cover through ffmpeg. It writes to the cache only — the database and the previews, never the archive — and it can be stopped and resumed.";
 const REFRESH_HINT: &str = "Re-read the database into the window: reads no file, indexes nothing and changes nothing. Use it after a change made by the CLI or in another window.";
 
 
 /// The tile order options and their words on the screen (M17). "Album order" is M19.
-const GRID_SORTS: [(db::GridSort, &str); 4] = [
+pub(super) const GRID_SORTS: [(db::GridSort, &str); 4] = [
     (db::GridSort::DateDesc, "Date: newest first"),
     (db::GridSort::DateAsc, "Date: oldest first"),
     (db::GridSort::Name, "Name"),
     (db::GridSort::SizeDesc, "Size: largest first"),
 ];
 
-fn sort_label(sort: db::GridSort, lang: i18n::Lang) -> &'static str {
+pub(super) fn sort_label(sort: db::GridSort, lang: i18n::Lang) -> &'static str {
     match sort {
         db::GridSort::Album => t(lang, "Album order"),
         _ => GRID_SORTS
@@ -646,7 +648,7 @@ fn date_source(src: &str, lang: i18n::Lang) -> &'static str {
 }
 
 /// The file name on one line: the full path lives in the card, not in the status bar.
-fn file_name(path: &str) -> String {
+pub(super) fn file_name(path: &str) -> String {
     Path::new(path)
         .file_name()
         .and_then(|s| s.to_str())
@@ -658,7 +660,7 @@ fn file_name(path: &str) -> String {
 /// inside the content panel, where the tiles already hold the textures, so it borrows its numbers
 /// and the consent rather than the whole `App` and reports the press for the frame to apply.
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
-enum FaceSettingsPress {
+pub(super) enum FaceSettingsPress {
     #[default]
     None,
     Save,
@@ -678,7 +680,7 @@ enum FaceSettingsPress {
 /// counters, one row of actions and, on demand, the three thresholds with a count of what the
 /// matching sliders would do. They were the block of the left panel since M26.5; the page that owns
 /// the faces owns its settings, and the left panel stays the map of the application.
-struct FaceSettings<'a> {
+pub(super) struct FaceSettings<'a> {
     lang: Lang,
     threshold: &'a mut f32,
     match_at: &'a mut f32,
@@ -1021,7 +1023,7 @@ impl FaceSettings<'_> {
 /// drawn inside the content panel, where the rows and the groups are already borrowed, so it holds
 /// the threshold and the counted facts and reports the press for the frame to apply.
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
-enum DupesPress {
+pub(super) enum DupesPress {
     #[default]
     None,
     /// The threshold was released: the settings file takes the new value, not every frame of a drag.
@@ -1035,7 +1037,7 @@ enum DupesPress {
 /// the block of the left panel since M21.4; the page that owns the groups owns its settings, and
 /// the left panel stays the map of the application — the rule of M26.14, applied to the second
 /// screen that carried its own drawer.
-struct DupesSettings<'a> {
+pub(super) struct DupesSettings<'a> {
     lang: Lang,
     /// The threshold the screen works at; the settings file takes it on release.
     threshold: &'a mut u32,
@@ -1158,371 +1160,6 @@ fn dialog_height(ctx: &egui::Context, want: f32) -> f32 {
     (ctx.content_rect().height() - DIALOG_MARGIN - DIALOG_FRAME_PAD).min(want)
 }
 
-/// A tag chip: 20 px high, mono 11, the word and its count after a middle dot, the picked chip in
-/// the accent. The width comes from the text and not from the state, so a click never moves the
-/// row (M22.3).
-fn tag_chip(ui: &mut egui::Ui, text: &str, selected: bool) -> bool {
-    cloud_chip(ui, text, selected, 20.0).clicked()
-}
-
-/// A year chip of the cloud (M25.2): the geometry of a tag chip with an 18 px height and no
-/// number inside — the count lives in the hint. The width follows the text and never the state.
-fn year_chip(ui: &mut egui::Ui, text: &str, selected: bool) -> egui::Response {
-    cloud_chip(ui, text, selected, YEARS_CHIP_H)
-}
-
-/// The chip of a cloud: mono 11, the width from the text, the picked one on the accent. The
-/// height separates a tag chip (20 px) from a year chip (18 px); nothing else differs, so the
-/// two clouds cannot drift apart.
-fn cloud_chip(ui: &mut egui::Ui, text: &str, selected: bool, height: f32) -> egui::Response {
-    let th = theme(ui);
-    let font = egui::FontId::monospace(11.0);
-    let galley = ui
-        .painter()
-        .layout_no_wrap(text.to_owned(), font.clone(), th.text_med);
-    let size = egui::vec2(galley.size().x + 14.0, height);
-    let (rect, resp) = ui.allocate_exact_size(size, egui::Sense::click());
-    #[cfg(test)]
-    tests::note_target(text, rect.intersect(ui.clip_rect()));
-    if ui.is_rect_visible(rect) {
-        let (fill, border, color) = if selected {
-            (th.accent_soft, th.accent, th.accent)
-        } else if resp.hovered() {
-            (th.card, th.border_strong, th.text)
-        } else {
-            (th.field, th.border, th.text_med)
-        };
-        let radius = egui::CornerRadius::same(RADIUS_CTRL as u8);
-        ui.painter().rect_filled(rect, radius, fill);
-        ui.painter().rect_stroke(
-            rect,
-            radius,
-            egui::Stroke::new(1.0, border),
-            egui::StrokeKind::Inside,
-        );
-        ui.painter()
-            .galley(rect.center() - galley.size() / 2.0, galley, color);
-    }
-    if resp.hovered() {
-        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-    }
-    resp
-}
-
-/// "2004–2019": the range of the years the "…" chip filters, or the only old year when there is
-/// one (M25.2). `skip` is how many of the newest years the cloud already draws.
-fn years_range(years: &[(String, usize)], skip: usize) -> String {
-    let Some((newest_old, _)) = years.get(skip) else {
-        return String::new();
-    };
-    let oldest = &years[years.len() - 1].0;
-    if oldest == newest_old {
-        oldest.clone()
-    } else {
-        format!("{oldest}–{newest_old}")
-    }
-}
-
-/// A snapshot of the active filters for the row of chips.
-struct Chips {
-    query: String,
-    /// The catalog scope as a chip ("catalog: Name"), M26.7.
-    catalog: Option<String>,
-    tags: Vec<String>,
-    /// The year filter as a chip ("year: 2019" or "older than 2020"), M25.2.
-    year: Option<String>,
-    /// The two "missing" filters (M25.4).
-    no_date: bool,
-    no_preview: bool,
-    kind: KindFilter,
-    /// The language the chips are written in; the snapshot is taken once per frame.
-    lang: i18n::Lang,
-    hits: Option<usize>,
-    /// The open album (M19): an "Album “Name”" chip with "×".
-    album: Option<String>,
-    /// The multi-select (M18): how many are picked, their volume and whether picking is allowed in this view.
-    picked: usize,
-    picked_bytes: i64,
-    pickable: bool,
-}
-
-impl Chips {
-    /// Whether anything narrows the grid: an empty row of chips costs height and says nothing
-    /// (M22.19 — the row is drawn only while a filter is on).
-    fn any(&self) -> bool {
-        !self.query.is_empty()
-            || self.catalog.is_some()
-            || !self.tags.is_empty()
-            || self.year.is_some()
-            || self.no_date
-            || self.no_preview
-            || self.album.is_some()
-            || self.kind != KindFilter::All
-            || self.hits.is_some()
-    }
-}
-
-/// Which filters a click on a chip asks to remove.
-#[derive(Default, Clone, Copy)]
-struct FilterClear {
-    query: bool,
-    /// The catalog scope (M26.7): "×" shows every catalog again.
-    catalog: bool,
-    /// The index of the tag whose chip was clicked: one "×" removes exactly that tag (M25.1).
-    tag_at: Option<usize>,
-    /// "Reset" or a year-like reset: the whole tag filter goes.
-    tags: bool,
-    /// The year chip of the chips row: clear the year filter.
-    year: bool,
-    /// The two "missing" filters (M25.4).
-    no_date: bool,
-    no_preview: bool,
-    kind: bool,
-    hits: bool,
-    /// Close the open album: go back to the album tree.
-    album: bool,
-    /// "Select all (M)" — mark what is visible without touching what the filter hides.
-    pick_all: bool,
-    /// "Clear the selection" — an empty selection, as on Esc.
-    clear_pick: bool,
-}
-
-/// The name of a catalog: its last path segment, the whole path when there is none (`/`, `C:\\`).
-fn catalog_name(root: &str) -> String {
-    Path::new(root)
-        .file_name()
-        .and_then(|s| s.to_str())
-        .filter(|s| !s.is_empty())
-        .map(|s| s.to_string())
-        .unwrap_or_else(|| root.to_string())
-}
-
-/// What a catalog holds: "86.4 GiB · 7 370 files" — the second line of the catalog pill and of a
-/// row in its menu (M26.7). The unit and the plural follow the interface language.
-fn catalog_facts_line(lang: Lang, files: usize, bytes: i64) -> String {
-    format!(
-        "{} · {}",
-        db::human_in(lang, bytes),
-        i18n::count(lang, files, "file")
-    )
-}
-
-/// What a press in the catalog menu asks for (M26.7). The menu only reads the state; the actions
-/// are applied by `App::catalog_block` after it is drawn.
-#[derive(Default)]
-struct CatalogAction {
-    /// The scope to set: another root, or "All catalogs" (`Some(None)`).
-    pick: Option<Option<String>>,
-    /// Open the "Folders" dialog on this root.
-    focus: Option<String>,
-    /// Switch a catalog back on from the menu.
-    switched: Option<(String, bool)>,
-    connect: bool,
-    reindex: bool,
-}
-
-impl CatalogAction {
-    /// Whether the menu asked for anything: then it closes, as a menu does after a choice.
-    fn any(&self) -> bool {
-        self.pick.is_some()
-            || self.focus.is_some()
-            || self.switched.is_some()
-            || self.connect
-            || self.reindex
-    }
-}
-
-/// What one row of the catalog menu reported.
-#[derive(Default)]
-struct CatalogRow {
-    clicked: bool,
-    /// The gear: open the "Folders" dialog on this root.
-    settings: Option<String>,
-    /// A switched-off catalog's "switch it on" target.
-    switched_on: Option<String>,
-}
-
-/// What one row of the catalog menu says (M26.7).
-struct CatalogRowInfo<'a> {
-    /// The last path segment, or "All catalogs".
-    name: String,
-    /// "86.4 GiB · 7 370 files", or the word "off".
-    facts: String,
-    /// A switched-off catalog: dimmed, with a way back on.
-    off: bool,
-    /// `None` for "All catalogs": it has no settings and no switch.
-    root: Option<&'a str>,
-}
-
-/// One row of the catalog menu (M26.7): the check of the scope, the folder glyph, the name, the
-/// count and — for a catalog — its settings and, while it is switched off, the way back on. The
-/// name is its own target, so the count and the icons never take a click meant for the scope.
-fn catalog_row(
-    ui: &mut egui::Ui,
-    selected: bool,
-    info: &CatalogRowInfo,
-    hint: &str,
-    lang: Lang,
-) -> CatalogRow {
-    let th = theme(ui);
-    let mut out = CatalogRow::default();
-    ui.horizontal(|ui| {
-        if selected {
-            icon_mark_color(ui, Icon::Check, 14.0, th.accent);
-        } else {
-            ui.add_space(14.0);
-        }
-        icon_mark_color(
-            ui,
-            Icon::FolderSpecial,
-            14.0,
-            if info.off { th.text_dim } else { th.text_med },
-        );
-        // The count keeps its room on the right; the name takes what the icons leave.
-        let facts_w = mono_width(ui, &info.facts, 10.0);
-        let icons = if info.root.is_some() {
-            1.0 + if info.off { 1.0 } else { 0.0 }
-        } else {
-            0.0
-        };
-        let room = (ui.available_width() - facts_w - 8.0 - icons * 24.0).max(40.0);
-        let color = if info.off { th.text_dim } else { th.text_med };
-        let text = egui::RichText::new(shorten(&info.name, 18))
-            .monospace()
-            .size(11.0)
-            .color(color);
-        // A catalog row is a select, not an action button: it chooses the scope and carries the
-        // folder glyph as its mark, like the `<select>` of the mock-up (docs/UI.md § Icons).
-        let resp = ui
-            .add_sized([room, 22.0], egui::Button::selectable(selected, text))
-            .on_hover_text(hint);
-        #[cfg(test)]
-        tests::note_target(
-            &format!("catalog row: {}", info.name),
-            resp.rect.intersect(ui.clip_rect()),
-        );
-        if resp.clicked() {
-            out.clicked = true;
-        }
-        ui.label(num(ui, &info.facts, 10.0).color(th.text_dim));
-        if let Some(root) = info.root {
-            if info.off
-                && icon_button(
-                    ui,
-                    Icon::CheckCircle,
-                    20.0,
-                    t(
-                        lang,
-                        "switch this catalog on again: the rows are back, nothing is read from disk",
-                    ),
-                )
-                .clicked()
-            {
-                out.switched_on = Some(root.to_string());
-            }
-            if icon_button(
-                ui,
-                Icon::Settings,
-                20.0,
-                t(
-                    lang,
-                    "catalog settings: its box, “Remove from the index” and “Index this catalog”",
-                ),
-            )
-            .clicked()
-            {
-                out.settings = Some(root.to_string());
-            }
-        }
-    });
-    out
-}
-
-/// A short caption for a chip: a long path does not blow up the filter row.
-fn shorten(text: &str, max: usize) -> String {
-    if text.chars().count() <= max {
-        text.to_string()
-    } else {
-        format!("{}…", text.chars().take(max).collect::<String>())
-    }
-}
-
-/// The row of the filters that are on: the "×" of a chip removes exactly that, "Reset" clears
-/// them all. The row is drawn only while something is on (M22.19): an empty row costs height
-/// and says nothing. The selection lives in its own floating bar at the bottom of the grid.
-fn draw_filter_chips(ui: &mut egui::Ui, chips: &Chips) -> FilterClear {
-    let lang = chips.lang;
-    let mut clear = FilterClear::default();
-    ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing = egui::vec2(6.0, 4.0);
-        if !chips.query.is_empty() {
-            let text = format!("{} {}", t(lang, "path/date:"), shorten(&chips.query, 24));
-            if filter_chip(ui, &text, lang) {
-                clear.query = true;
-            }
-        }
-        if let Some(catalog) = &chips.catalog {
-            let text = i18n::fill(lang, "catalog: {}", &[shorten(catalog, 22)]);
-            if filter_chip(ui, &text, lang) {
-                clear.catalog = true;
-            }
-        }
-        if let Some(year) = &chips.year
-            && filter_chip(ui, year, lang)
-        {
-            clear.year = true;
-        }
-        for (i, tag) in chips.tags.iter().enumerate() {
-            let text = format!("{} {}", t(lang, "tag:"), shorten(tag, 24));
-            if filter_chip(ui, &text, lang) {
-                clear.tag_at = Some(i);
-            }
-        }
-        if let Some(album) = &chips.album {
-            let name = shorten(album, 22);
-            let text = i18n::fill(lang, "Album “{}”", &[name]);
-            if filter_chip(ui, &text, lang) {
-                clear.album = true;
-            }
-        }
-        if let Some(label) = chips.kind.chip(chips.lang)
-            && filter_chip(ui, label, lang)
-        {
-            clear.kind = true;
-        }
-        if chips.no_date && filter_chip(ui, t(lang, "No date"), lang) {
-            clear.no_date = true;
-        }
-        if chips.no_preview && filter_chip(ui, t(lang, "No preview"), lang) {
-            clear.no_preview = true;
-        }
-        if let Some(n) = chips.hits
-            && filter_chip(ui, &i18n::relevance(lang, n), lang)
-        {
-            clear.hits = true;
-        }
-        if ui
-            .add(WordButton::small(Icon::Close, t(lang, "Reset")))
-            .on_hover_text(t(lang, "removes every filter and the search"))
-            .clicked()
-        {
-            clear = FilterClear {
-                query: true,
-                catalog: true,
-                tags: true,
-                year: true,
-                no_date: true,
-                no_preview: true,
-                kind: true,
-                hits: true,
-                album: true,
-                ..FilterClear::default()
-            };
-        }
-    });
-    clear
-}
-
 /// A grid group heading: the month at 14 px, the file count and the volume at 11 px (as in PhotoPrism).
 /// A month without a date is a separate last group, not a junk key at the top of the list.
 fn month_header(ui: &mut egui::Ui, key: &str, files: usize, bytes: i64, lang: i18n::Lang) {
@@ -1565,7 +1202,7 @@ fn month_row(ui: &mut egui::Ui, key: &str, files: usize, bytes: i64, lang: i18n:
 
 /// A group heading as it was drawn this frame: where it lies and what it says. The pinned heading
 /// (M22.4) needs the places to know which group is under the top edge of the grid area.
-struct MonthHead {
+pub(super) struct MonthHead {
     /// The top of the heading in window coordinates (it moves up with the scroll).
     top: f32,
     /// The heading with its spacing: the height the pinned heading takes.
@@ -2302,492 +1939,286 @@ pub fn run(explicit: Option<PathBuf>) -> Result<()> {
     .map_err(|e| anyhow::anyhow!("{e}"))
 }
 
-struct App {
-    db_path: PathBuf,
-    thumbs_dir: PathBuf,
-    items: Vec<FileRow>,
+pub(super) struct App {
+    pub(super) db_path: PathBuf,
+    pub(super) thumbs_dir: PathBuf,
+    pub(super) items: Vec<FileRow>,
     /// Files in the app trash: untouched on disk, hidden from the ordinary views.
-    trash_items: Vec<FileRow>,
+    pub(super) trash_items: Vec<FileRow>,
     /// Albums (M19): the tree, the open node and its files in album order.
-    albums: Vec<db::AlbumNode>,
-    album_selected: Option<i64>,
-    album_expanded: BTreeSet<i64>,
-    album_files: Vec<i64>,
-    album_set: HashSet<i64>,
-    album_trashed: usize,
+    pub(super) albums: Vec<db::AlbumNode>,
+    pub(super) album_selected: Option<i64>,
+    pub(super) album_expanded: BTreeSet<i64>,
+    pub(super) album_files: Vec<i64>,
+    pub(super) album_set: HashSet<i64>,
+    pub(super) album_trashed: usize,
     /// "All files" inside the "Albums" view: a temporary look to gather photos and press
     /// "Add selected". It is not saved as a setting.
-    album_browse_all: bool,
-    album_dialog: Option<AlbumDialog>,
-    album_name_input: String,
-    album_move_parent: i64,
-    album_delete_text: String,
+    pub(super) album_browse_all: bool,
+    pub(super) album_dialog: Option<AlbumDialog>,
+    pub(super) album_name_input: String,
+    pub(super) album_move_parent: i64,
+    pub(super) album_delete_text: String,
     /// The numbers of the delete confirmation: the albums and the file rows in mono 11 (M22.10).
-    album_delete_facts: String,
+    pub(super) album_delete_facts: String,
     /// The albums of the selected file for the card: a cache for one file.
-    file_albums: Vec<(i64, String)>,
-    file_albums_for: Option<i64>,
+    pub(super) file_albums: Vec<(i64, String)>,
+    pub(super) file_albums_for: Option<i64>,
     /// The filter of the album cards (M22.20): a substring of the album name. Not saved.
-    album_filter: String,
+    pub(super) album_filter: String,
     /// The "add photos to an album" dialog (M22.20): from the file card or from the selection.
-    album_pick: Option<AlbumPick>,
+    pub(super) album_pick: Option<AlbumPick>,
     /// Exporting an album to disk (M20): the dialog, the plan tree and the background pass.
-    export_open: bool,
-    export_album: Option<i64>,
-    export_out: String,
-    export_name: String,
-    export_error: String,
-    export_plan: Option<organize::ExportPlan>,
+    pub(super) export_open: bool,
+    pub(super) export_album: Option<i64>,
+    pub(super) export_out: String,
+    pub(super) export_name: String,
+    pub(super) export_error: String,
+    pub(super) export_plan: Option<organize::ExportPlan>,
     /// For which album, folder and template the plan was built: editing a field makes it stale.
-    export_plan_for: Option<(i64, String, String)>,
-    export_report: Option<organize::ExportReport>,
-    export_progress: Option<Arc<Progress>>,
-    export_rx: Option<mpsc::Receiver<organize::ExportReport>>,
+    pub(super) export_plan_for: Option<(i64, String, String)>,
+    pub(super) export_report: Option<organize::ExportReport>,
+    pub(super) export_progress: Option<Arc<Progress>>,
+    pub(super) export_rx: Option<mpsc::Receiver<organize::ExportReport>>,
     /// Integrity (M9): two folders, a manifest file and the result of the last pass.
     /// The background passes are the same as in the CLI (`verify`), plus "Stop" and progress in the top bar.
-    integrity_a: String,
-    integrity_b: String,
-    integrity_manifest: String,
-    integrity_show_all: bool,
-    integrity_result: Option<IntegrityOutcome>,
-    integrity_error: String,
-    integrity_progress: Option<Arc<Progress>>,
-    integrity_rx: Option<mpsc::Receiver<IntegrityReply>>,
+    pub(super) integrity_a: String,
+    pub(super) integrity_b: String,
+    pub(super) integrity_manifest: String,
+    pub(super) integrity_show_all: bool,
+    pub(super) integrity_result: Option<IntegrityOutcome>,
+    pub(super) integrity_error: String,
+    pub(super) integrity_progress: Option<Arc<Progress>>,
+    pub(super) integrity_rx: Option<mpsc::Receiver<IntegrityReply>>,
     /// The manifest file exists already: overwriting only after a second press.
-    integrity_overwrite: bool,
+    pub(super) integrity_overwrite: bool,
     /// The reminder to check (M10): the term is counted from `settings`, the banner starts nothing
     /// by itself. "Remind me later" is a decision for this session.
-    verify_due: db::VerifyDue,
-    verify_banner_hidden: bool,
-    textures: HashMap<i64, egui::TextureHandle>,
-    missing: HashSet<i64>,
-    selected: Option<i64>,
+    pub(super) verify_due: db::VerifyDue,
+    pub(super) verify_banner_hidden: bool,
+    pub(super) textures: HashMap<i64, egui::TextureHandle>,
+    pub(super) missing: HashSet<i64>,
+    pub(super) selected: Option<i64>,
     /// The logo of the top bar (M26.20): the embedded 24 px mark as a texture, made once and then
     /// tinted with the accent of the theme. `None` only if the asset is broken.
-    mark_tex: Option<egui::TextureHandle>,
+    pub(super) mark_tex: Option<egui::TextureHandle>,
     /// The multi-select of tiles (M18): the marked files. In memory only — empty after a restart.
-    picked: BTreeSet<i64>,
+    pub(super) picked: BTreeSet<i64>,
     /// The anchor of Shift+click: the file the range is counted from in `App::ordered`.
-    pick_anchor: Option<i64>,
+    pub(super) pick_anchor: Option<i64>,
     /// The set of files the selection was made in: a change of the view, filter, search or order
     /// clears it with a reason in the status bar.
-    pick_scope: PickScope,
-    view: View,
-    groups: Vec<Group>,
-    max_dist: u32,
+    pub(super) pick_scope: PickScope,
+    pub(super) view: View,
+    pub(super) groups: Vec<Group>,
+    pub(super) max_dist: u32,
     /// The catalog scope of the window (M26.7): the one root every view shows, or `None` for the
     /// whole visible index. It lives in memory like the other view filters and is never saved.
-    catalog_scope: Option<String>,
+    pub(super) catalog_scope: Option<String>,
     /// What each catalog holds in the visible index: `(root, files, bytes)`. Read on `reload`,
     /// before the scope filter, so the pill and the menu can name every catalog.
-    catalog_facts: Vec<(String, usize, i64)>,
+    pub(super) catalog_facts: Vec<(String, usize, i64)>,
     /// The whole visible index, the sum the "All catalogs" row and the pill stand on.
-    catalog_visible: (usize, i64),
+    pub(super) catalog_visible: (usize, i64),
     /// The root the "Folders" dialog was opened for from the catalog menu (M26.7): it is marked
     /// in the list and "Index this catalog" acts on it.
-    roots_focus: Option<String>,
+    pub(super) roots_focus: Option<String>,
     /// The catalog whose "forget the analysis" confirmation is open (M26.9): the second press in
     /// the folder list, never an automatic deletion.
-    forget_root: Option<String>,
-    query: String,
-    kind_filter: KindFilter,
+    pub(super) forget_root: Option<String>,
+    pub(super) query: String,
+    pub(super) kind_filter: KindFilter,
     /// The year filter (M25.2): independent of the path/date field, so a typed word survives a
     /// click on a year. `None` means "all years".
-    year_filter: Option<YearPick>,
+    pub(super) year_filter: Option<YearPick>,
     /// The two "missing" filters of the left panel (M25.4): only files without a date, only files
     /// whose preview is missing.
-    only_no_date: bool,
-    only_no_preview: bool,
+    pub(super) only_no_date: bool,
+    pub(super) only_no_preview: bool,
     /// The files whose `thumb` path is recorded but whose preview is not on disk — read once per
     /// `reload`, so the filter does not stat the cache on every frame (M25.4).
-    previews_missing: HashSet<i64>,
-    progress: Option<Arc<Progress>>,
-    rx: Option<mpsc::Receiver<Result<index::Stats>>>,
+    pub(super) previews_missing: HashSet<i64>,
+    pub(super) progress: Option<Arc<Progress>>,
+    pub(super) rx: Option<mpsc::Receiver<Result<index::Stats>>>,
     /// CLIP tags: file_id → [(tag, weight)] descending.
-    tags: HashMap<i64, Vec<(String, f32)>>,
+    pub(super) tags: HashMap<i64, Vec<(String, f32)>>,
     /// The tag dictionary of the active model: labels, prompts, order (M15.4).
-    tag_defs: Vec<db::TagDef>,
+    pub(super) tag_defs: Vec<db::TagDef>,
     /// An edit of the dictionary is not recomputed yet: the "Recompute the tags" button is highlighted.
-    tag_dict_dirty: bool,
+    pub(super) tag_dict_dirty: bool,
     /// A new label and prompts in the dictionary editor.
-    tag_new_label: String,
-    tag_new_prompts: String,
+    pub(super) tag_new_label: String,
+    pub(super) tag_new_prompts: String,
     /// The path for exporting and importing the JSON dictionary; empty means a file in the cache.
-    tag_json_path: String,
+    pub(super) tag_json_path: String,
     /// Recomputing the tags over stored vectors (without running CLIP over the photos again).
-    retag_rx: Option<mpsc::Receiver<Result<embed::RetagStats>>>,
+    pub(super) retag_rx: Option<mpsc::Receiver<Result<embed::RetagStats>>>,
     /// The weight distribution of every tag (descending): the percentile threshold of the filter
     /// is computed from it, without sorting on every frame.
-    tag_dists: HashMap<String, Vec<f32>>,
+    pub(super) tag_dists: HashMap<String, Vec<f32>>,
     /// The owner's own tags: file_id → labels.
-    user_tags: HashMap<i64, Vec<String>>,
-    user_tag_input: String,
+    pub(super) user_tags: HashMap<i64, Vec<String>>,
+    pub(super) user_tag_input: String,
     /// The picked tags (M25.1): a file passes only when it carries every one of them above its
     /// own threshold. Sorted and without duplicates; empty means no tag filter.
-    tag_filters: Vec<String>,
-    semantic_query: String,
+    pub(super) tag_filters: Vec<String>,
+    pub(super) semantic_query: String,
     /// The results of the semantic search in descending similarity.
-    semantic_hits: Option<Vec<i64>>,
+    pub(super) semantic_hits: Option<Vec<i64>>,
     /// The model is loaded after the first search; later queries go without a pause.
-    ml_model: Option<embed::Model>,
-    search_rx: Option<mpsc::Receiver<SearchReply>>,
-    embed_progress: Option<Arc<Progress>>,
-    embed_rx: Option<mpsc::Receiver<EmbedReply>>,
+    pub(super) ml_model: Option<embed::Model>,
+    pub(super) search_rx: Option<mpsc::Receiver<SearchReply>>,
+    pub(super) embed_progress: Option<Arc<Progress>>,
+    pub(super) embed_rx: Option<mpsc::Receiver<EmbedReply>>,
     /// The application settings (model, path, limits, thresholds).
-    settings: db::Settings,
+    pub(super) settings: db::Settings,
     /// The editable path to the models: applied by a button, not on every character.
-    models_dir_input: String,
+    pub(super) models_dir_input: String,
     /// Consent to download the weights (ADR 0015).
-    download_consent: bool,
-    download_progress: Option<Arc<Progress>>,
-    download_rx: Option<mpsc::Receiver<Result<embed::DownloadReport>>>,
+    pub(super) download_consent: bool,
+    pub(super) download_progress: Option<Arc<Progress>>,
+    pub(super) download_rx: Option<mpsc::Receiver<Result<embed::DownloadReport>>>,
     /// The calendar: the selected month and day.
-    cal_year: i32,
-    cal_month: u32,
-    cal_day: Option<String>,
+    pub(super) cal_year: i32,
+    pub(super) cal_month: u32,
+    pub(super) cal_day: Option<String>,
     /// How many tags the owner hid on a file (for "restore").
-    hidden_tags: HashMap<i64, usize>,
+    pub(super) hidden_tags: HashMap<i64, usize>,
     /// The text of a photo: loaded for the selected file and cached.
-    ocr_text: HashMap<i64, String>,
+    pub(super) ocr_text: HashMap<i64, String>,
     /// The fragments of the found text with «» markers (for highlighting in the card).
-    ocr_snippets: HashMap<i64, String>,
+    pub(super) ocr_snippets: HashMap<i64, String>,
     /// Search the text on the photos (FTS5) instead of the meaning (CLIP).
-    search_ocr: bool,
-    ocr_files: i64,
-    ocr_chars: i64,
+    pub(super) search_ocr: bool,
+    pub(super) ocr_files: i64,
+    pub(super) ocr_chars: i64,
     /// Faces: the groups, the faces of the selected group and the progress of a pass.
-    face_clusters: Vec<db::FaceCluster>,
-    face_views: Vec<db::FaceView>,
+    pub(super) face_clusters: Vec<db::FaceCluster>,
+    pub(super) face_views: Vec<db::FaceView>,
     /// The faces the matching step proposed for a named person (M26.17): they wait here until the
     /// owner confirms or turns them down; no membership has changed yet.
-    face_proposals: Vec<db::FaceProposal>,
+    pub(super) face_proposals: Vec<db::FaceProposal>,
     /// The quarantine sub-list of the People screen is open (M26.17).
-    face_quarantine: bool,
+    pub(super) face_quarantine: bool,
     /// The thresholds of the People page are open (M26.16): a state of the screen, not a setting.
-    face_tuning_open: bool,
+    pub(super) face_tuning_open: bool,
     /// The count of what the matching sliders would propose, computed off the UI thread with the
     /// values it was started with (M26.16).
-    face_plan: Option<faces::MatchReport>,
-    face_plan_at: Option<(f32, f32)>,
-    face_plan_rx: Option<mpsc::Receiver<Result<faces::MatchReport>>>,
-    face_textures: HashMap<i64, egui::TextureHandle>,
-    face_missing: HashSet<i64>,
-    face_selected_cluster: Option<i64>,
-    face_label_input: String,
-    face_images: usize,
+    pub(super) face_plan: Option<faces::MatchReport>,
+    pub(super) face_plan_at: Option<(f32, f32)>,
+    pub(super) face_plan_rx: Option<mpsc::Receiver<Result<faces::MatchReport>>>,
+    pub(super) face_textures: HashMap<i64, egui::TextureHandle>,
+    pub(super) face_missing: HashSet<i64>,
+    pub(super) face_selected_cluster: Option<i64>,
+    pub(super) face_label_input: String,
+    pub(super) face_images: usize,
     /// Photos whose catalog has the face pass off (M26.9).
-    face_skipped: usize,
-    face_todo: usize,
-    face_faces: i64,
-    face_photos: i64,
-    face_progress: Option<Arc<Progress>>,
-    face_rx: Option<mpsc::Receiver<FaceReply>>,
-    face_download_consent: bool,
-    face_download_progress: Option<Arc<Progress>>,
-    face_download_rx: Option<mpsc::Receiver<Result<faces::DownloadReport>>>,
+    pub(super) face_skipped: usize,
+    pub(super) face_todo: usize,
+    pub(super) face_faces: i64,
+    pub(super) face_photos: i64,
+    pub(super) face_progress: Option<Arc<Progress>>,
+    pub(super) face_rx: Option<mpsc::Receiver<FaceReply>>,
+    pub(super) face_download_consent: bool,
+    pub(super) face_download_progress: Option<Arc<Progress>>,
+    pub(super) face_download_rx: Option<mpsc::Receiver<Result<faces::DownloadReport>>>,
     /// How many photos a batch OCR pass would take by the heuristic (a plan, not a run).
-    ocr_candidates: usize,
+    pub(super) ocr_candidates: usize,
     /// Candidates whose catalog has text off (M26.9).
-    ocr_skipped: usize,
+    pub(super) ocr_skipped: usize,
     /// Of them — those without text yet; "Continue" shows exactly the remainder.
-    ocr_remaining: usize,
-    ocr_progress: Option<Arc<Progress>>,
-    ocr_rx: Option<mpsc::Receiver<OcrReply>>,
+    pub(super) ocr_remaining: usize,
+    pub(super) ocr_progress: Option<Arc<Progress>>,
+    pub(super) ocr_rx: Option<mpsc::Receiver<OcrReply>>,
     /// The tesseract version (the path from the settings or PATH): `None` means OCR is unavailable, the button is dimmed.
-    tesseract: Option<String>,
+    pub(super) tesseract: Option<String>,
     /// The editable paths to the programs: applied by a button after a test launch.
-    tools_input: tools::Tools,
+    pub(super) tools_input: tools::Tools,
     /// The verified state of the programs (a version or an error) — they are not started on every frame.
     /// One line per program of `tools::ALL`: the version, the file found, the source.
-    tool_states: Vec<String>,
+    pub(super) tool_states: Vec<String>,
     /// The programs that do not start (M26.2): the status bar carries a warning mark while this is
     /// not empty, and its dialog names each one with what is lost and how to install it.
-    tools_missing: Vec<tools::Tool>,
+    pub(super) tools_missing: Vec<tools::Tool>,
     /// The info dialog of that warning mark (M26.2). It closes by itself when every program starts.
-    limited_open: bool,
+    pub(super) limited_open: bool,
     /// "Find the programs" (M26.3) runs off the UI thread: every candidate is started to learn its
     /// version. The button is disabled while the receiver is here, and the last report stays.
-    tool_search_rx: Option<mpsc::Receiver<tools::Search>>,
-    tool_search: Option<tools::Search>,
+    pub(super) tool_search_rx: Option<mpsc::Receiver<tools::Search>>,
+    pub(super) tool_search: Option<tools::Search>,
     /// The "Settings" dialog: whether it is open and which section is shown.
-    settings_open: bool,
-    settings_tab: SettingsTab,
+    pub(super) settings_open: bool,
+    pub(super) settings_tab: SettingsTab,
     /// The right details panel: it can be closed to free room for the calendar and the grid.
-    details_open: bool,
+    pub(super) details_open: bool,
     /// The tile and calendar size; kept in the settings.
-    tile_size: f32,
+    pub(super) tile_size: f32,
     /// The full-screen viewer and the loading of a large frame in the background.
-    viewer: Option<Viewer>,
-    viewer_tex: Option<(i64, egui::TextureHandle)>,
+    pub(super) viewer: Option<Viewer>,
+    pub(super) viewer_tex: Option<(i64, egui::TextureHandle)>,
     /// The faces of the frame in the full screen, read from the DB once per file (M22.7).
-    viewer_faces: Option<(i64, Vec<db::FaceBox>)>,
+    pub(super) viewer_faces: Option<(i64, Vec<db::FaceBox>)>,
     /// A pre-decoded frame of the selected file: the full screen opens without waiting.
-    photo_cache: HashMap<i64, (usize, usize, Vec<u8>)>,
-    photo_loading: HashSet<i64>,
-    photo_jobs: VecDeque<i64>,
-    photo_rx: Option<mpsc::Receiver<PhotoReply>>,
+    pub(super) photo_cache: HashMap<i64, (usize, usize, Vec<u8>)>,
+    pub(super) photo_loading: HashSet<i64>,
+    pub(super) photo_jobs: VecDeque<i64>,
+    pub(super) photo_rx: Option<mpsc::Receiver<PhotoReply>>,
     /// The built-in player: video and sound in the application window (ADR 0030).
-    video: Option<player::Player>,
+    pub(super) video: Option<player::Player>,
     /// The player frame as a texture; refreshed from `poll_video`.
-    video_tex: Option<egui::TextureHandle>,
+    pub(super) video_tex: Option<egui::TextureHandle>,
     /// The fallback: an external ffplay when the built-in player refused.
-    video_child: Option<std::process::Child>,
+    pub(super) video_child: Option<std::process::Child>,
     /// The built-in player refused this file and nothing was started: the viewer explains why.
-    video_error: Option<VideoError>,
+    pub(super) video_error: Option<VideoError>,
     /// When the video texture was last refreshed: filling the frame is the most expensive
     /// operation in a frame, so there is no point in doing it more than 30 times a second.
-    video_tex_at: Option<std::time::Instant>,
+    pub(super) video_tex_at: Option<std::time::Instant>,
     /// The "the decoder cannot keep up" message is shown once per file.
-    video_lag_shown: bool,
+    pub(super) video_lag_shown: bool,
     /// The video is over: the full-screen viewer moves to the next file.
-    video_ended: bool,
-    video_id: Option<i64>,
+    pub(super) video_ended: bool,
+    pub(super) video_id: Option<i64>,
     /// The calendar: the gradation and the Monday of the selected week.
-    cal_scale: CalScale,
-    cal_week: chrono::NaiveDate,
+    pub(super) cal_scale: CalScale,
+    pub(super) cal_week: chrono::NaiveDate,
     /// The faces selected for a batch naming.
-    face_picked: HashSet<i64>,
-    face_group_input: String,
+    pub(super) face_picked: HashSet<i64>,
+    pub(super) face_group_input: String,
     /// The groups marked for the "all together in one photo" search.
-    face_picked_clusters: HashSet<i64>,
-    face_together: bool,
+    pub(super) face_picked_clusters: HashSet<i64>,
+    pub(super) face_together: bool,
     /// The confirmation of emptying the trash: without it nothing goes to the system trash.
-    trash_confirm: bool,
-    trash_progress: Option<Arc<Progress>>,
-    trash_rx: Option<mpsc::Receiver<TrashReply>>,
+    pub(super) trash_confirm: bool,
+    pub(super) trash_progress: Option<Arc<Progress>>,
+    pub(super) trash_rx: Option<mpsc::Receiver<TrashReply>>,
     /// Folders and the built-in folder picker (without depending on the system dialog).
-    roots: Vec<String>,
+    pub(super) roots: Vec<String>,
     /// How many indexed files lie in each root: the folder list says where the archive is. Counted
     /// when the index or the folder list changes, not on every frame of the dialog (M22.10).
-    root_counts: BTreeMap<String, usize>,
-    roots_open: bool,
-    picker_open: bool,
-    picker_current: PathBuf,
+    pub(super) root_counts: BTreeMap<String, usize>,
+    pub(super) roots_open: bool,
+    pub(super) picker_open: bool,
+    pub(super) picker_current: PathBuf,
     /// The path typed or pasted into the picker; "Go" or Enter opens it (M24.4: on Windows the
     /// drive list is not a folder, so a path has to be reachable without one).
-    picker_path_input: String,
-    picker_entries: Vec<PathBuf>,
-    picker_error: String,
+    pub(super) picker_path_input: String,
+    pub(super) picker_entries: Vec<PathBuf>,
+    pub(super) picker_error: String,
     /// The used space is counted on a button press, not on every frame.
-    storage_usage: Option<storage::Usage>,
-    storage_confirm: Option<StorageAction>,
+    pub(super) storage_usage: Option<storage::Usage>,
+    pub(super) storage_confirm: Option<StorageAction>,
     /// The free pages inside the database file (M26.8): read once when "Storage" is opened and
     /// after a cleanup or a compaction. `None` means it has not been read for this visit.
-    db_space: Option<db::DbSpace>,
-    compact_progress: Option<Arc<Progress>>,
-    compact_rx: Option<mpsc::Receiver<Result<db::Compaction>>>,
-    status: String,
+    pub(super) db_space: Option<db::DbSpace>,
+    pub(super) compact_progress: Option<Arc<Progress>>,
+    pub(super) compact_rx: Option<mpsc::Receiver<Result<db::Compaction>>>,
+    pub(super) status: String,
     /// The theme allowed for the last frame: the palette is rebuilt only when it changes
     /// (a setting or the OS theme), not on every frame.
-    theme_key: Option<egui::Theme>,
+    pub(super) theme_key: Option<egui::Theme>,
     /// Scrolling with the wheel and the touchpad: the speed, the coast, the pause (M22.2b).
-    scroll: Scroll,
-}
-
-/// The look of the grid as the content ribbon sees it (M26.6): the ribbon is drawn inside the
-/// content panel, where the tiles' cache has already borrowed `App`, so the controls read and write
-/// this copy and `App::ui` applies it to the settings once the frame is over.
-struct RibbonState {
-    cell_style: db::CellStyle,
-    sort: db::GridSort,
-    layout: db::GridLayout,
-    changed: bool,
-}
-
-/// A ui laid out away from the window and painted nowhere: the ribbon measures itself there before
-/// it draws (M26.6). An empty clip keeps the measurement out of every hit test and every painting.
-fn measuring_ui(ui: &mut egui::Ui, right_to_left: bool) -> egui::Ui {
-    let far = egui::Rect::from_min_size(egui::pos2(-10_000.0, -10_000.0), egui::vec2(10_000.0, RIBBON_H));
-    let layout = if right_to_left {
-        egui::Layout::right_to_left(egui::Align::Center)
-    } else {
-        egui::Layout::left_to_right(egui::Align::Center)
-    };
-    let mut away = ui.new_child(egui::UiBuilder::new().max_rect(far).layout(layout));
-    // An invisible ui paints nothing and takes no clicks: the frame the measurement ran in is the
-    // frame the owner sees, and it must not gain a single word or target from a probe.
-    away.set_clip_rect(egui::Rect::NOTHING);
-    away.set_invisible();
-    away
-}
-
-/// How wide the title of the view and its facts are, measured by drawing them away from the window.
-fn ribbon_title_width(ui: &mut egui::Ui, title: &str, count: &str) -> f32 {
-    let mut away = measuring_ui(ui, false);
-    away.spacing_mut().item_spacing.x = 6.0;
-    away.label(egui::RichText::new(title).size(18.0).strong());
-    away.label(num(&away, count, 12.0));
-    away.min_rect().width()
-}
-
-/// How wide the controls of the ribbon are: the measurement is the drawing itself, so the two can
-/// never drift apart (M26.6).
-fn ribbon_controls_width(
-    ui: &mut egui::Ui,
-    view: View,
-    lang: Lang,
-    album_scope_now: bool,
-    searching: bool,
-    tight: bool,
-    right_to_left: bool,
-) -> f32 {
-    let mut away = measuring_ui(ui, right_to_left);
-    let mut st = RibbonState {
-        cell_style: db::CellStyle::Tiles,
-        sort: db::GridSort::DateDesc,
-        layout: db::GridLayout::Flat,
-        changed: false,
-    };
-    ribbon_controls(&mut away, view, lang, album_scope_now, searching, tight, &mut st);
-    away.min_rect().width()
-}
-
-/// The controls of the content ribbon (M22.19): the cell view, the order of the grid and its layout.
-/// One body, drawn in two places — right-aligned in a wide window, left-to-right with wrapping in
-/// the second row of a narrow one (M26.6). `tight` sends the layout switch into the "Sort" menu,
-/// where the order already lives: at 700 px the cell views and the order take the whole row.
-fn ribbon_controls(
-    ui: &mut egui::Ui,
-    view: View,
-    lang: Lang,
-    album_scope_now: bool,
-    searching: bool,
-    tight: bool,
-    st: &mut RibbonState,
-) {
-    ui.spacing_mut().item_spacing.x = 6.0;
-    // The cell view (M22): the mock-up tile is the main one, the rows and the list come
-    // second. The tile size is the pill of the top bar (M22.19). On the Albums screen the
-    // "Cards / List" switch of the album control row is the one look switch: it changes the
-    // album cards and the snapshots together, so no second, dead "List" sits in the ribbon
-    // (M22.22/M22.23). The face tiles have one look of their own, so the switch is not drawn
-    // there either (M22.26).
-    if !matches!(view, View::Albums | View::Faces) {
-        let mut style = st.cell_style;
-        for (value, icon, label, hint) in [
-            (
-                db::CellStyle::Tiles,
-                Icon::GridView,
-                t(lang, "Tile"),
-                t(
-                    lang,
-                    "as in the mock-up: a 4:3 frame, the snapshot fills it, the sides are cut",
-                ),
-            ),
-            (
-                db::CellStyle::Rows,
-                Icon::ViewAgenda,
-                t(lang, "Rows"),
-                t(lang, "proportion rows: the tile width follows the frame"),
-            ),
-            (
-                db::CellStyle::List,
-                Icon::ViewList,
-                t(lang, "List"),
-                t(lang, "a list: name, date and size in one row"),
-            ),
-        ] {
-            if ui
-                .add(WordButton::picked(icon, label, style == value).compact())
-                .on_hover_text(hint)
-                .clicked()
-            {
-                style = value;
-            }
-        }
-        if style != st.cell_style {
-            st.cell_style = style;
-            st.changed = true;
-        }
-        ui.add_space(6.0);
-        hairline_vertical(ui);
-        ui.add_space(6.0);
-    }
-    // The order is available in the grid and inside an album (M19), but not in the tree.
-    if view == View::Grid || album_scope_now {
-        // M17: how to look (months or a run) and in which order. While a semantic search runs
-        // the search sets the order — the switch is dimmed.
-        let mut sort = st.sort;
-        let mut layout = st.layout;
-        let sort_resp = ui.add_enabled_ui(!searching, |ui| {
-            let resp = ui.add(WordButton::new(Icon::Sort, t(lang, "Sort")));
-            egui::Popup::menu(&resp).show(|ui| {
-                if album_scope_now {
-                    ui.selectable_value(
-                        &mut sort,
-                        db::GridSort::Album,
-                        t(lang, "Album order"),
-                    );
-                }
-                for (value, label) in GRID_SORTS {
-                    ui.selectable_value(&mut sort, value, t(lang, label));
-                }
-                // The look of the grid sits under the order it belongs to (M26.6): in a tight
-                // window it is the only entrance to the layout, in a wide one a second one.
-                if view == View::Grid {
-                    ui.separator();
-                    ui.label(
-                        egui::RichText::new(t(lang, "Layout"))
-                            .size(11.0)
-                            .color(dim(ui)),
-                    );
-                    for (value, label) in [
-                        (db::GridLayout::Flat, "Flat"),
-                        (db::GridLayout::Months, "By months"),
-                    ] {
-                        ui.selectable_value(&mut layout, value, t(lang, label));
-                    }
-                }
-                ui.label(
-                    egui::RichText::new(format!(
-                        "{} {}",
-                        t(lang, "now:"),
-                        sort_label(sort, lang)
-                    ))
-                    .size(11.0)
-                    .color(dim(ui)),
-                );
-            });
-            resp
-        });
-        sort_resp
-            .inner
-            .on_disabled_hover_text(t(lang, "the search sets the order"))
-            .on_hover_text(t(lang, "tile order: date, name or size"));
-        if sort != st.sort {
-            st.sort = sort;
-            st.changed = true;
-        }
-        if view == View::Grid && !tight {
-            ui.add_space(6.0);
-            hairline_vertical(ui);
-            ui.add_space(6.0);
-            for (value, icon, label) in [
-                (db::GridLayout::Flat, Icon::ViewAgenda, t(lang, "Flat")),
-                (
-                    db::GridLayout::Months,
-                    Icon::CalendarMonth,
-                    t(lang, "By months"),
-                ),
-            ] {
-                // `add_enabled`, not `add_enabled_ui`: a child ui reports its size only after
-                // it is drawn, so the row could not wrap it and the last button left the
-                // panel (M22.8).
-                let r = ui.add_enabled(
-                    !searching,
-                    WordButton::picked(icon, label, layout == value).compact(),
-                );
-                if r.clicked() {
-                    layout = value;
-                }
-                r.on_disabled_hover_text(t(lang, "the search sets the order"));
-            }
-        }
-        if layout != st.layout {
-            st.layout = layout;
-            st.changed = true;
-        }
-    }
+    pub(super) scroll: Scroll,
 }
 
 impl App {
@@ -2990,7 +2421,7 @@ impl App {
         me
     }
 
-    fn reload(&mut self) {
+    pub(crate) fn reload(&mut self) {
         // While the database is rebuilt the window must not read it (M26.8): `VACUUM` needs the
         // file to itself. The pass reloads once at its end, so nothing is lost by waiting.
         if self.compact_rx.is_some() {
@@ -3340,7 +2771,7 @@ impl App {
     }
 
     /// Open an album: show its files in album order and apply that order.
-    fn album_open(&mut self, id: i64) {
+    pub(crate) fn album_open(&mut self, id: i64) {
         let lang = self.settings.lang;
         self.album_selected = Some(id);
         self.album_browse_all = false;
@@ -3711,7 +3142,7 @@ impl App {
 
     /// Start a background pass. An existing manifest is not overwritten without a second
     /// press: returns `true` if a confirmation was asked for instead of starting.
-    fn integrity_start(&mut self, job: IntegrityJob) {
+    pub(crate) fn integrity_start(&mut self, job: IntegrityJob) {
         let lang = self.settings.lang;
         if self.integrity_rx.is_some() {
             self.status = t(lang, "a pass is already running: wait for it or press “Stop”").into();
@@ -4424,7 +3855,7 @@ impl App {
         }
     }
 
-    fn save_settings(&mut self) {
+    pub(crate) fn save_settings(&mut self) {
         let lang = self.settings.lang;
         let res = db::open(&self.db_path).and_then(|c| db::save_settings(&c, &self.settings));
         match res {
@@ -4937,7 +4368,7 @@ impl App {
         }
     }
 
-    fn refresh_picker(&mut self) {
+    pub(crate) fn refresh_picker(&mut self) {
         self.picker_entries.clear();
         self.picker_error.clear();
         self.picker_path_input = self.picker_current.display().to_string();
@@ -6830,1528 +6261,6 @@ impl App {
         self.status = t(lang, "the filters are reset").into();
     }
 
-    /// The top bar of `photocat_1`: the mark on the left, one search field in the middle (the
-    /// mode switch, the query, "Search", "×") and the tools on the right — the tile size, the
-    /// details toggle and "Settings" (the state moved into the status bar, M25.8). The folder and "Index" live in
-    /// the left panel: they are work with the archive, not a search (M22.19).
-    /// The mark of the top bar: the logo drawn white (`assets/render.sh` renders the SVG with the
-    /// "photocat-mark" variable set to `#ffffff`), so that `tint` decides the colour — the dark theme
-    /// paints it `#f59e0b`, the light one `#b45309`, and a third theme would need no new file. The
-    /// file is 48 px for a `BRAND_MARK` of 24: a HiDPI screen then gets real pixels. The texture is
-    /// made once and kept in `App`.
-    fn mark_texture(&mut self, ctx: &egui::Context) -> Option<egui::TextureHandle> {
-        if let Some(tex) = &self.mark_tex {
-            return Some(tex.clone());
-        }
-        const PNG: &[u8] = include_bytes!("../../assets/photocat-mark-48.png");
-        let img = image::load_from_memory_with_format(PNG, image::ImageFormat::Png)
-            .ok()?
-            .to_rgba8();
-        let (w, h) = img.dimensions();
-        let mut rgba = img.into_raw();
-        // A tint multiplies the texture, so the texture is white and the theme owns the colour. The
-        // file is white already; the pixels are set here as well, so a coloured export cannot make
-        // the mark of one theme wrong without a test noticing.
-        for px in rgba.chunks_mut(4) {
-            px[0] = 255;
-            px[1] = 255;
-            px[2] = 255;
-        }
-        let color = egui::ColorImage::from_rgba_unmultiplied([w as usize, h as usize], &rgba);
-        let tex = ctx.load_texture("photocat-mark", color, egui::TextureOptions::LINEAR);
-        self.mark_tex = Some(tex.clone());
-        Some(tex)
-    }
-
-    fn top_bar(&mut self, ui: &mut egui::Ui) {
-        let lang = self.settings.lang;
-        let th = theme(ui);
-        // The one row is computed in logical points and never from `pixels_per_point` (M26.4):
-        // `TOP_H` at every scale, whatever the panel holds. The pass rows and the reminder stand
-        // under it, in the same strip.
-        let full = ui.max_rect();
-        let row = egui::Rect::from_min_size(full.min, egui::vec2(full.width(), TOP_H));
-        let gap = 8.0;
-
-        // The three sectors are measured, not guessed: whatever the language, the search stays in
-        // the middle and the tools keep to the right edge.
-        let brand_w = BRAND_MARK + BRAND_GAP + text_width(ui, "photocat", 14.0);
-        let settings_w = WordButton::new(Icon::Settings, t(lang, "Settings")).size(ui).0;
-        let zoom_w = 8.0 + 14.0 + 6.0 + TILE_SLIDER_W + 8.0;
-        // The details toggle has nothing to toggle on the "People" screen: its right panel always
-        // holds the group list (M22.26).
-        let details_toggle = self.view != View::Faces;
-        let mut right_w = settings_w + zoom_w + gap;
-        if details_toggle {
-            right_w += 28.0 + gap;
-        }
-
-        // Left: the mark.
-        let left = egui::Rect::from_min_max(
-            row.min,
-            egui::pos2(row.left() + brand_w + 4.0, row.bottom()),
-        );
-        // The mark is the logo, not a glyph (M26.20): one texture, painted in the accent of the
-        // theme, so the light theme gets its own `#b45309` without a second file or a second drawing.
-        let mark = self.mark_texture(ui.ctx());
-        ui.scope_builder(egui::UiBuilder::new().max_rect(left), |ui| {
-            ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                if let Some(tex) = &mark {
-                    ui.add(
-                        egui::Image::new(tex)
-                            .tint(th.accent)
-                            .fit_to_exact_size(egui::vec2(BRAND_MARK, BRAND_MARK)),
-                    );
-                }
-                ui.add_space(BRAND_GAP);
-                ui.label(egui::RichText::new("photocat").size(14.0).strong());
-            });
-        });
-
-        // Right: the tools, from the right edge (Settings, details, state, tile size).
-        let right = egui::Rect::from_min_max(
-            egui::pos2(row.right() - right_w, row.top()),
-            egui::pos2(row.right(), row.bottom()),
-        );
-        ui.scope_builder(egui::UiBuilder::new().max_rect(right), |ui| {
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.spacing_mut().item_spacing.x = gap;
-                if word_button(ui, Icon::Settings, t(lang, "Settings")).clicked() {
-                    self.settings_open = true;
-                }
-                if details_toggle {
-                    let hint = if self.details_open {
-                        t(lang, "Hide details")
-                    } else {
-                        t(lang, "Details")
-                    };
-                    if toggle_icon_button(ui, Icon::DockToRight, 28.0, self.details_open, hint)
-                        .clicked()
-                    {
-                        self.details_open = !self.details_open;
-                    }
-                }
-                self.tile_pill(ui);
-            });
-        });
-
-        // The middle: one search field, `max-w-xl`, centred between the mark and the tools.
-        let x0 = row.left() + brand_w + 16.0;
-        let x1 = row.right() - right_w - 16.0;
-        if x1 - x0 > 180.0 {
-            let avail = x1 - x0;
-            let w = avail.min(SEARCH_MAX_W);
-            let x = x0 + (avail - w) * 0.5;
-            let rect = egui::Rect::from_min_max(
-                egui::pos2(x, row.top() + (TOP_H - SEARCH_H) * 0.5),
-                egui::pos2(x + w, row.top() + (TOP_H + SEARCH_H) * 0.5),
-            );
-            ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
-                ui.allocate_ui_with_layout(
-                    egui::vec2(w, SEARCH_H),
-                    egui::Layout::left_to_right(egui::Align::Center),
-                    |ui| self.search_field(ui, w),
-                );
-            });
-        }
-        // The one row is spent; whatever follows (a pass row, the reminder) goes under it, and the
-        // strip ends with its 1 px line.
-        ui.advance_cursor_after_rect(row);
-        self.pass_rows(ui);
-        let r = ui.min_rect();
-        ui.painter().hline(
-            egui::Rangef::new(full.left(), full.right()),
-            r.bottom() - 0.5,
-            egui::Stroke::new(1.0, th.border),
-        );
-    }
-
-    /// The background passes that are running, in the order of their progress rows (M25.8). The
-    /// labels are the same strings `pass_rows` prints: "CLIP" and "OCR" are names, the rest are
-    /// translated words.
-    fn running_passes(&self, lang: i18n::Lang) -> Vec<&'static str> {
-        let mut out = Vec::new();
-        if self.rx.is_some() {
-            out.push(t(lang, "Indexing"));
-        }
-        if self.embed_rx.is_some() {
-            out.push("CLIP");
-        }
-        if self.ocr_rx.is_some() {
-            out.push("OCR");
-        }
-        if self.face_rx.is_some() {
-            out.push(t(lang, "People"));
-        }
-        if self.trash_rx.is_some() {
-            out.push(t(lang, "Trash"));
-        }
-        if self.export_rx.is_some() {
-            out.push(t(lang, "Export"));
-        }
-        if self.integrity_rx.is_some() {
-            out.push(t(lang, "Integrity"));
-        }
-        if self.compact_rx.is_some() {
-            out.push(t(lang, "Compact"));
-        }
-        out
-    }
-
-    /// The word of the status bar (M25.8): the running pass, "N passes" for two or more, `None`
-    /// when nothing runs — then the last status message stays as it is.
-    fn state_word(&self, lang: i18n::Lang) -> Option<String> {
-        let passes = self.running_passes(lang);
-        match passes.len() {
-            0 => None,
-            1 => Some(passes[0].to_string()),
-            n => Some(i18n::fill(lang, "{} passes", &[n.to_string()])),
-        }
-    }
-
-    /// The search field of the top bar: the mock-up's one rounded well with the search glyph, the
-    /// mode switch, the query, "Search" and "×", instead of a row of separate buttons.
-    fn search_field(&mut self, ui: &mut egui::Ui, w: f32) {
-        let lang = self.settings.lang;
-        let th = theme(ui);
-        let (mode_icon, mode_text) = if self.search_ocr {
-            (Icon::TextFields, t(lang, "By text"))
-        } else {
-            (Icon::AutoAwesome, t(lang, "Semantic"))
-        };
-        let mode_w = WordButton::new(mode_icon, mode_text).compact().size(ui).0 + 12.0;
-        let search_w = WordButton::primary(Icon::Search, t(lang, "Search"))
-            .compact()
-            .size(ui)
-            .0;
-        let inner = (w - 14.0).max(80.0);
-        let field_w = (inner - 14.0 - 6.0 - mode_w - 6.0 - search_w - 6.0 - 20.0).max(40.0);
-        let ready = if self.search_ocr {
-            self.ocr_files > 0
-        } else {
-            embed::model_present(&self.settings)
-        };
-        let hint = if self.search_ocr {
-            if self.ocr_files > 0 {
-                t(lang, "receipt, invoice, 2024")
-            } else {
-                t(lang, "no recognized text yet — run it in Settings → Text on photos")
-            }
-        } else if ready {
-            t(lang, "cake, sea, furniture, document")
-        } else {
-            t(lang, "model not downloaded")
-        };
-        let mut text_mode = self.search_ocr;
-        let mut submit = false;
-        let mut clear = false;
-        let mut enter = false;
-        egui::Frame::new()
-            .fill(th.canvas)
-            .stroke(egui::Stroke::new(1.0, th.border))
-            .corner_radius(RADIUS_CARD)
-            .inner_margin(egui::Margin::symmetric(6, 3))
-            .show(ui, |ui| {
-                // 28 px in total: the well never stretches to the strip's height (M26.4).
-                ui.set_max_height(SEARCH_H - 8.0);
-                ui.set_width(inner);
-                // The row is as tall as `interact_size.y`, which `horizontal` reads before the
-                // closure runs — so it is set here, not inside (M26.4).
-                ui.spacing_mut().interact_size.y = 20.0;
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 6.0;
-                    icon_mark_color(ui, Icon::Search, 14.0, th.text_dim);
-                    let mode = ui
-                        .add(WordButton::new(mode_icon, mode_text).compact())
-                        .on_hover_text(if text_mode {
-                            t(lang, "search the recognized text")
-                        } else {
-                            t(lang, "search by the content of the photos")
-                        });
-                    egui::Popup::menu(&mode).show(|ui| {
-                        if ui
-                            .selectable_label(!text_mode, t(lang, "Semantic"))
-                            .clicked()
-                        {
-                            text_mode = false;
-                            ui.close();
-                        }
-                        if ui
-                            .selectable_label(text_mode, t(lang, "By text"))
-                            .clicked()
-                        {
-                            text_mode = true;
-                            ui.close();
-                        }
-                    });
-                    icon_mark_color(ui, Icon::ArrowDown, 10.0, th.text_dim);
-                    let resp = ui.add(
-                        egui::TextEdit::singleline(&mut self.semantic_query)
-                            .hint_text(hint)
-                            .margin(egui::Margin::symmetric(4, 2))
-                            .desired_width(field_w),
-                    );
-                    enter = resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-                    if ui
-                        .add_enabled(
-                            ready,
-                            WordButton::primary(Icon::Search, t(lang, "Search")).compact(),
-                        )
-                        .clicked()
-                    {
-                        submit = true;
-                    }
-                    if icon_button(ui, Icon::Close, 20.0, t(lang, "Clear the search")).clicked() {
-                        clear = true;
-                    }
-                });
-            });
-        if text_mode != self.search_ocr {
-            self.search_ocr = text_mode;
-            self.semantic_hits = None;
-            self.ocr_snippets.clear();
-            self.status = if text_mode {
-                t(lang, "search by text recognized on photos").into()
-            } else {
-                t(lang, "semantic search over photo content").into()
-            };
-        }
-        if clear {
-            self.semantic_query.clear();
-            self.semantic_hits = None;
-            self.ocr_snippets.clear();
-            self.status = t(lang, "search cleared").into();
-        }
-        if submit || (enter && ready) {
-            self.start_search();
-        }
-    }
-
-    /// The compact "Tiles" pill of the top bar: the glyph and the slider, no number (the value is
-    /// in the hint), so the control costs about 120 px of the strip (M22.19).
-    fn tile_pill(&mut self, ui: &mut egui::Ui) {
-        let lang = self.settings.lang;
-        let th = theme(ui);
-        let hint = t(lang, tile_hint(self.settings.cell_style));
-        egui::Frame::new()
-            .fill(th.card)
-            .stroke(egui::Stroke::new(1.0, th.border))
-            .corner_radius(egui::CornerRadius::same(RADIUS_CTRL as u8))
-            .inner_margin(egui::Margin::symmetric(8, 4))
-            .show(ui, |ui| {
-                // The pill is 26 px: its content may not fill the row, or the frame would stretch
-                // to the whole strip and let a pass row ratchet the top bar up (M26.4).
-                ui.set_max_height(PILL_H - 10.0);
-                // The pill sits in a right-to-left tool row; the glyph and the slider of the
-                // mock-up read left to right, and a 26 px slider would make the pill taller.
-                ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                    ui.spacing_mut().item_spacing.x = 6.0;
-                    ui.spacing_mut().interact_size.y = 16.0;
-                    ui.spacing_mut().slider_width = TILE_SLIDER_W;
-                    icon_mark_color(ui, Icon::GridView, 14.0, th.text_dim);
-                    let size = ui.add(
-                        egui::Slider::new(&mut self.tile_size, 100.0..=260.0)
-                            .step_by(10.0)
-                            .show_value(false),
-                    );
-                    if size.drag_stopped() || size.lost_focus() {
-                        self.settings.tile_size = self.tile_size;
-                        self.save_settings();
-                    }
-                    size.on_hover_text(hint);
-                });
-            });
-    }
-
-    /// The passes of the archive are the only third row: it exists only while one is running.
-    fn pass_rows(&mut self, ui: &mut egui::Ui) {
-        let lang = self.settings.lang;
-        if let Some(p) = &self.progress {
-            let running = self.rx.is_some();
-            if progress_row(ui, t(lang, "Indexing"), p, running) {
-                p.cancel();
-            }
-        }
-        if let Some(p) = &self.embed_progress {
-            let running = self.embed_rx.is_some();
-            if progress_row(ui, "CLIP", p, running) {
-                p.cancel();
-            }
-        }
-        if let Some(p) = &self.ocr_progress {
-            let running = self.ocr_rx.is_some();
-            if progress_row(ui, "OCR", p, running) {
-                p.cancel();
-            }
-        }
-        if let Some(p) = &self.face_progress {
-            let running = self.face_rx.is_some();
-            if progress_row(ui, t(lang, "People"), p, running) {
-                p.cancel();
-            }
-        }
-        if let Some(p) = &self.trash_progress {
-            let running = self.trash_rx.is_some();
-            if progress_row(ui, t(lang, "Trash"), p, running) {
-                p.cancel();
-            }
-        }
-        if let Some(p) = &self.export_progress {
-            let running = self.export_rx.is_some();
-            if progress_row(ui, t(lang, "Export"), p, running) {
-                p.cancel();
-            }
-        }
-        if let Some(p) = &self.integrity_progress {
-            let running = self.integrity_rx.is_some();
-            if progress_row(ui, t(lang, "Integrity"), p, running) {
-                p.cancel();
-            }
-        }
-        if let Some(p) = &self.compact_progress {
-            // `VACUUM` cannot be stopped once started (M26.8): the row has no "Stop" target and
-            // says so in the confirmation.
-            progress_row(ui, t(lang, "Compact"), p, false);
-        }
-        self.verify_banner(ui);
-    }
-
-    /// The "Time to check the archive" banner (M10). It starts nothing by itself: "Check" is a
-    /// press, after which the ordinary background check against the manifest runs.
-    fn verify_banner(&mut self, ui: &mut egui::Ui) {
-        let lang = self.settings.lang;
-        if self.verify_banner_hidden {
-            return;
-        }
-        let db::VerifyDue::Due { days_over } = self.verify_due else {
-            return;
-        };
-        let manifest = std::path::Path::new(&self.settings.verify_manifest)
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_else(|| self.settings.verify_manifest.clone());
-        let last = db::parse_stamp(&self.settings.verify_last_at)
-            .map(|t| t.with_timezone(&chrono::Local))
-            .map(|t| t.format("%Y-%m-%d").to_string());
-        let mut open = false;
-        let mut later = false;
-        ui.add_space(2.0);
-        ui.separator();
-        ui.horizontal(|ui| {
-            ui.label(
-                egui::RichText::new(t(lang, "Time to check the archive"))
-                    .size(13.0)
-                    .strong()
-                    .color(accent(ui)),
-            );
-            let fact = match last {
-                Some(date) if days_over > 0 => i18n::fill(
-                    lang,
-                    "manifest {} · the last pass {} · due {} days ago",
-                    &[manifest.to_string(), date.to_string(), days_over.to_string()],
-                ),
-                Some(date) => i18n::fill(lang, "manifest {} · the last pass {} · the term is over", &[manifest.to_string(), date.to_string()]),
-                None => i18n::fill(lang, "manifest {} · there has been no pass yet", std::slice::from_ref(&manifest)),
-            };
-            ui.label(egui::RichText::new(fact).size(11.0).color(dim(ui)));
-            if ui
-                .add(WordButton::new(Icon::Verified, t(lang, "Check now")))
-                .on_hover_text(t(lang, "read the archive and compare it with the saved manifest"))
-                .clicked()
-            {
-                open = true;
-            }
-            if ui
-                .add(WordButton::new(Icon::Close, t(lang, "Remind me later")))
-                .on_hover_text(t(lang, "hide the banner until the next launch"))
-                .clicked()
-            {
-                later = true;
-            }
-        });
-        if open {
-            self.start_reminder_check();
-        }
-        if later {
-            self.verify_banner_hidden = true;
-            self.status = t(lang, "reminder postponed until the next launch").into();
-        }
-    }
-
-    /// The "Check" button at the banner: the same background check against the manifest, only the
-    /// fields are filled from the settings — the owner does not have to look for the "Integrity" screen.
-    fn start_reminder_check(&mut self) {
-        if !self.settings.verify_root.trim().is_empty() {
-            self.integrity_a = self.settings.verify_root.clone();
-        }
-        self.integrity_manifest = self.settings.verify_manifest.clone();
-        self.view = View::Integrity;
-        self.integrity_start(IntegrityJob::Check);
-    }
-
-    /// The 28 px bottom bar: the dot and the last fact on the left, the counters of the index and
-    /// the selected file (name · resolution · size) on the right — the mock-up's status line
-    /// (M22.19). The numbers are monospaced, so a counter does not jostle its neighbours while
-    /// indexing.
-    fn status_bar(&mut self, ui: &mut egui::Ui) {
-        let lang = self.settings.lang;
-        let th = theme(ui);
-        let top = ui.max_rect();
-        ui.painter()
-            .hline(top.x_range(), top.top() + 0.5, egui::Stroke::new(1.0, th.border));
-        // The state word (M25.8): a running pass names itself, two or more say "N passes", and the
-        // last status message stays while nothing runs. The hint lists the eight passes and points
-        // at their progress rows in the top strip.
-        let state = self.state_word(lang);
-        let word = match &state {
-            Some(word) => word.as_str(),
-            None if self.status.is_empty() => t(lang, "Ready"),
-            None => self.status.as_str(),
-        };
-        let pass_hint = t(lang, PASS_HINT);
-        ui.horizontal(|ui| {
-            ui.set_min_height(STATUS_H - 6.0);
-            let (dot, dot_resp) =
-                ui.allocate_exact_size(egui::vec2(6.0, 6.0), egui::Sense::hover());
-            ui.painter().circle_filled(dot.center(), 3.0, th.accent);
-            dot_resp.on_hover_text(pass_hint);
-            ui.label(
-                egui::RichText::new(word)
-                    .size(11.0)
-                    .color(if state.is_some() { th.text } else { th.text_med }),
-            )
-            .on_hover_text(pass_hint);
-            // M26.2: a program that does not start limits its own work, and the mark says so
-            // before the owner hunts for the reason. No mark when everything is found.
-            if !self.tools_missing.is_empty() {
-                ui.add_space(2.0);
-                let hint = t(lang, "some features are limited — click for the details");
-                if icon_button_tone(ui, Icon::Warning, 16.0, Some(th.accent), hint).clicked() {
-                    self.limited_open = true;
-                }
-            }
-            ui.add_space(4.0);
-            hairline_vertical(ui);
-            ui.add_space(4.0);
-            let total = i18n::count(lang, self.items.len(), "file");
-            let bytes: i64 = self.items.iter().map(|r| r.size).sum();
-            let facts = format!("{total} · {}", db::human_in(lang, bytes));
-            ui.label(num(ui, facts, 10.0).color(th.text_dim));
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if let Some(f) = self
-                    .selected
-                    .and_then(|id| self.items.iter().find(|r| r.id == id))
-                {
-                    // The selected file: the name, the frame, the size — the three facts the
-                    // mock-up puts in its footer.
-                    let resolution = if f.width > 0 && f.height > 0 {
-                        format!(" · {}×{}", f.width, f.height)
-                    } else {
-                        String::new()
-                    };
-                    let text = format!(
-                        "{}{} · {}",
-                        file_name(&f.path),
-                        resolution,
-                        db::human_in(lang, f.size)
-                    );
-                    ui.label(num(ui, text, 10.0).color(th.text_med));
-                } else if !self.picked.is_empty() {
-                    let picked: i64 = self
-                        .items
-                        .iter()
-                        .filter(|r| self.picked.contains(&r.id))
-                        .map(|r| r.size)
-                        .sum();
-                    let text = i18n::fill(
-                        lang,
-                        "{} selected · {}",
-                        &[
-                            self.picked.len().to_string(),
-                            db::human_in(lang, picked).to_string(),
-                        ],
-                    );
-                    ui.label(num(ui, text, 10.0).color(th.text_dim));
-                }
-            });
-        });
-    }
-
-    /// A snapshot of the filters for the row of chips: the chips are drawn without access to `self`,
-    /// because at that moment the grid already holds `&mut self.textures`. The removal applies after the frame.
-    fn chips_snapshot(&self) -> Chips {
-        // The album chip is shown only in its own view: in "All files" the grid is not narrowed by the
-        // album, although the selected node remains, to return to it with one click.
-        let album = (self.view == View::Albums)
-            .then(|| {
-                self.album_selected.and_then(|id| {
-                    self.albums
-                        .iter()
-                        .find(|n| n.id == id)
-                        .map(|n| n.name.clone())
-                })
-            })
-            .flatten();
-        let lang = self.settings.lang;
-        let year = self.year_filter.as_ref().map(|pick| match pick {
-            YearPick::Year(y) => format!("{} {y}", t(lang, "year:")),
-            YearPick::Older(bound) => {
-                i18n::fill(lang, "older than {}", std::slice::from_ref(bound))
-            }
-        });
-        Chips {
-            query: self.query.trim().to_string(),
-            catalog: self.catalog_scope.as_deref().map(catalog_name),
-            tags: self.tag_filters.clone(),
-            year,
-            no_date: self.only_no_date,
-            no_preview: self.only_no_preview,
-            kind: self.kind_filter,
-            lang: self.settings.lang,
-            hits: self.semantic_hits.as_ref().map(|h| h.len()),
-            album,
-            picked: self.picked.len(),
-            picked_bytes: self
-                .items
-                .iter()
-                .filter(|r| self.picked.contains(&r.id))
-                .map(|r| r.size)
-                .sum(),
-            // A selection exists only in the grid: the duplicates, faces and trash views have a choice of their own.
-            pickable: self.view == View::Grid
-                || (self.view == View::Albums && self.album_selected.is_some()),
-        }
-    }
-
-
-    /// The left panel: the map of the application. The navigation and the filter are pinned, the view context scrolls.
-    fn left_panel(&mut self, ui: &mut egui::Ui, show_card: bool, show_faces: bool) {
-        // M26.6: a window shorter than the pinned part scrolls the whole panel. The pin exists so
-        // that the threshold never leaves the chips it cuts, and it keeps its meaning only while
-        // the pinned part fits: at 600 px it would be clipped instead.
-        if ui.available_height() < LEFT_PIN_H {
-            egui::ScrollArea::vertical()
-                .id_salt("left-all")
-                .auto_shrink([false, false])
-                .show(ui, |ui| self.left_panel_body(ui, show_card, show_faces, true));
-        } else {
-            self.left_panel_body(ui, show_card, show_faces, false);
-        }
-        panel_edge(ui, false);
-    }
-
-    /// The body of the left panel. `short` says the panel already scrolls as a whole, so the
-    /// pinned part needs no scroll of its own (M26.6).
-    fn left_panel_body(
-        &mut self,
-        ui: &mut egui::Ui,
-        show_card: bool,
-        show_faces: bool,
-        short: bool,
-    ) {
-        let lang = self.settings.lang;
-        // The catalog block of the mock-up (M26.7): the working catalog is one pill and its menu —
-        // the field with the path and the "Index"/"Refresh" buttons left the panel. Work with the
-        // archive is not a search, and the top bar stays a single 32 px row.
-        ui.add_space(2.0);
-        ui.horizontal(|ui| {
-            caps_label(ui, t(lang, "Working catalog"));
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if icon_button(
-                    ui,
-                    Icon::Add,
-                    20.0,
-                    t(lang, "connect a catalog: the folder picker"),
-                )
-                .clicked()
-                {
-                    self.roots_focus = None;
-                    self.picker_open = true;
-                    self.refresh_picker();
-                }
-            });
-        });
-        ui.add_space(2.0);
-        self.catalog_block(ui);
-        ui.add_space(4.0);
-        hairline(ui);
-
-        // The map of the application — two groups with numbers on the right (PhotoPrism: Library / Tools).
-        // The number explains the price of an item before a click: 103 groups, 617 faces, 3 in the trash.
-        nav_section(ui, t(lang, "LIBRARY"));
-        let was_albums = self.view == View::Albums;
-        nav_item(
-            ui,
-            &mut self.view,
-            View::Grid,
-            Icon::PhotoLibrary,
-            t(lang, "All files"),
-            Some(self.items.len().to_string()),
-        );
-        nav_item(
-            ui,
-            &mut self.view,
-            View::Albums,
-            Icon::CollectionsBookmark,
-            t(lang, "Albums"),
-            Some(self.albums.len().to_string()),
-        );
-        nav_item(
-            ui,
-            &mut self.view,
-            View::Calendar,
-            Icon::CalendarMonth,
-            t(lang, "Calendar"),
-            None,
-        );
-        nav_item(
-            ui,
-            &mut self.view,
-            View::Faces,
-            Icon::Face,
-            t(lang, "People"),
-            Some(self.face_clusters.len().to_string()),
-        );
-        nav_section(ui, t(lang, "TOOLS"));
-        nav_item(
-            ui,
-            &mut self.view,
-            View::Dupes,
-            Icon::BurstMode,
-            t(lang, "Duplicates & series"),
-            Some(self.groups.len().to_string()),
-        );
-        nav_item(
-            ui,
-            &mut self.view,
-            View::Integrity,
-            Icon::Verified,
-            t(lang, "Integrity"),
-            None,
-        );
-        nav_item(
-            ui,
-            &mut self.view,
-            View::Trash,
-            Icon::Delete,
-            t(lang, "Trash"),
-            Some(self.trash_items.len().to_string()),
-        );
-        // "Album order" lives only inside an open album: outside it the sort returns to the date,
-        // so that the "All files" grid does not stand still silently.
-        if self.view != View::Albums && self.settings.grid_sort == db::GridSort::Album {
-            self.settings.grid_sort = db::GridSort::DateDesc;
-            self.save_settings();
-        }
-        if !was_albums
-            && self.view == View::Albums
-            && let Some(id) = self.album_selected
-        {
-            self.album_open(id);
-        }
-
-        ui.add_space(8.0);
-        hairline(ui);
-        nav_section(ui, t(lang, "FILTER"));
-        ui.label(
-            egui::RichText::new(t(lang, "Search by path or date"))
-                .size(11.0)
-                .color(dim(ui)),
-        );
-        ui.add(
-            egui::TextEdit::singleline(&mut self.query)
-                .hint_text(t(lang, "2024-05, vacation"))
-                .desired_width(f32::INFINITY),
-        )
-        .on_hover_text(t(lang, PATH_DATE_HINT));
-        ui.add_space(4.0);
-        // The format is one choice instead of a checkbox: everything, photos or video (PhotoPrism: Images/Video).
-        ui.horizontal(|ui| {
-            for (kind, icon) in [
-                (KindFilter::All, Icon::Apps),
-                (KindFilter::Images, Icon::Photo),
-                (KindFilter::Videos, Icon::Videocam),
-            ] {
-                if ui
-                    .add(
-                        WordButton::picked(icon, kind.label(lang), self.kind_filter == kind)
-                            .compact(),
-                    )
-                    .clicked()
-                {
-                    self.kind_filter = kind;
-                }
-            }
-        });
-        ui.add_space(4.0);
-        // The two "missing" filters (M25.4): the numbers of the summary become filters. They take
-        // the 20 px chip of a tag, narrow the grid together with the rest and with each other, and
-        // are dead at zero — a filter that promises nothing does not invite a click.
-        let no_date = self.items.iter().filter(|r| r.taken_at.is_none()).count();
-        let no_preview = self
-            .items
-            .iter()
-            .filter(|r| self.has_no_preview(r))
-            .count();
-        let preview_hint = t(
-            lang,
-            "the preview could not be built or is no longer in the cache: HEIC/AVIF (the decoder cannot read them), a broken file, a video without a cover (no ffmpeg or an ffmpeg error), or previews cleared in Settings → Storage. Index the folder again: the pass rebuilds the previews, and “Index” runs ffmpeg to create the covers of the videos",
-        );
-        let mut date_click = false;
-        let mut preview_click = false;
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = egui::vec2(4.0, 4.0);
-            let date_text = format!("{} · {no_date}", t(lang, "No date"));
-            if toggle_chip(
-                ui,
-                &date_text,
-                self.only_no_date,
-                no_date > 0,
-                t(lang, "only the files without a date"),
-            ) {
-                date_click = true;
-            }
-            let preview_text = format!("{} · {no_preview}", t(lang, "No preview"));
-            if toggle_chip(
-                ui,
-                &preview_text,
-                self.only_no_preview,
-                no_preview > 0,
-                preview_hint,
-            ) {
-                preview_click = true;
-            }
-        });
-        if date_click {
-            self.only_no_date = !self.only_no_date;
-        }
-        if preview_click {
-            self.only_no_preview = !self.only_no_preview;
-        }
-        // The threshold is pinned (M25.6): it cuts the cloud that scrolls below it, so it must not
-        // scroll away from the chips it explains. The counts are computed once for the slider's
-        // note and for the chips below (M25.10's measurement caught the double cost).
-        let tag_counts = self.tag_counts();
-        self.threshold_block(ui, &tag_counts);
-
-        if short {
-            self.left_panel_scrolled(ui, show_card, show_faces, &tag_counts);
-        } else {
-            egui::ScrollArea::vertical()
-                .id_salt("left-scroll")
-                .auto_shrink([false, false])
-                .show(ui, |ui| {
-                    self.left_panel_scrolled(ui, show_card, show_faces, &tag_counts)
-                });
-        }
-    }
-
-    /// The catalog pill and its menu (M26.7, after `photocat_1`): one pill names the working
-    /// catalog and shows what it holds; a click opens the menu of the storage — every catalog, the
-    /// way to connect one and "Re-index". A click outside closes it, so the menu is reachable
-    /// without a pointer hovering in the right place.
-    fn catalog_block(&mut self, ui: &mut egui::Ui) {
-        let th = theme(ui);
-        let lang = self.settings.lang;
-        let name = match &self.catalog_scope {
-            Some(root) => catalog_name(root),
-            None => t(lang, "All catalogs").to_string(),
-        };
-        let (files, bytes) = self.catalog_facts_for(self.catalog_scope.as_deref());
-        let facts = catalog_facts_line(lang, files, bytes);
-        let width = ui.available_width();
-        let (rect, resp) =
-            ui.allocate_exact_size(egui::vec2(width, CATALOG_H), egui::Sense::click());
-        #[cfg(test)]
-        tests::note_target(
-            &i18n::fill(lang, "catalog: {}", std::slice::from_ref(&name)),
-            rect.intersect(ui.clip_rect()),
-        );
-        let hint = match &self.catalog_scope {
-            Some(root) => i18n::fill(
-                lang,
-                "the working catalog: {} — a click opens the menu of the storage",
-                std::slice::from_ref(root),
-            ),
-            None => t(
-                lang,
-                "the whole visible index — a click opens the menu of the storage",
-            )
-            .to_string(),
-        };
-        let resp = resp
-            .on_hover_text(hint)
-            .on_hover_cursor(egui::CursorIcon::PointingHand);
-        if ui.is_rect_visible(rect) {
-            let (fill, border) = if resp.hovered() {
-                (th.field, th.border_strong)
-            } else {
-                (th.card, th.border)
-            };
-            let radius = egui::CornerRadius::same(RADIUS_CARD as u8);
-            ui.painter().rect_filled(rect, radius, fill);
-            ui.painter().rect_stroke(
-                rect,
-                radius,
-                egui::Stroke::new(1.0, border),
-                egui::StrokeKind::Inside,
-            );
-            // The 28 px icon well: `folder_special` in the accent, as in the mock-up.
-            let well = egui::Rect::from_min_size(
-                rect.left_top() + egui::vec2(CATALOG_PAD, CATALOG_PAD),
-                egui::vec2(CATALOG_WELL, CATALOG_WELL),
-            );
-            let well_radius = egui::CornerRadius::same(RADIUS_CTRL as u8);
-            // The well is a step below the pill's own tone, so it stays visible while the pill
-            // lightens under the pointer.
-            ui.painter().rect_filled(well, well_radius, th.panel);
-            ui.painter().rect_stroke(
-                well,
-                well_radius,
-                egui::Stroke::new(1.0, th.border),
-                egui::StrokeKind::Inside,
-            );
-            paint_icon(ui.painter(), well.center(), 7.0, Icon::FolderSpecial, th.accent);
-            let text_x = well.right() + 8.0;
-            let chevron = egui::pos2(rect.right() - CATALOG_PAD - 7.0, rect.center().y);
-            let max_w = (chevron.x - 8.0 - text_x).max(10.0);
-            let name_line = caption_name(ui, &name, egui::FontId::monospace(12.0), th.text, max_w);
-            let facts_line =
-                caption_name(ui, &facts, egui::FontId::monospace(10.0), th.text_dim, max_w);
-            let top = rect.center().y - 14.0;
-            ui.painter()
-                .galley(egui::pos2(text_x, top), name_line, th.text);
-            ui.painter()
-                .galley(egui::pos2(text_x, top + 15.0), facts_line, th.text_dim);
-            paint_icon(ui.painter(), chevron, 5.0, Icon::ArrowDown, th.text_med);
-        }
-        let action = egui::Popup::menu(&resp)
-            .width(width)
-            .show(|ui| self.catalog_menu(ui))
-            .map(|r| r.inner)
-            .unwrap_or_default();
-        if action.any() {
-            // A chosen row closes the menu: it is a choice, not a panel to leave open.
-            egui::Popup::close_all(ui.ctx());
-        }
-        if let Some(scope) = action.pick {
-            self.set_catalog_scope(scope);
-        }
-        if let Some(root) = action.focus {
-            self.roots_focus = Some(root);
-            self.roots_open = true;
-        }
-        if let Some((root, on)) = action.switched {
-            self.switch_root(&root, on);
-        }
-        if action.connect {
-            self.roots_focus = None;
-            self.picker_open = true;
-            self.refresh_picker();
-        }
-        if action.reindex {
-            self.start_index();
-        }
-    }
-
-    /// The menu of the catalog pill: the header, "All catalogs" with the total, one row per root
-    /// with its count, a divider, "Connect a catalog…" and "Re-index" (M26.7). Every root row also
-    /// carries its settings: the gear opens the "Folders" dialog on that root, and a switched-off
-    /// catalog is turned on right here. It reads the state and returns what was pressed — the
-    /// actions are applied by `catalog_block`, after the menu is drawn.
-    fn catalog_menu(&self, ui: &mut egui::Ui) -> CatalogAction {
-        let lang = self.settings.lang;
-        let mut action = CatalogAction::default();
-        ui.spacing_mut().item_spacing = egui::vec2(4.0, 4.0);
-        ui.add_space(2.0);
-        caps_label(ui, t(lang, "Storage catalogs"));
-        ui.add_space(2.0);
-        hairline(ui);
-        ui.add_space(2.0);
-        let (files, bytes) = self.catalog_visible;
-        let all_facts = catalog_facts_line(lang, files, bytes);
-        let hint = i18n::fill(
-            lang,
-            "the whole visible index: {} — drop the scope",
-            std::slice::from_ref(&all_facts),
-        );
-        let all = CatalogRowInfo {
-            name: t(lang, "All catalogs").to_string(),
-            facts: all_facts.clone(),
-            off: false,
-            root: None,
-        };
-        if catalog_row(ui, self.catalog_scope.is_none(), &all, &hint, lang).clicked {
-            action.pick = Some(None);
-        }
-        for (root, files, bytes) in &self.catalog_facts {
-            let off = self.settings.root_off(root);
-            let facts = if off {
-                t(lang, "off").to_string()
-            } else {
-                catalog_facts_line(lang, *files, *bytes)
-            };
-            let mut hint = format!("{} · {}", root, facts);
-            if !Path::new(root).is_dir() {
-                hint.push_str(&i18n::fill(
-                    lang,
-                    " · this folder is not on disk: the rows stay until the index is cleaned",
-                    &[],
-                ));
-            }
-            hint.push_str(&i18n::fill(
-                lang,
-                " · a click shows this catalog alone; the gear opens its settings",
-                &[],
-            ));
-            let info = CatalogRowInfo {
-                name: catalog_name(root),
-                facts: facts.clone(),
-                off,
-                root: Some(root),
-            };
-            let row = catalog_row(
-                ui,
-                self.catalog_scope.as_deref() == Some(root.as_str()),
-                &info,
-                &hint,
-                lang,
-            );
-            if row.clicked {
-                action.pick = Some(Some(root.clone()));
-            }
-            if let Some(root) = row.settings {
-                action.focus = Some(root);
-            }
-            if let Some(root) = row.switched_on {
-                action.switched = Some((root, true));
-            }
-        }
-        ui.add_space(2.0);
-        hairline(ui);
-        ui.add_space(2.0);
-        if word_button(ui, Icon::CreateNewFolder, t(lang, "Connect a catalog…")).clicked() {
-            action.connect = true;
-        }
-        if word_button(ui, Icon::Sync, t(lang, "Re-index"))
-            .on_hover_text(t(lang, INDEX_HINT))
-            .clicked()
-        {
-            action.reindex = true;
-        }
-        action
-    }
-
-    /// The facts of one catalog or of the whole visible index: "86.4 GiB · 7 370 files" — the
-    /// second line of the pill and of every row of its menu (M26.7).
-    fn catalog_facts_for(&self, scope: Option<&str>) -> (usize, i64) {
-        match scope {
-            None => self.catalog_visible,
-            Some(root) => self
-                .catalog_facts
-                .iter()
-                .find(|(r, _, _)| r == root)
-                .map(|(_, n, b)| (*n, *b))
-                .unwrap_or((0, 0)),
-        }
-    }
-
-    /// A choice in the catalog menu (M26.7): the scope is a filter of the window, not a change of
-    /// the DB. The rows of the other roots leave the grid, the calendar, the trash, the faces and
-    /// every counter; a selection that no longer fits is cleared with the reason in the status.
-    fn set_catalog_scope(&mut self, scope: Option<String>) {
-        let scope = scope.filter(|s| self.roots.iter().any(|r| r == s));
-        if self.catalog_scope == scope {
-            return;
-        }
-        let had_pick = !self.picked.is_empty();
-        self.catalog_scope = scope;
-        self.reload();
-        let lang = self.settings.lang;
-        let (files, bytes) = self.catalog_facts_for(self.catalog_scope.as_deref());
-        let facts = catalog_facts_line(lang, files, bytes);
-        self.status = match &self.catalog_scope {
-            Some(root) => i18n::fill(
-                lang,
-                "catalog “{}”: {} — the DB is untouched",
-                &[catalog_name(root), facts],
-            ),
-            None => i18n::fill(lang, "all catalogs: {} — the DB is untouched", &[facts]),
-        };
-        if had_pick {
-            self.picked.clear();
-            self.pick_anchor = None;
-            let reason = t(lang, "the selection is cleared: the catalog changed");
-            self.status
-                .push_str(&i18n::fill(lang, " · {}", &[reason.to_string()]));
-        }
-        self.pick_scope = self.pick_scope_now();
-    }
-
-    /// Switch a catalog on or off from the menu (M26.1, M26.7): the same setting the folder list's
-    /// box writes. Switching off the catalog that is in scope clears the scope — an empty scope
-    /// would hide the whole window behind a switch that is about showing, not deleting.
-    fn switch_root(&mut self, root: &str, on: bool) {
-        let lang = self.settings.lang;
-        self.settings.set_root_off(root, !on);
-        self.save_settings();
-        if !on && self.catalog_scope.as_deref() == Some(root) {
-            self.catalog_scope = None;
-        }
-        self.reload();
-        let lang = if on { lang } else { self.settings.lang };
-        self.status = if on {
-            i18n::fill(
-                lang,
-                "{} is switched on again: the rows are back, nothing was read from disk",
-                &[root.to_string()],
-            )
-        } else {
-            i18n::fill(
-                lang,
-                "{} is switched off: its files are hidden from every view, the rows stay",
-                &[root.to_string()],
-            )
-        };
-    }
-
-    /// The scrolling part of the left panel: the tag cloud opens it, the years, the controls of the
-    /// screen, the model block and — in a narrow window — the file card (M25.6, M26.6).
-    fn left_panel_scrolled(
-        &mut self,
-        ui: &mut egui::Ui,
-        show_card: bool,
-        show_faces: bool,
-        tag_counts: &[usize],
-    ) {
-        let lang = self.settings.lang;
-        // The tag cloud opens the scrolling part (M25.6): the threshold above it is pinned,
-        // and the chips it cuts stand right under it. It is the filter of the grid only,
-        // but the model block follows on every screen, so the cloud keeps its place.
-        if embed::model_present(&self.settings) {
-            ui.add_space(2.0);
-            self.tags_heading(ui);
-            self.tag_chips(ui, tag_counts);
-            ui.add_space(4.0);
-            hairline(ui);
-        }
-        // The years follow the cloud (M25.6 undoes the M22.3 order on purpose): a click
-        // narrows the date filter to one year. They are drawn on the grid and the calendar
-        // only — other screens have a context of their own (groups, faces, the trash).
-        let years = self.year_counts();
-        if matches!(self.view, View::Grid | View::Calendar) && !years.is_empty() {
-            nav_section(ui, t(lang, "YEARS"));
-            self.years_block(ui, &years);
-            hairline(ui);
-        }
-        // The People screen keeps its settings on its page (M26.14), and the duplicates screen
-        // followed it (M26.18): the panel draws no settings of these screens. A narrow window
-        // keeps the list of face groups here, the wide one draws it in the right panel (M22.26).
-        if self.view == View::Faces && show_faces {
-            self.face_groups_block(ui);
-        }
-        self.model_block(ui);
-        if show_card {
-            ui.add_space(8.0);
-            hairline(ui);
-            self.file_card(ui, self.selected);
-        }
-    }
-
-    /// The years of the archive as a wrapped cloud (M25.2): the five newest as 18 px chips and,
-    /// when the index holds older years, a sixth "…" chip that filters exactly those older years.
-    /// No number is drawn inside a chip — the count lives in the hint — and "All years" is the way
-    /// back, drawn only while a pick is on, so the panel spends no room on an empty filter.
-    fn years_block(&mut self, ui: &mut egui::Ui, years: &[(String, usize)]) {
-        let lang = self.settings.lang;
-        const CLOUD: usize = 5;
-        let cloud = &years[..years.len().min(CLOUD)];
-        let older = (years.len() > CLOUD).then(|| {
-            let bound = years[CLOUD - 1].0.clone();
-            let count: usize = years[CLOUD..].iter().map(|(_, n)| *n).sum();
-            (bound, count)
-        });
-        let mut set: Option<Option<YearPick>> = None;
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = egui::vec2(4.0, 4.0);
-            if self.year_filter.is_some()
-                && year_chip(ui, t(lang, "All years"), false)
-                    .on_hover_text(t(lang, "clear the year filter"))
-                    .clicked()
-            {
-                set = Some(None);
-            }
-            for (year, count) in cloud {
-                let pick = YearPick::Year(year.clone());
-                let selected = self.year_filter.as_ref() == Some(&pick);
-                let hint = format!("{year} · {}", i18n::count(lang, *count, "file"));
-                if year_chip(ui, year, selected)
-                    .on_hover_text(hint)
-                    .clicked()
-                {
-                    // A second click on the picked year clears it: a toggle, as a chip behaves.
-                    set = Some(if selected { None } else { Some(pick) });
-                }
-            }
-            if let Some((bound, count)) = &older {
-                let pick = YearPick::Older(bound.clone());
-                let selected = self.year_filter.as_ref() == Some(&pick);
-                let hint = i18n::fill(
-                    lang,
-                    "older than {} · {}",
-                    &[bound.clone(), i18n::count(lang, *count, "file")],
-                );
-                let hint = format!("{hint} · {}", years_range(years, CLOUD));
-                if year_chip(ui, "…", selected)
-                    .on_hover_text(hint)
-                    .clicked()
-                {
-                    set = Some(if selected { None } else { Some(pick) });
-                }
-            }
-        });
-        if let Some(pick) = set {
-            self.set_year(pick);
-        }
-    }
-
-    /// The years of the index with the number of files: the newest first, every year of the
-    /// archive — the cloud takes the five newest and knows whether the rest exists (M25.2). A
-    /// file without a date belongs to no year and is not counted.
-    fn year_counts(&self) -> Vec<(String, usize)> {
-        let mut map: BTreeMap<String, usize> = BTreeMap::new();
-        for r in &self.items {
-            let Some(year) = r.taken_at.as_deref().and_then(|d| d.get(0..4)) else {
-                continue;
-            };
-            if year.len() == 4 && year.bytes().all(|b| b.is_ascii_digit()) {
-                *map.entry(year.to_string()).or_default() += 1;
-            }
-        }
-        let mut out: Vec<(String, usize)> = map.into_iter().collect();
-        out.sort_by(|a, b| b.0.cmp(&a.0));
-        out
-    }
-
-    /// A year or "the older years" clicked in the panel: the filter is its own (`year_filter`),
-    /// so a typed path/date word survives the click (M25.2, M25.3). A semantic search and the
-    /// text snippets are dropped — a year is a date, not words.
-    fn set_year(&mut self, pick: Option<YearPick>) {
-        self.year_filter = pick;
-        self.semantic_hits = None;
-        self.ocr_snippets.clear();
-    }
-
-    /// The list of groups as a block: a wide window draws it in the right panel, a narrow one keeps
-    /// it here, in the left panel (M22.26, M26.14).
-    fn face_groups_block(&mut self, ui: &mut egui::Ui) {
-        let lang = self.settings.lang;
-        block(ui, |ui| {
-            ui.label(
-                egui::RichText::new(t(lang, "Groups"))
-                    .size(11.0)
-                    .color(dim(ui)),
-            );
-            ui.add_space(4.0);
-            egui::ScrollArea::vertical()
-                .id_salt("face-clusters")
-                .max_height(220.0)
-                .show(ui, |ui| self.face_list_rows(ui));
-        });
-    }
-
-    /// The rows of the group list: "All people", then every group with a tick for the "all
-    /// together" search and the best face of the group as its icon (M22.26).
-    fn face_list_rows(&mut self, ui: &mut egui::Ui) {
-        let lang = self.settings.lang;
-        // The "all together" search needs two groups: with fewer marked it is simply off, so the
-        // switch can never claim a search that is not there (M26.14).
-        if self.face_picked_clusters.len() < 2 {
-            self.face_together = false;
-        }
-        let clusters = self.face_clusters.clone();
-        // The faces are ordered by quality, so the first one of a group is its icon.
-        let mut best: HashMap<i64, (i64, Option<String>)> = HashMap::new();
-        for f in &self.face_views {
-            if let Some(cid) = f.cluster_id {
-                best.entry(cid).or_insert((f.id, f.thumb.clone()));
-            }
-        }
-        // The quarantine stands above the groups (M26.17): the proposals need an answer, and a
-        // face that waits here is not in any group yet. The row is always there — zero is a number
-        // too, and the empty list explains how proposals appear.
-        let quarantine = self.face_proposals.len();
-        if ui
-            .selectable_label(
-                self.face_quarantine,
-                format!("{} · {}", t(lang, "Quarantine"), quarantine),
-            )
-            .on_hover_text(t(
-                lang,
-                "faces that resemble a person you named; nothing has joined a group until you confirm",
-            ))
-            .clicked()
-        {
-            self.face_quarantine = true;
-            self.face_selected_cluster = None;
-            self.face_label_input.clear();
-        }
-        if ui
-            .selectable_label(
-                !self.face_quarantine && self.face_selected_cluster.is_none(),
-                format!("{} · {}", t(lang, "All people"), self.face_faces),
-            )
-            .clicked()
-        {
-            self.face_quarantine = false;
-            self.face_selected_cluster = None;
-            self.face_label_input.clear();
-        }
-        for c in clusters {
-            let label = if c.label.is_empty() {
-                t(lang, "no name").to_string()
-            } else {
-                c.label.clone()
-            };
-            ui.horizontal(|ui| {
-                let mut mark = self.face_picked_clusters.contains(&c.id);
-                if ui
-                    .checkbox(&mut mark, "")
-                    .on_hover_text(t(lang, "mark the group for the “all together” search"))
-                    .changed()
-                {
-                    if mark {
-                        self.face_picked_clusters.insert(c.id);
-                    } else {
-                        self.face_picked_clusters.remove(&c.id);
-                    }
-                }
-                let (face_id, thumb) = best
-                    .get(&c.id)
-                    .map(|(id, thumb)| (Some(*id), thumb.as_deref()))
-                    .unwrap_or((None, None));
-                self.face_avatar(ui, face_id, thumb, 20.0);
-                let line = format!(
-                    "{label} · {}",
-                    i18n::count(lang, c.photos as usize, "photo")
-                );
-                if ui
-                    .selectable_label(
-                        !self.face_quarantine && self.face_selected_cluster == Some(c.id),
-                        line,
-                    )
-                    .clicked()
-                {
-                    self.face_quarantine = false;
-                    self.face_selected_cluster = Some(c.id);
-                    self.face_label_input = c.label;
-                }
-            });
-        }
-    }
-
-    /// The icon of a group row: its best face. The texture goes to the same cache the tiles use;
-    /// a group without a crop keeps the face glyph (M22.26).
-    fn face_avatar(
-        &mut self,
-        ui: &mut egui::Ui,
-        face_id: Option<i64>,
-        thumb: Option<&str>,
-        size: f32,
-    ) {
-        let (rect, _) = ui.allocate_exact_size(egui::vec2(size, size), egui::Sense::hover());
-        let Some(face_id) = face_id else {
-            paint_icon(ui.painter(), rect.center(), size * 0.30, Icon::Face, dim(ui));
-            return;
-        };
-        if !self.face_textures.contains_key(&face_id) && !self.face_missing.contains(&face_id) {
-            let dir = db::cache_dir().join("faces");
-            match thumb.and_then(|rel| {
-                load_texture(ui.ctx(), &dir.join(rel), &format!("face{face_id}"))
-            }) {
-                Some(t) => {
-                    self.face_textures.insert(face_id, t);
-                }
-                None => {
-                    self.face_missing.insert(face_id);
-                }
-            }
-        }
-        match self.face_textures.get(&face_id) {
-            Some(t) => {
-                ui.painter().with_clip_rect(rect).image(
-                    t.id(),
-                    fit_rect(rect, t.size_vec2()),
-                    egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
-                    egui::Color32::WHITE,
-                );
-            }
-            None => paint_icon(ui.painter(), rect.center(), size * 0.30, Icon::Face, dim(ui)),
-        }
-    }
-
-    /// The right panel of the "People" screen: the list of groups, not the card of a file (M22.26).
-    fn faces_panel(&mut self, ui: &mut egui::Ui) {
-        panel_edge(ui, true);
-        let lang = self.settings.lang;
-        let th = theme(ui);
-        // The same 44 px header band as the details panel, with the face glyph instead of "File
-        // details" and no "×": this list is the screen's content, it does not open or close.
-        let w = ui.available_width();
-        let (band, _) = ui.allocate_exact_size(egui::vec2(w, PANEL_HEAD_H), egui::Sense::hover());
-        ui.painter().rect_filled(band, 0.0, th.card);
-        ui.painter().hline(
-            band.x_range(),
-            band.bottom() - 0.5,
-            egui::Stroke::new(1.0, th.border),
-        );
-        ui.scope_builder(
-            egui::UiBuilder::new().max_rect(band.shrink2(egui::vec2(PANEL_PAD, 0.0))),
-            |ui| {
-                ui.horizontal_centered(|ui| {
-                    icon_mark(ui, Icon::Face, 14.0);
-                    ui.label(
-                        egui::RichText::new(t(lang, "Groups"))
-                            .size(12.0)
-                            .strong(),
-                    );
-                });
-            },
-        );
-        egui::ScrollArea::vertical()
-            .id_salt("face-groups")
-            .auto_shrink([false, false])
-            .show(ui, |ui| {
-                egui::Frame::NONE
-                    .inner_margin(egui::Margin::same(PANEL_PAD as i8))
-                    .show(ui, |ui| self.face_list_rows(ui));
-            });
-    }
-
-    /// The model block: the state, "Compute tags", the filter by tag.
-    fn model_block(&mut self, ui: &mut egui::Ui) {
-        let lang = self.settings.lang;
-        block(ui, |ui| {
-            ui.label(
-                egui::RichText::new(t(lang, "AI model"))
-                    .size(11.0)
-                    .color(dim(ui)),
-            );
-            ui.add_space(2.0);
-            if embed::model_present(&self.settings) {
-                let entry = embed::active_entry(&self.settings);
-                ui.label(
-                    egui::RichText::new(format!(
-                        "{} · {}",
-                        t(lang, entry.title),
-                        db::human_in(lang, embed::model_bytes_in(&self.settings.models_dir, entry))
-                    ))
-                    .size(11.0)
-                    .color(dim(ui)),
-                );
-                let defs = self.tag_defs.iter().filter(|d| d.enabled).count().max(1);
-                let hint = match lang {
-                    i18n::Lang::En => format!(
-                        "run CLIP locally over the previews: {defs} approximate categories; \
-                         look for a specific thing with free-word semantic search; \
-                         nothing is sent anywhere"
-                    ),
-                    i18n::Lang::Ru => i18n::fill(
-                        lang,
-                        "run CLIP locally over the previews: {} approximate categories; look for the thing you need with a word search; nothing is sent anywhere",
-                        &[self.tag_defs.iter().filter(|d| d.enabled).count().to_string()],
-                    ),
-                };
-                if ui
-                    .add_enabled(
-                        self.embed_rx.is_none(),
-                        WordButton::new(Icon::AutoAwesome, t(lang, "Compute tags")),
-                    )
-                    .on_hover_text(hint)
-                    .clicked()
-                {
-                    self.start_embed();
-                }
-                let tagged = self
-                    .items
-                    .iter()
-                    .filter(|r| {
-                        self.tags.get(&r.id).is_some_and(|t| {
-                            embed::confident_tag_with(
-                                t,
-                                self.settings.tag_show,
-                                self.settings.tag_margin,
-                            )
-                            .is_some()
-                        })
-                    })
-                    .count();
-                ui.label(
-                    egui::RichText::new(format!(
-                        "{} {tagged}",
-                        t(lang, "with a confident tag:")
-                    ))
-                    .size(11.0)
-                    .color(dim(ui)),
-                );
-                let free = i18n::fill(
-                    lang,
-                    "a free word search understands any words, not only the {} tags",
-                    &[defs.to_string()],
-                );
-                ui.label(
-                    egui::RichText::new(free).size(11.0).color(dim(ui)),
-                );
-                if let Some(hits) = &self.semantic_hits {
-                    ui.label(
-                        egui::RichText::new(format!(
-                            "{}: {}",
-                            t(lang, "search"),
-                            i18n::count(
-                                lang,
-                                hits.len(),"file")
-                        ))
-                        .size(11.0)
-                        .color(dim(ui)),
-                    );
-                }
-            } else {
-                ui.label(
-                    egui::RichText::new(t(lang, "model not downloaded"))
-                        .size(11.0)
-                        .color(dim(ui)),
-                );
-            }
-            // The model's path, size limit and choice live in "Settings → AI model" only (M25.6):
-            // the panel keeps the state and the pass, not a second settings screen.
-        });
-    }
-
-    /// The tag threshold, pinned in the left panel above the scroll (M25.6): the slider, its
-    /// percentage and the two notes about it. It cuts the tag cloud that scrolls below, so the two
-    /// must not leave each other.
-    fn threshold_block(&mut self, ui: &mut egui::Ui, counts: &[usize]) {
-        let lang = self.settings.lang;
-        ui.add_space(4.0);
-        ui.label(
-            egui::RichText::new(t(lang, "Filter threshold"))
-                .size(11.0)
-                .color(dim(ui)),
-        );
-        self.tag_filter_slider(ui);
-        if !self.tags.is_empty() && counts.iter().all(|n| *n == 0) {
-            ui.label(
-                egui::RichText::new(t(
-                    lang,
-                    "no tag passes the threshold — lower the slider",
-                ))
-                .size(11.0)
-                .color(dim(ui)),
-            );
-        }
-        ui.add_space(4.0);
-    }
-
     /// The "Text on photos" pane (M25.13): the tesseract program, the state of the recognized text and
     /// the pass itself — the left panel stopped carrying a feature used once a month.
     fn settings_text(&mut self, ui: &mut egui::Ui) {
@@ -8461,7 +6370,7 @@ impl App {
         }
     }
 
-    /// The right panel: details and actions for the selected file, in the composition of    /// The right panel: details and actions for the selected file, in the composition of
+    /// The right panel: details and actions for the selected file, in the composition of
     /// `photocat_12` (M22.16): a 44 px header band closed by a line and the card below it.
     fn details_panel(&mut self, ui: &mut egui::Ui) {
         panel_edge(ui, true);
@@ -8512,7 +6421,7 @@ impl App {
     /// The file card: a preview, metadata, tags and text. One for the whole interface:
     /// the right panel, the narrow window and the inspector of the full screen call it (M22.7).
     /// The mock-up keeps 12 px of air around it, so no block touches the panel's lines (M22.16).
-    fn file_card(&mut self, ui: &mut egui::Ui, shown: Option<i64>) {
+    pub(crate) fn file_card(&mut self, ui: &mut egui::Ui, shown: Option<i64>) {
         egui::Frame::NONE
             .inner_margin(egui::Margin::same(PANEL_PAD as i8))
             .show(ui, |ui| self.file_card_content(ui, shown));
@@ -10990,7 +8899,7 @@ impl App {
     }
 
     /// The current set of files the selection lives in (M18).
-    fn pick_scope_now(&self) -> PickScope {
+    pub(crate) fn pick_scope_now(&self) -> PickScope {
         PickScope {
             view: self.view,
             query: self.query.trim().to_lowercase(),
@@ -11229,7 +9138,7 @@ impl App {
 
     /// Whether this file has no preview (M25.4): either the index never built one, or the preview
     /// it names is no longer on disk.
-    fn has_no_preview(&self, r: &db::FileRow) -> bool {
+    pub(crate) fn has_no_preview(&self, r: &db::FileRow) -> bool {
         r.thumb.is_none() || self.previews_missing.contains(&r.id)
     }
 
@@ -11249,200 +9158,7 @@ impl App {
             .collect();
     }
 
-    /// Whether the tag filter holds this tag (M25.1).
-    fn tag_picked(&self, tag: &str) -> bool {
-        self.tag_filters.iter().any(|t| t == tag)
-    }
-
-    /// A click on a tag: it joins the filter, a second click removes it. The set stays sorted, so
-    /// the chips row and the panel draw the picked tags in one order (M25.1).
-    fn toggle_tag(&mut self, tag: &str) {
-        match self.tag_filters.iter().position(|t| t == tag) {
-            Some(i) => {
-                self.tag_filters.remove(i);
-            }
-            None => {
-                self.tag_filters.push(tag.to_string());
-                self.tag_filters.sort();
-                self.tag_filters.dedup();
-            }
-        }
-    }
-
-    fn clear_tag_filters(&mut self) {
-        self.tag_filters.clear();
-    }
-
-    /// The "Tags" heading of the cloud and the reset beside it (M25.1): the bare 20 px target
-    /// stands where the filter is set and is drawn only while something is picked — the folder
-    /// block's "+" pattern, so an empty filter spends no room on a reset.
-    fn tags_heading(&mut self, ui: &mut egui::Ui) {
-        let lang = self.settings.lang;
-        let mut reset = false;
-        ui.horizontal(|ui| {
-            caps_label(ui, t(lang, "Tags"));
-            if !self.tag_filters.is_empty() {
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if icon_button(ui, Icon::Close, 20.0, t(lang, "reset the tag filter")).clicked()
-                    {
-                        reset = true;
-                    }
-                });
-            }
-        });
-        if reset {
-            self.clear_tag_filters();
-        }
-    }
-
-    /// The tags as chips (M22.3): the word with the count of photos after a middle dot, the
-    /// picked one in the accent, a click adds the tag to the filter and a second click removes it
-    /// (M25.1). The dictionary does not need a menu; the count next to a word honestly says
-    /// "zero" before a click. The counts come from the caller, so one frame computes them once.
-    fn tag_chips(&mut self, ui: &mut egui::Ui, counts: &[usize]) {
-        let lang = self.settings.lang;
-        let labels = self.tag_labels();
-        let mut own_tags: Vec<String> = self.user_tags.values().flatten().cloned().collect();
-        own_tags.sort();
-        own_tags.dedup();
-        let mut clicked: Vec<String> = Vec::new();
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = egui::vec2(4.0, 4.0);
-            for (label, n) in labels.iter().zip(counts) {
-                let chosen = self.tag_filters.iter().any(|t| t == label);
-                let text = format!("{} · {n}", i18n::word(lang, label));
-                if tag_chip(ui, &text, chosen) {
-                    clicked.push(label.clone());
-                }
-            }
-            for label in &own_tags {
-                let chosen = self.tag_filters.iter().any(|t| t == label);
-                let n = self
-                    .user_tags
-                    .values()
-                    .filter(|tags| tags.iter().any(|t| t == label))
-                    .count();
-                let text = format!("{}: {label} · {n}", t(lang, "mine"));
-                if tag_chip(ui, &text, chosen) {
-                    clicked.push(label.clone());
-                }
-            }
-        });
-        for tag in clicked {
-            self.toggle_tag(&tag);
-        }
-    }
-
-    /// The cut-off threshold in the filter is a percentile over the chosen tag (ADR 0032).
-    /// 100% is the strongest photo of this tag, 0% all of them, 70% the top 30%.
-    fn tag_filter_slider(&mut self, ui: &mut egui::Ui) {
-        let lang = self.settings.lang;
-        if self.tags.is_empty() {
-            ui.label(
-                egui::RichText::new(t(
-                    lang,
-                    "tags are not computed yet — press “Compute tags”",
-                ))
-                .size(11.0)
-                .color(dim(ui)),
-            );
-            return;
-        }
-        let mut pct = self.settings.tag_show_pct;
-        let r = ui
-            .add(
-                egui::Slider::new(&mut pct, 0..=100)
-                    .custom_formatter(|v, _| format!("{v:.0}%")),
-            )
-            .on_hover_text(t(
-                lang,
-                "100% — the strongest photo of this tag, 0% — all; 70% — the top 30%. The cloud below counts the photos that pass this cut, tag by tag",
-            ));
-        if r.changed() {
-            self.settings.tag_show_pct = pct;
-        }
-        if r.drag_stopped() || r.lost_focus() {
-            self.save_settings();
-        }
-        if self.tags.len() < 100 {
-            let few = i18n::fill(lang, "few tags ({} files) — the percentile is noisy, the raw threshold {} is used", &[self.tags.len().to_string(), format!("{:.2}", self.settings.tag_show)]);
-            ui.label(egui::RichText::new(few).size(11.0).color(dim(ui)));
-        }
-    }
-
-    /// The raw threshold for a tag at the current percentile. On a small folder the
-    /// percentile is noisy, so the raw confident-tag threshold applies there.
-    /// The dictionary may set a minimum percentile for a single tag (M15.4).
-    fn tag_threshold(&self, tag: &str) -> f32 {
-        if self.tags.len() < 100 {
-            return self.settings.tag_show;
-        }
-        let pct = self
-            .tag_defs
-            .iter()
-            .find(|d| d.label == tag)
-            .map(|d| self.settings.tag_show_pct.max(d.min_percentile))
-            .unwrap_or(self.settings.tag_show_pct);
-        self.tag_dists
-            .get(tag)
-            .and_then(|d| embed::percentile_threshold(d, pct))
-            .unwrap_or(self.settings.tag_show)
-    }
-
-    /// The percentile of a tag weight in the index: 100 is the strongest photo of this tag.
-    /// Not shown on a small folder (it is noisy there), only the weight remains.
-    fn tag_percentile(&self, tag: &str, score: f32) -> Option<u32> {
-        if self.tags.len() < 100 {
-            return None;
-        }
-        let d = self.tag_dists.get(tag)?;
-        score_percentile(d, score)
-    }
-
-    /// The labels for the filter: the enabled tags of the dictionary in order, then the old
-    /// labels that are no longer in the dictionary — so computed tags do not disappear.
-    fn tag_labels(&self) -> Vec<String> {
-        let mut out: Vec<String> = self
-            .tag_defs
-            .iter()
-            .filter(|d| d.enabled)
-            .map(|d| d.label.clone())
-            .collect();
-        for scores in self.tags.values() {
-            for (tag, _) in scores {
-                if !out.iter().any(|l| l == tag) {
-                    out.push(tag.clone());
-                }
-            }
-        }
-        out
-    }
-
-    /// How many photos per tag of the dictionary at its percentile threshold: the number next
-    /// to a tag honestly says "zero" instead of surprising after a click.
-    fn tag_counts(&self) -> Vec<usize> {
-        let labels = self.tag_labels();
-        let mut counts = vec![0usize; labels.len()];
-        // One threshold per label, computed once: `tag_threshold` is not free, and the counts are
-        // read every frame by the pinned threshold and the cloud.
-        let index: HashMap<&str, (usize, f32)> = labels
-            .iter()
-            .enumerate()
-            .map(|(i, label)| (label.as_str(), (i, self.tag_threshold(label))))
-            .collect();
-        for scores in self.tags.values() {
-            for (tag, score) in scores {
-                if let Some(&(i, threshold)) = index.get(tag.as_str())
-                    && *score >= threshold
-                {
-                    counts[i] += 1;
-                }
-            }
-        }
-        counts
-    }
-
-    fn start_embed(&mut self) {
+    pub(crate) fn start_embed(&mut self) {
         let lang = self.settings.lang;
         if self.embed_rx.is_some() {
             return;
@@ -11503,7 +9219,7 @@ impl App {
         });
     }
 
-    fn start_search(&mut self) {
+    pub(crate) fn start_search(&mut self) {
         let lang = self.settings.lang;
         let q = self.semantic_query.trim().to_string();
         if q.is_empty() {
@@ -11737,7 +9453,7 @@ impl App {
         });
     }
 
-    fn start_index(&mut self) {
+    pub(crate) fn start_index(&mut self) {
         let roots = self.roots.clone();
         self.index_roots(roots);
     }
@@ -11856,7 +9572,7 @@ impl App {
 
 /// A face tile: the same metric as a file (150×150 + a caption), but the frame is an aligned
 /// face rather than a file preview. So it has its own texture loading, not `draw_cell`.
-struct FaceCells {
+pub(super) struct FaceCells {
     textures: HashMap<i64, egui::TextureHandle>,
     missing: HashSet<i64>,
     dir: PathBuf,
@@ -11877,7 +9593,7 @@ struct FaceCells {
 /// quarantine they confirm and turn down. The tile itself — the crop, the date, the score and the
 /// card — is the same one, so a face looks the same everywhere.
 #[derive(Clone, Copy)]
-enum FaceTile<'a> {
+pub(super) enum FaceTile<'a> {
     Group { can_split: bool },
     Quarantine { target: &'a str, similarity: f32 },
 }
@@ -12122,7 +9838,7 @@ fn version_number(line: &str, tool: tools::Tool) -> String {
 
 /// A weight percentile over a descending distribution: the share of photos with a lower weight.
 /// The strongest photo of a tag is 100 (after rounding), the weakest 0.
-fn score_percentile(sorted_desc: &[f32], score: f32) -> Option<u32> {
+pub(super) fn score_percentile(sorted_desc: &[f32], score: f32) -> Option<u32> {
     if sorted_desc.is_empty() {
         return None;
     }
@@ -12958,22 +10674,6 @@ fn list_meta_px(tile: f32) -> f32 {
     10.0 + 2.0 * ((tile.clamp(100.0, 260.0) - 100.0) / 160.0)
 }
 
-/// The tooltip of the "Tiles" slider says what it scales in the current view: the width of
-/// the tile frame, the row height or the list row.
-fn tile_hint(style: db::CellStyle) -> &'static str {
-    match style {
-        db::CellStyle::Tiles => {
-            "tile size (a tile: frame width, rows: row height), 100–260 px"
-        }
-        db::CellStyle::Rows => {
-            "row height: the tile width follows the frame's proportion, 100–260 px"
-        }
-        db::CellStyle::List => {
-            "list row size: height, thumbnail and caption size, 100–260 px"
-        }
-    }
-}
-
 /// The caption date of a file: `YYYY-MM-DD HH:MM`, or only `HH:MM` in a day strip of the
 /// calendar, where the date is the same for every row (M22.5). A file without a time keeps its
 /// date: an empty caption would say nothing.
@@ -13163,7 +10863,7 @@ fn draw_flow(ui: &mut egui::Ui, ctx: &egui::Context, cs: &mut Cells, files: &[&F
 
 /// The file name of a tile caption on one line: the band is 22 px, so a long name is cut with an
 /// ellipsis instead of wrapping its first line over the preview (found while checking M22.3).
-fn caption_name(
+pub(super) fn caption_name(
     ui: &egui::Ui,
     name: &str,
     font: egui::FontId,
@@ -14153,7 +11853,7 @@ impl eframe::App for App {
 
         // M26.6: the ribbon reads and writes a copy of the grid's look — the tiles' cache below has
         // already borrowed `App`, and the copy is applied to the settings after the frame.
-        let mut ribbon = RibbonState {
+        let mut ribbon_state = RibbonState {
             cell_style: self.settings.cell_style,
             sort: self.settings.grid_sort,
             layout: self.settings.grid_layout,
@@ -14167,74 +11867,21 @@ impl eframe::App for App {
                 .inner_margin(egui::Margin::symmetric(12, 6))
                 .show(ui, |ui| {
             // The content ribbon — one 44 px row, the mock-up's `h-11`: the view name and its
-            // facts on the left, the controls of the view on the right (M22.19). Before this the
-            // heading, the controls and the chips took three rows of the panel. M26.6: the row is
-            // measured before it is drawn, and the title never runs under a control — the layout
-            // switch leaves for the "Sort" menu when the full group does not fit, and the controls
-            // take a second row when even the smaller group does not. The numbers are measured, not
-            // guessed: a fixed breakpoint broke on the longer Russian words.
+            // facts on the left, the controls of the view on the right (M22.19). M26.6: the row is
+            // measured before it is drawn, and the title never runs under a control. The body lives
+            // in `ui/shell/ribbon.rs` (M27.6).
             let album_scope_now = view == View::Albums && album_selected.is_some();
-            let room = ui.available_width();
-            let title_room = ribbon_title_width(ui, &title, &count);
-            let tight = room
-                < title_room
-                    + ribbon_controls_width(ui, view, lang, album_scope_now, searching, false, true)
-                    + RIBBON_ROW_GAP;
-            let two_rows = room
-                < title_room
-                    + ribbon_controls_width(ui, view, lang, album_scope_now, searching, tight, false)
-                    + RIBBON_ROW_GAP;
-            if two_rows {
-                ui.allocate_ui_with_layout(
-                    egui::vec2(ui.available_width(), HEAD_ROW_H),
-                    egui::Layout::left_to_right(egui::Align::Center),
-                    |ui| {
-                        ui.label(egui::RichText::new(title).size(18.0).strong());
-                        ui.label(num(ui, count, 12.0).color(dim(ui)));
-                    },
-                );
-                ui.add_space(2.0);
-                ui.horizontal_wrapped(|ui| {
-                    ui.spacing_mut().item_spacing.x = 6.0;
-                    ribbon_controls(
-                        ui,
-                        view,
-                        lang,
-                        album_scope_now,
-                        searching,
-                        tight,
-                        &mut ribbon,
-                    );
-                });
-            } else {
-                ui.allocate_ui_with_layout(
-                    egui::vec2(ui.available_width(), RIBBON_H),
-                    egui::Layout::left_to_right(egui::Align::Center),
-                    |ui| {
-                        ui.label(egui::RichText::new(title).size(18.0).strong());
-                        ui.label(num(ui, count, 12.0).color(dim(ui)));
-                        ui.with_layout(
-                            egui::Layout::right_to_left(egui::Align::Center),
-                            |ui| {
-                                ui.spacing_mut().item_spacing.x = 6.0;
-                                ribbon_controls(
-                                    ui,
-                                    view,
-                                    lang,
-                                    album_scope_now,
-                                    searching,
-                                    tight,
-                                    &mut ribbon,
-                                );
-                            },
-                        );
-                    },
-                );
-            }
-            if matches!(view, View::Grid | View::Calendar | View::Albums) && chips.any() {
-                ui.add_space(2.0);
-                clear_chips = draw_filter_chips(ui, &chips);
-            }
+            clear_chips = ribbon(
+                ui,
+                view,
+                lang,
+                &title,
+                &count,
+                album_scope_now,
+                searching,
+                &chips,
+                &mut ribbon_state,
+            );
             ui.add_space(2.0);
             ui.separator();
             match view {
@@ -15940,93 +13587,18 @@ impl eframe::App for App {
             View::Integrity => {}
             }
             // The selection bar of the mock-up: a floating pill at the bottom edge of the grid,
-            // where the eye is after picking a tile (M22.19). The count and the volume are its
-            // left part; "Select all" and "Clear selection" are the actions the grid has.
-            if chips.pickable && chips.picked > 0 {
-                let picked_text = i18n::fill(
-                    lang,
-                    "{} selected · {}",
-                    &[
-                        chips.picked.to_string(),
-                        db::human_in(lang, chips.picked_bytes).to_string(),
-                    ],
-                );
-                let all = WordButton::small(Icon::Check, i18n::select_all(lang, visible.len()));
-                let clear = WordButton::small(Icon::Close, t(lang, "Clear selection"));
-                // M22.20: with albums around, the bar also carries the way into them — the one
-                // action of the bar that changes data, and it changes rows only.
-                let add = WordButton::small(
-                    Icon::Add,
-                    i18n::fill(
-                        lang,
-                        "Add to an album… ({})",
-                        &[chips.picked.to_string()],
-                    ),
-                );
-                let add_w = if albums.is_empty() {
-                    0.0
-                } else {
-                    add.size(ui).0 + 6.0
-                };
-                let w = 12.0 + 6.0 + 6.0 + mono_width(ui, &picked_text, 11.0) + 12.0 + 1.0 + 12.0
-                    + add_w
-                    + all.size(ui).0
-                    + 6.0
-                    + clear.size(ui).0
-                    + 12.0;
-                let view_rect = ui.max_rect();
-                let pos = egui::pos2(
-                    view_rect.center().x - w * 0.5,
-                    view_rect.bottom() - 12.0 - 32.0,
-                );
-                let bar = egui::Rect::from_min_size(pos, egui::vec2(w, 32.0));
-                ui.scope_builder(egui::UiBuilder::new().max_rect(bar), |ui| {
-                        egui::Frame::new()
-                            .fill(theme(ui).card)
-                            .stroke(egui::Stroke::new(1.0, theme(ui).border_strong))
-                            .corner_radius(egui::CornerRadius::same(RADIUS_CARD as u8))
-                            .inner_margin(egui::Margin::symmetric(12, 6))
-                            .show(ui, |ui| {
-                                ui.horizontal(|ui| {
-                                    ui.spacing_mut().item_spacing.x = 6.0;
-                                    let (dot, _) = ui.allocate_exact_size(
-                                        egui::vec2(6.0, 6.0),
-                                        egui::Sense::hover(),
-                                    );
-                                    ui.painter()
-                                        .circle_filled(dot.center(), 3.0, theme(ui).accent);
-                                    ui.label(num(ui, picked_text, 11.0).color(theme(ui).accent));
-                                    ui.add_space(6.0);
-                                    hairline_vertical(ui);
-                                    ui.add_space(6.0);
-                                    if !albums.is_empty()
-                                        && ui
-                                            .add(add)
-                                            .on_hover_text(t(
-                                                lang,
-                                                "put the marked photos into an album; the files on disk stay untouched",
-                                            ))
-                                            .clicked()
-                                    {
-                                        album_pick_request = true;
-                                    }
-                                    if ui
-                                        .add(all)
-                                        .on_hover_text(t(lang, "marks everything visible now; Ctrl+A does the same"))
-                                        .clicked()
-                                    {
-                                        clear_chips.pick_all = true;
-                                    }
-                                    if ui
-                                        .add(clear)
-                                        .on_hover_text(t(lang, "clears the selection in this grid; Esc does the same"))
-                                        .clicked()
-                                    {
-                                        clear_chips.clear_pick = true;
-                                    }
-                                });
-                            });
-                });
+            // where the eye is after picking a tile (M22.19). The body lives in
+            // `ui/shell/selection.rs` (M27.6); the presses are applied here.
+            if let Some(press) = selection_bar(ui, lang, &chips, visible.len(), albums.is_empty()) {
+                if press.add_album {
+                    album_pick_request = true;
+                }
+                if press.pick_all {
+                    clear_chips.pick_all = true;
+                }
+                if press.clear_pick {
+                    clear_chips.clear_pick = true;
+                }
             }
                 });
         });
@@ -16112,10 +13684,10 @@ impl eframe::App for App {
             }
         }
         // The ribbon's copy of the look of the grid reaches the settings once the frame is over.
-        if ribbon.changed {
-            self.settings.cell_style = ribbon.cell_style;
-            self.settings.grid_sort = ribbon.sort;
-            self.settings.grid_layout = ribbon.layout;
+        if ribbon_state.changed {
+            self.settings.cell_style = ribbon_state.cell_style;
+            self.settings.grid_sort = ribbon_state.sort;
+            self.settings.grid_layout = ribbon_state.layout;
             view_save = true;
         }
         if view_save {

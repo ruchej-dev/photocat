@@ -55,6 +55,8 @@ maintainer needs. A release takes the `[Unreleased]` section, gives it a version
   icons (`ui/icon.rs`), the buttons (`ui/buttons.rs`), the preview fitting (`ui/image.rs`), the
   widgets (`ui/widgets.rs`) and the frame metrics (`ui/frame.rs`) leave `app.rs` for `src/ui/`; the
   window is identical [M27.6].
+- The shell of the window is a folder: the top strip, the left panel, the content ribbon, the status
+  line and the selection bar live in `ui/shell/`; the window is identical [M27.6].
 
 ## [0.1.0] — the first release, 2026-11-29
 

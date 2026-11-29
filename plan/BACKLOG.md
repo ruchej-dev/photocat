@@ -2991,6 +2991,17 @@ button and preview code did not fit one 700-line file without a new budget exemp
 tests pass unchanged; `cargo test` 367 + 3, clippy clean, `check.sh` 129 / 0, `rust-analyzer
 diagnostics` 0 errors.
 
+**Step 2 (2026-11-29).** The shell left `app.rs` for `src/ui/shell/`: `top_strip.rs` (490: the mark,
+the search well, the "Tiles" pill, the pass rows, the verify banner, the reminder check),
+`catalog.rs` (435: the pill, its menu, the scope, the storage actions), `left_panel.rs` (280),
+`ribbon.rs` (277: the measured title/controls row; the ribbon and the selection bar, both inline in
+`App::ui`, became functions), `chips.rs` (258: `Chips`, `FilterClear`, the drawn chips), `tags.rs`
+(230), `faces_block.rs` (200), `selection.rs` (123), `model_block.rs` (111), `years.rs` (106),
+`status_bar.rs` (104), `mod.rs` (14). `app.rs`: 16 397 → 13 969 production lines. The moved methods
+and free helpers are `pub(crate)` and `App` with its fields is `pub(super)`, so not one call site or
+test body changed; `app.rs` re-imports what it still calls. The frame tests pass unchanged; `cargo
+test` 367 + 3, clippy clean, `check.sh` 152 / 0, `rust-analyzer diagnostics` 0 errors.
+
 **M27.7 — the workspace: seven crates that make the layer map a compile error.**
 **Goal.** The rules of `AGENTS.md` §3 stop being conventions: a crate cannot see what it must not.
 **Acceptance criteria.**

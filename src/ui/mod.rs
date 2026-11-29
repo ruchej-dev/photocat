@@ -9,6 +9,7 @@ pub mod buttons;
 pub mod frame;
 pub mod icon;
 pub mod image;
+pub mod shell;
 pub mod text;
 pub mod theme;
 pub mod widgets;
