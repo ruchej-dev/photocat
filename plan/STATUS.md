@@ -25,8 +25,9 @@ doing:M27.6 (step 6 of 6: the screens — `dupes`, `faces`, `people`, `albums`, 
 then the settings dialog (`ui/screens/settings/`, step 6b) have left `app.rs` for `ui/screens/`; the
 window is identical; steps 1–4 moved the theme, the text, the icons, the buttons, the image
 helpers, the widgets and the frame metrics, then the shell, then the grid and the cells, then the
-inspector and the viewer; step 6c moved the folder list (`ui/screens/folders.rs`), so the frame
-itself is what is left) → planned:M27.7–M27.8 (modules first, then seven crates); the product builds the 2026-11-27 plan asked
+inspector and the viewer; step 6c moved the folder list (`ui/screens/folders.rs`); step 6d moved
+the pass pumps to `ui/actions/` and the chrome to `ui/window.rs`, so the content of the frame is
+what is left) → planned:M27.7–M27.8 (modules first, then seven crates); the product builds the 2026-11-27 plan asked
 for (ADR 0056) shipped as the release pipeline of 2026-11-29 — ADR 0053 and 0054 — with one
 difference: the man page is still missing.
 → done:M28.3 (AUR: the PKGBUILD AUR carries is built from the release tarball with a real checksum, `push-to-aur.sh` commits the PKGBUILD and its `.SRCINFO`, and the name `photocat` was free; the channel: an `announce` job posts a plain-text message with the version and the release link, guarded by two secrets) → released:0.1.0 (2026-11-29 — the tag `v0.1.0` published a `.deb` 19 616 072 B, an Arch package
@@ -44,8 +45,9 @@ card and the viewer; step 5 moved every screen — "Integrity", "Trash", "Duplic
 "People", "Albums" and "Calendar" — one by one; the window stayed identical at every move. Step 6a
 moved the album dialogs, step 6b the settings dialog with its seven panes, the storage
 confirmations and the limited-feature info, and step 6c the folder list with the built-in picker.
-What is left in `app.rs` is the frame itself: `impl eframe::App` and its `ui`, the one function that
-carries the whole window.
+Step 6d moved the prologue and the fourteen pumps to `ui/actions/` and the chrome to `ui/window.rs`;
+what is left in `app.rs` is the frame's content — `impl eframe::App` with its 769-line `ui`, the
+central block that borrows the rows and writes the presses back.
 
 **The queue after M27.8 (planned 2026-11-30).** `plan/BACKLOG.md` § "The queue after the
 refactoring" holds seven milestones, in dependency order: M29 (a pass stops owning the window —
@@ -70,6 +72,25 @@ four skills are deleted, every English document lost its "Russian version" line,
 `src/i18n/terms/`, the CLI help and report strings, `CHANGELOG.ru.md`, `README.ru.md`,
 `docs/index.ru.md`, the package readme and the channel post — because nothing reads a development
 document in Russian except the owner, who reads the source in English.
+
+**M27.6, step 6d (done).** The frame started to leave `app.rs`. `src/ui/actions/` (M27.6's
+`actions/` in the tree) holds what a frame does besides drawing: `mod.rs` (the note) and `pump.rs`
+(485: `begin_frame` — the palette, the coasting scroll and the pick-keys — then the fourteen pumps of
+the background passes in four groups: `pump_index_passes` (161: indexing, CLIP tags, the recompute,
+the compaction, a word search and the download), `pump_text_passes` (47: OCR and the program search),
+`pump_face_passes` (115: the faces, the count of the matching sliders and the face weights) and
+`pump_file_passes` (89: the trash, the album export and the integrity check), with `pump_passes`
+calling the four). `src/ui/window.rs` (89) holds the chrome: `draw_window_chrome` — the top strip and
+the status line, the left panel, the card or the group list on the right, the nine dialogs, the two
+photo polls and the "Integrity" form, which ends the frame with `true` instead of the old `return`.
+`sync_pick_scope` and `pick_keys` are `pub(crate)`; no test body changed. `impl eframe::App for App`
+fell 1 281 → 771, under the 800-line budget, so its `BUDGET_EXEMPT` entry is gone — the list falls
+8 → 7. `app.rs` is **3 581** production lines, from 4 096, its `impl App` 1 811, and `ui` is 769,
+from 1 279 — the last function over the budget, and what step 6e has to split: the central block
+takes `self.items`, `self.groups`, the albums and the faces by `std::mem::take` into ~40 locals that
+the drawing closures write back, so it needs a context and a press struct of its own, the way the
+screens got `DupesPress` and `AlbumsPress`. The window is identical: the frame tests pass without
+edits. `cargo test` 367 + 3, clippy clean, `check.sh` 224 / 0, `rust-analyzer diagnostics` 0 errors.
 
 **M27.6, step 6c (done).** The folder list and the built-in picker left `app.rs` for
 `ui/screens/folders.rs` (617 lines): `roots_modal` (67: the modal, the header, the scroll over the

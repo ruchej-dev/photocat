@@ -4,6 +4,7 @@
 //! The layer is the only one that knows `egui` (AGENTS.md §3): everything below it returns data and
 //! reports, and never a `Rect`.
 
+pub mod actions;
 pub mod app;
 pub mod buttons;
 pub mod frame;
@@ -14,3 +15,4 @@ pub mod shell;
 pub mod text;
 pub mod theme;
 pub mod widgets;
+pub mod window;

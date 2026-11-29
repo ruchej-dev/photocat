@@ -93,6 +93,10 @@ maintainer needs. A release takes the `[Unreleased]` section, gives it a version
   `storage.rs`, `programs.rs`); the window is identical [M27.6].
 - The folder list and the built-in picker are a file: `ui/screens/folders.rs`; the 374-line
   `roots_modal` is the rows, the footer and the presses applied; the window is identical [M27.6].
+- The frame is a folder too: the prologue of a frame and the fourteen pumps of the background
+  passes are `ui/actions/` (`mod.rs`, `pump.rs`), the chrome of the window — the top strip, the
+  status line, the panels, the dialogs and the "Integrity" form — is `ui/window.rs`; the window is
+  identical, and `ui` itself is the last function over the budget [M27.6].
 
 ## [0.1.0] — the first release, 2026-11-29
 

@@ -194,10 +194,12 @@ BUDGET_EXEMPT=(
   # `settings_tag_dictionary` were split into the parts they drew, so both left the list. Step 6c
   # moved the folder list with the picker into `ui/screens/folders.rs`: → 4 096; the 374-line
   # `roots_modal` is the rows, the footer and the presses applied, so it left the list too.
-  "src/ui/app.rs|file|-|4096"
-  "src/ui/app.rs|impl|App|1816"
-  "src/ui/app.rs|impl|eframe::App for App|1281"
-  "src/ui/app.rs|fn|ui|1279"
+  # Step 6d moved the pass pumps into `ui/actions/pump.rs` and the chrome of the frame into
+  # `ui/window.rs`: → 3 581; `impl eframe::App for App` fell to 771, under the 800 budget, so it
+  # left the list, and only the 769-line `ui` is left of the frame.
+  "src/ui/app.rs|file|-|3581"
+  "src/ui/app.rs|impl|App|1811"
+  "src/ui/app.rs|fn|ui|769"
   "src/ui/icon.rs|fn|paint_icon|475"
   "src/ui/app.rs|fn|reload|282"
   "src/derive.rs|file|-|776"

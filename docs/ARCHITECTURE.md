@@ -88,7 +88,10 @@ src/
                            calendar_layers, trash, integrity, integrity_report (step 5);
                            album_dialogs (step 6a), settings/ (step 6b: mod, model, tags,
                            storage, programs), folders (step 6c)
-                 actions/  reload, index_roots, save_settings, the pass pump
+                 actions/  mod.rs, pump.rs — the prologue of a frame and the fourteen pumps
+                           of the background passes (step 6d)
+                 window.rs  the chrome of the frame: the strip, the status line, the panels,
+                           the dialogs and the "Integrity" form (step 6d)
 ```
 
 **The module budget.** Production code holds at most **700 lines per file**, an **`impl` block 800**,
