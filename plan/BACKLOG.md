@@ -3002,6 +3002,17 @@ and free helpers are `pub(crate)` and `App` with its fields is `pub(super)`, so 
 test body changed; `app.rs` re-imports what it still calls. The frame tests pass unchanged; `cargo
 test` 367 + 3, clippy clean, `check.sh` 152 / 0, `rust-analyzer diagnostics` 0 errors.
 
+**Step 3 (2026-11-29).** The grid and the cells left `app.rs` for `src/ui/screens/`: `grid.rs` (282:
+`draw_files` and the three cell views `draw_tiles`/`draw_flow`/`draw_list`, with `frame_aspect`,
+`row_fit`, the list metrics and `caption_date`), `cards.rs` (556: the file tile `draw_cell` and
+`caption_name`, the face tile `FaceCells`/`FaceTile`/`draw_face_cell`), `album_cards.rs` (432: the
+album card and row, the cover mosaic and the album list helpers) and `mod.rs` (6). Three files, not
+the plan's two: the three subjects came to ~1 250 lines, so `cards` split and every file stays under
+the 700-line budget. `app.rs`: 13 969 → 12 762 production lines, 24 522 → 23 315 in total; the tree
+grew by 69 lines. `caption_name` is re-exported from `app.rs`, so `ui/shell/catalog.rs` did not
+change; the frame tests pass unchanged; `cargo test` 367 + 3, clippy clean, `check.sh` 158 / 0,
+`rust-analyzer diagnostics` 0 errors.
+
 **M27.7 — the workspace: seven crates that make the layer map a compile error.**
 **Goal.** The rules of `AGENTS.md` §3 stop being conventions: a crate cannot see what it must not.
 **Acceptance criteria.**

@@ -2528,6 +2528,17 @@ diagnostics` 0 ошибок.
 тесты проходят без правок; `cargo test` 367 + 3, clippy чисто, `check.sh` 152 / 0, `rust-analyzer
 diagnostics` 0 ошибок.
 
+**Шаг 3 (2026-11-29).** Сетка и ячейки ушли из `app.rs` в `src/ui/screens/`: `grid.rs` (282:
+`draw_files` и три вида ячеек `draw_tiles`/`draw_flow`/`draw_list`, вместе с `frame_aspect`,
+`row_fit`, метриками списка и `caption_date`), `cards.rs` (556: плитка файла `draw_cell` и
+`caption_name`, плитка лица `FaceCells`/`FaceTile`/`draw_face_cell`), `album_cards.rs` (432:
+карточка и строка альбома, мозаика обложки и помощники списка альбомов) и `mod.rs` (6). Три файла,
+а не два из плана: три темы вместе дали ~1 250 строк, поэтому `cards` разделён и каждый файл
+остаётся в бюджете 700 строк. `app.rs`: 13 969 → 12 762 рабочих строк, 24 522 → 23 315 всего;
+дерево выросло на 69 строк. `caption_name` реэкспортируется из `app.rs`, поэтому
+`ui/shell/catalog.rs` не изменился; кадровые тесты проходят без правок; `cargo test` 367 + 3,
+clippy чисто, `check.sh` 158 / 0, `rust-analyzer diagnostics` 0 ошибок.
+
 **M27.7 — воркспейс: семь крейтов, которые делают карту слоёв ошибкой компиляции.**
 1. `Cargo.toml` становится виртуальным манифестом воркспейса; появляются
    `crates/photocat-{core,data,engine,ml,player,ui,cli}` и `crates/photocat` (бинарник) с

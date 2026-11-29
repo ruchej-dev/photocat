@@ -57,6 +57,9 @@ maintainer needs. A release takes the `[Unreleased]` section, gives it a version
   window is identical [M27.6].
 - The shell of the window is a folder: the top strip, the left panel, the content ribbon, the status
   line and the selection bar live in `ui/shell/`; the window is identical [M27.6].
+- The grid and the cells are a folder: the three cell views live in `ui/screens/grid.rs`, the file
+  and face tiles in `ui/screens/cards.rs` and the album cards in `ui/screens/album_cards.rs`; the
+  window is identical [M27.6].
 
 ## [0.1.0] — the first release, 2026-11-29
 

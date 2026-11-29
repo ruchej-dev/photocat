@@ -84,8 +84,8 @@ src/
   ui/            theme.rs, text.rs, icon.rs, buttons.rs, image.rs, widgets.rs, frame.rs, app.rs,
                  shell/    top_strip, left_panel, ribbon, status_bar, selection, catalog,
                            chips, years, tags, faces_block, model_block
-                 screens/  grid, cards, inspector, dupes, faces, albums, calendar, trash,
-                           integrity, viewer
+                 screens/  grid, cards, album_cards (step 3); inspector, dupes, faces, albums,
+                           calendar, trash, integrity, viewer (steps 4–5)
                  dialogs/  settings/*, roots, export, album, limited
                  actions/  reload, index_roots, save_settings, the pass pump
 ```
@@ -193,7 +193,24 @@ site had to do: the moved methods and free helpers are `pub(crate)`, `App` and i
 `pub(super)`, and `app.rs` re-imports what it still calls. The window is identical — the frame tests
 pass without edits and the 192 `#[test]` functions are untouched. `cargo test` 367 + 3, clippy
 clean, `check.sh` 152 / 0, `rust-analyzer diagnostics` 0 errors. Step 2 of six; the grid and the
-cards are next.
+cards were next.
+
+**After M27.6, step 3 (2026-11-29).** The grid and the cells are `src/ui/screens/`: `grid.rs` (282
+lines) holds `draw_files` and the three cell views — `draw_tiles`, `draw_flow` and `draw_list` —
+with `frame_aspect`, `row_fit`, the three list metrics and `caption_date`; `cards.rs` (556) the file
+tile `draw_cell` with `caption_name`, and the face tile `FaceCells`, `FaceTile` and `draw_face_cell`;
+`album_cards.rs` (432) the album card and its list row with the cover mosaic (`cover_cells`,
+`paint_cover_mosaic`, `cover_badge`), `album_card_size`, `album_row_height`, `album_covers`,
+`draw_album_cards`, `album_cards_of`, `album_sort_label` and `album_date`. Three files, not the
+plan's two: the three subjects came to ~1 250 lines, so `cards` split by subject and every file
+stayed under the 700-line budget — the same reason step 1 added `buttons.rs` and `image.rs`.
+`app.rs` is **12 762** production lines, from 13 969, and 23 315 in total, from 24 522; the tree
+grew by 69 lines, the module headers and the imports. `caption_name` is re-exported from `app.rs`,
+so `ui/shell/catalog.rs` did not change; the moved helpers are `pub(crate)` and `app.rs` re-imports
+what it still calls, so no call site or test body changed. The window is identical — the frame tests
+pass without edits and the 192 `#[test]` functions are untouched. `cargo test` 367 + 3, clippy
+clean, `check.sh` 158 / 0, `rust-analyzer diagnostics` 0 errors. Step 3 of six; the inspector and
+the viewer are next.
 
 ## Indexing flow
 

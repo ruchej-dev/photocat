@@ -78,8 +78,8 @@ src/
   ui/            theme.rs, text.rs, icon.rs, buttons.rs, image.rs, widgets.rs, frame.rs, app.rs,
                  shell/    top_strip, left_panel, ribbon, status_bar, selection, catalog,
                            chips, years, tags, faces_block, model_block
-                 screens/  grid, cards, inspector, dupes, faces, albums, calendar, trash,
-                           integrity, viewer
+                 screens/  grid, cards, album_cards (шаг 3); inspector, dupes, faces, albums,
+                           calendar, trash, integrity, viewer (шаги 4–5)
                  dialogs/  settings/*, roots, export, album, limited
                  actions/  reload, index_roots, save_settings, насос проходов
 ```
@@ -188,6 +188,23 @@ src/
 импортирует обратно то, что ещё вызывает. Окно то же — кадровые тесты проходят без правок, 192
 функции `#[test]` не тронуты. `cargo test` 367 + 3, clippy чисто, `check.sh` 152 / 0,
 `rust-analyzer diagnostics` 0 ошибок. Шаг 2 из шести; следующие — сетка и карточки.
+
+**После M27.6, шаг 3 (2026-11-29).** Сетка и ячейки — `src/ui/screens/`: `grid.rs` (282 строки)
+держит `draw_files` и три вида ячеек — `draw_tiles`, `draw_flow` и `draw_list` — вместе с
+`frame_aspect`, `row_fit`, тремя метриками списка и `caption_date`; `cards.rs` (556) — плитку
+файла `draw_cell` с `caption_name` и плитку лица `FaceCells`, `FaceTile` и `draw_face_cell`;
+`album_cards.rs` (432) — карточку альбома и её строку списка с мозаикой обложки (`cover_cells`,
+`paint_cover_mosaic`, `cover_badge`), `album_card_size`, `album_row_height`, `album_covers`,
+`draw_album_cards`, `album_cards_of`, `album_sort_label` и `album_date`. Три файла, а не два из
+плана: три темы вместе дали ~1 250 строк, поэтому `cards` разделён по смыслу и каждый файл
+остался в бюджете 700 строк — по той же причине шаг 1 добавил `buttons.rs` и `image.rs`.
+В `app.rs` — **12 762** рабочих строк вместо 13 969 и 23 315 всего вместо 24 522; дерево выросло
+на 69 строк — заголовки модулей и импорты. `caption_name` реэкспортируется из `app.rs`, поэтому
+`ui/shell/catalog.rs` не изменился; перенесённые помощники — `pub(crate)`, а `app.rs` импортирует
+обратно то, что ещё вызывает, поэтому ни одно место вызова и ни одно тело теста не изменились.
+Окно то же — кадровые тесты проходят без правок, 192 функции `#[test]` не тронуты. `cargo test`
+367 + 3, clippy чисто, `check.sh` 158 / 0, `rust-analyzer diagnostics` 0 ошибок. Шаг 3 из шести;
+следующие — инспектор и просмотр.
 
 ## Поток индексации
 

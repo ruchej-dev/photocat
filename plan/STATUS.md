@@ -22,9 +22,10 @@ done:M27.3 (`db.rs` is a folder by subject; the schema, `SCHEMA_VERSION`, `open`
 `db/schema.rs`) → done:M27.4 (`i18n.rs` is a folder: `lang.rs`, `table.rs` and `terms/` by screen
 area) → done:M27.5 (`organize/`, `verify/`, `player/`, `embed/` and `faces/` are folders; no call
 site changed) →
-doing:M27.6 (step 2 of 6: the shell — the top strip, the left panel, the ribbon, the status line and
-the selection bar — leaves `app.rs` for `ui/shell/`; the window is identical; step 1 moved the
-theme, the text, the icons, the buttons, the image helpers, the widgets and the frame metrics) → planned:M27.7–M27.8 (modules first, then seven crates); the product builds the 2026-11-27 plan asked
+doing:M27.6 (step 3 of 6: the grid and the cells — the three cell views, the file tile, the face
+tile and the album cards — leave `app.rs` for `ui/screens/`; the window is identical; steps 1–2
+moved the theme, the text, the icons, the buttons, the image helpers, the widgets and the frame
+metrics, then the shell) → planned:M27.7–M27.8 (modules first, then seven crates); the product builds the 2026-11-27 plan asked
 for (ADR 0056) shipped as the release pipeline of 2026-11-29 — ADR 0053 and 0054 — with one
 difference: the man page is still missing.
 → done:M28.3 (AUR: the PKGBUILD AUR carries is built from the release tarball with a real checksum, `push-to-aur.sh` commits the PKGBUILD and its `.SRCINFO`, and the name `photocat` was free; the channel: an `announce` job posts a plain-text message with the version and the release link, guarded by two secrets) → released:0.1.0 (2026-11-29 — the tag `v0.1.0` published a `.deb` 19 616 072 B, an Arch package
@@ -37,21 +38,39 @@ binary 69.1 MiB, the `.deb` 18.7 MiB, and `ort` no longer drags OpenSSL into the
 
 ## Where we are
 
-**M27.6 — `app.rs` becomes `ui/`, step 2 (in progress).** The shell of the window left `app.rs` for
+**M27.6 — `app.rs` becomes `ui/`, step 3 (in progress).** The grid and the cells left `app.rs` for
+`src/ui/screens/`: `grid.rs` (282: `draw_files` and the three cell views — `draw_tiles`,
+`draw_flow`, `draw_list` — with `frame_aspect`, `row_fit`, the three list metrics and
+`caption_date`), `cards.rs` (556: the file tile `draw_cell` and `caption_name`, the face tile
+`FaceCells`, `FaceTile` and `draw_face_cell`), `album_cards.rs` (432: `album_card_size`,
+`cover_badge`, `cover_cells`, `paint_cover_mosaic`, `draw_album_cell`, `album_row_height`,
+`draw_album_row`, `album_covers`, `draw_album_cards`, `album_cards_of`, `album_sort_label` and
+`album_date`) and `mod.rs` (6). Three files, not the plan's two: the file tile, the face tile and
+the album cards came to ~1 250 lines, so `cards` split by subject and every file stayed under the
+700-line budget (step 1 added `buttons.rs` and `image.rs` for the same reason). `app.rs` is
+**12 762** production lines, from 13 969, and 23 315 in total, from 24 522; the tree grew by 69
+lines — the module headers and the imports. `caption_name` is re-exported from `app.rs`, so
+`ui/shell/catalog.rs` did not change; the other moved helpers are `pub(crate)`, and `app.rs`
+re-imports what it still calls, so not one call site or test body changed. The window is
+identical: the frame tests (`window_frame`, `dialog_parts`) pass without edits and the 192
+`#[test]` functions are untouched. `cargo test` 367 + 3, clippy clean, `check.sh` 158 / 0,
+`rust-analyzer diagnostics` 0 errors. Steps 4–6 (inspector + viewer, the screens, the dialogs) are
+open.
+
+**M27.6, step 2 (done).** The shell of the window left `app.rs` for
 `src/ui/shell/`: `top_strip.rs` (490: the mark, the search well, the "Tiles" pill, the pass rows,
 the verify banner and the reminder check), `catalog.rs` (435: the catalog pill, its menu, the scope
 and the storage actions), `left_panel.rs` (280), `ribbon.rs` (277: the measured title/controls row and
 the `ribbon` entry point that replaced the inline block), `chips.rs` (258: `Chips`, `FilterClear`,
 the drawn chips), `tags.rs` (230), `faces_block.rs` (200),
 `selection.rs` (123), `model_block.rs` (111), `years.rs` (106), `status_bar.rs` (104) and `mod.rs`
-(14). `app.rs` is **13 969** production lines, from 16 397, and 24 522 in total, from 26 950; the
+(14). `app.rs` was **13 969** production lines, from 16 397, and 24 522 in total, from 26 950; the
 whole tree grew by 200 lines — the module headers and the two new entry points. The moved methods
 and free helpers are `pub(crate)`, `App` and its fields are `pub(super)`, and `app.rs` re-imports
 what it still calls, so not one call site or test body changed. The window is identical: the frame
 tests (`window_frame`, `dialog_parts`) pass without edits and the 192 `#[test]` functions are
 untouched. `cargo test` 367 + 3, clippy clean, `check.sh` 152 / 0 (the count follows the files),
-`rust-analyzer diagnostics` 0 errors. Steps 3–6 (grid + cards, inspector + viewer, the screens, the
-dialogs) are open.
+`rust-analyzer diagnostics` 0 errors. Step 2 of six; the grid and the cards were next.
 
 **M27.6, step 1 (done).** `src/app.rs` is now `src/ui/app.rs`, and the first of the six moves
 took out the parts every screen is built from: `theme.rs` (300 lines: the
