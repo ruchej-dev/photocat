@@ -118,7 +118,13 @@ publishes the Arch package itself, from the same PKGBUILD.
 The `Release` workflow posts one message to Telegram after the release:
 
 - the text is `packaging/telegram/message.ru.md` (the English source of the same text is
-  `message.md`); the workflow fills `@VERSION@` and `@URL@` in it;
+  `message.md`); the workflow fills in `@VERSION@` and the four links — the release, the list of
+  releases, the changelog and the project page;
+- **one post per release**: after a successful send the release body gets a hidden
+  `<!-- photocat-announce -->` marker, and a run that finds it posts nothing. A re-run, a re-run
+  after a fix and a manual run all read the same line, so a release cannot be announced twice;
+- `dry_run = true` with `announce` prints the message and stops — the way to check the wording and
+  the marker without touching the channel;
 - the message is plain text — no Markdown parse mode, so no escaping can break it;
 - `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` live in the repository's secrets (*Settings → Secrets
   and variables → Actions*). Without them the step prints one line and posts nothing, so a fork of
@@ -128,10 +134,11 @@ The `Release` workflow posts one message to Telegram after the release:
 
 The post carries the version and the release link and nothing else: no paths, no counts, no
 statistics of the archive (`AGENTS.md` §1 — nothing about the owner's archive leaves the machine).
-If the secrets were added after a release, or the post has to go out again, the workflow has a
-switch for exactly that: *Actions → Release → Run workflow*, `announce` = `0.1.0`. Such a run builds
-nothing and publishes nothing — it only posts the message of that version (the run says so: every
-build job is skipped).
+If the secrets were added after a release, the post goes out with *Actions → Release → Run workflow*,
+`announce` = `0.1.0`. Such a run builds nothing and publishes nothing — it only posts the message of
+that version (every build job is skipped). To post it *again* on purpose — a corrected wording, a
+deleted message — remove the marker from the release body first; that is the only thing the check
+reads.
 
 ## Building a package by hand
 

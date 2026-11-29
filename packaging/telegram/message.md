@@ -10,4 +10,7 @@ search, OCR over documents and screenshots, faces with names, albums with an ord
 Nothing in the archive is renamed, moved or deleted; the ML weights are downloaded by the program
 itself, after an explicit press, and nothing is sent anywhere.
 
-@URL@
+Download: @URL@
+All releases: @RELEASES@
+What changed: @CHANGELOG@
+The project: @SITE@

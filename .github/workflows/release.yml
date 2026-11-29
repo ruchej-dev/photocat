@@ -15,6 +15,10 @@ on:
         description: 'Only post the channel announcement for this version (for example 0.1.0); empty builds the artifacts'
         required: false
         default: ''
+      dry_run:
+        description: 'With announce: print the message and the state of the marker, send nothing (true/false)'
+        required: false
+        default: 'false'
 
 permissions:
   contents: write
@@ -296,12 +300,18 @@ jobs:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           ANNOUNCE: ${{ inputs.announce }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           if [ -z "${TELEGRAM_BOT_TOKEN:-}" ] || [ -z "${TELEGRAM_CHAT_ID:-}" ]; then
             echo "TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID are not set: nothing is posted"
             exit 0
           fi
           VERSION=${ANNOUNCE:-${GITHUB_REF#refs/tags/v}}
+          URL="https://github.com/$GITHUB_REPOSITORY/releases/tag/v$VERSION"
+          RELEASES="https://github.com/$GITHUB_REPOSITORY/releases"
+          CHANGELOG="https://github.com/$GITHUB_REPOSITORY/blob/main/CHANGELOG.md"
+          SITE="https://ruchej-dev.github.io/photocat/"
           # A chat id pasted from a phone often carries a space or a newline; Telegram answers
           # "chat not found" to both, and the difference is invisible in the secret.
           TELEGRAM_CHAT_ID=$(printf '%s' "$TELEGRAM_CHAT_ID" | tr -d '[:space:]')
@@ -312,11 +322,25 @@ jobs:
             *) echo "TELEGRAM_CHAT_ID has no '@' or '-': reading it as the channel @$TELEGRAM_CHAT_ID"
                TELEGRAM_CHAT_ID="@$TELEGRAM_CHAT_ID" ;;
           esac
-          URL="https://github.com/$GITHUB_REPOSITORY/releases/tag/v$VERSION"
+          # One post per release: after a successful send the release body carries a hidden marker,
+          # and its presence is the whole check — a re-run, a re-run after a fix and a manual run all
+          # read the same line, so a release cannot be announced twice.
+          MARKER='<!-- photocat-announce -->'
+          BODY=$(gh release view "v$VERSION" --json body --jq .body)
+          if printf '%s' "$BODY" | grep -qF "$MARKER"; then
+            echo "v$VERSION is already announced (the marker is in the release body)"
+            exit 0
+          fi
           # The channel is Russian, so the Russian variant is the one that goes out; `message.md`
           # holds the English source of the same text (AGENTS.md §6).
-          sed -e "s|@VERSION@|$VERSION|g" -e "s|@URL@|$URL|g" \
+          sed -e "s|@VERSION@|$VERSION|g" -e "s|@URL@|$URL|g" -e "s|@RELEASES@|$RELEASES|g" \
+              -e "s|@CHANGELOG@|$CHANGELOG|g" -e "s|@SITE@|$SITE|g" \
             packaging/telegram/message.ru.md > /tmp/message.txt
+          if [ "${DRY_RUN:-false}" = "true" ]; then
+            echo "--- dry run: this is the message, nothing is sent ---"
+            cat /tmp/message.txt
+            exit 0
+          fi
           # The answer is printed either way: "chat not found" and "bot is not a member of the
           # channel" are the two failures that happen here, and both are in the body.
           CODE=$(curl --silent --show-error -o /tmp/telegram.json -w '%{http_code}' \
@@ -330,6 +354,9 @@ jobs:
             echo "the chat id: length ${#TELEGRAM_CHAT_ID}, first character '${TELEGRAM_CHAT_ID:0:1}'"
             exit 1
           fi
+          # The marker is written only after the message is really in the channel.
+          printf '%s\n\n%s\n' "$BODY" "$MARKER" > /tmp/body.md
+          gh release edit "v$VERSION" --notes-file /tmp/body.md
 
   release:
     name: Publish the GitHub release

@@ -20,8 +20,9 @@ maintainer needs. A release takes the `[Unreleased]` section, gives it a version
 - The Arch package can be published to AUR with one command, and it builds from the release tarball
   with its checksum: `packaging/arch/push-to-aur.sh VERSION` [M28.3].
 - The release announces itself in the project's Telegram channel: one job of the `Release` workflow,
-  a plain-text message with the version and the release link, and nothing about the archive; a
-  manual run with `announce = VERSION` re-posts it without building anything [M28.3].
+  a plain-text message with the version and the links to the release, the releases, the changelog and
+  the site, and nothing about the archive; the release body carries a hidden marker, so a release is
+  announced once, and `dry_run` shows the text without sending it [M28.3].
 
 ## [0.1.0] — the first release, 2026-11-29
 
