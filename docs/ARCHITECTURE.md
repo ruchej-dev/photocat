@@ -84,9 +84,12 @@ src/
                            chips, years, tags, faces_block, model_block
                  screens/  grid, cards, album_cards (step 3); inspector, card_tags (step 4a);
                            viewer, viewer_media, viewer_parts, viewer_frame, viewer_face_panel
-                           (step 4b); dupes, faces, albums, calendar, trash, integrity (step 5)
-                 dialogs/  settings/*, roots, export, album, limited
-                 actions/  reload, index_roots, save_settings, the pass pump
+                           (step 4b); dupes, faces, people, albums, album_tree, calendar,
+                           calendar_layers, trash, integrity, integrity_report (step 5);
+                           album_dialogs (step 6a), settings/ (step 6b: mod, model, tags,
+                           storage, programs)
+                 actions/  reload, index_roots, save_settings, the pass pump, the folders and
+                           the picker (step 6c)
 ```
 
 **The module budget.** Production code holds at most **700 lines per file**, an **`impl` block 800**,

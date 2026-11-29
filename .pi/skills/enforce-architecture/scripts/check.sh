@@ -188,16 +188,17 @@ BUDGET_EXEMPT=(
   # `ui/screens/faces.rs` and `ui/screens/people.rs`: → 8 469; the 305-line `draw` is gone.
   # Step 5e moved "Albums" into `ui/screens/albums.rs` and `album_tree.rs`: → 7 848. Step 5f moved
   # "Calendar" into `ui/screens/calendar.rs` and `calendar_layers.rs`: → 6 852. Step 6a moved the
-  # album dialogs into `ui/screens/album_dialogs.rs`: → 6 462.
-  "src/ui/app.rs|file|-|6462"
-  "src/ui/app.rs|impl|App|4159"
+  # album dialogs into `ui/screens/album_dialogs.rs`: → 6 462. Step 6b moved the settings dialog,
+  # its seven panes, the storage confirmations and the limited-feature dialog into
+  # `ui/screens/settings/`: → 4 644, and the 236-line `settings_model` and the 202-line
+  # `settings_tag_dictionary` were split into the parts they drew, so both left the list.
+  "src/ui/app.rs|file|-|4644"
+  "src/ui/app.rs|impl|App|2366"
   "src/ui/app.rs|impl|eframe::App for App|1281"
   "src/ui/app.rs|fn|ui|1279"
   "src/ui/icon.rs|fn|paint_icon|475"
   "src/ui/app.rs|fn|roots_modal|374"
   "src/ui/app.rs|fn|reload|282"
-  "src/ui/app.rs|fn|settings_model|236"
-  "src/ui/app.rs|fn|settings_tag_dictionary|202"
   "src/derive.rs|file|-|776"
   "src/organize/export.rs|file|-|987"
 )

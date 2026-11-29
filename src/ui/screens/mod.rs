@@ -12,6 +12,7 @@ pub(crate) mod cards;
 pub(crate) mod dupes;
 pub(crate) mod faces;
 pub(crate) mod people;
+pub(crate) mod settings;
 pub(crate) mod grid;
 pub(crate) mod inspector;
 pub(crate) mod integrity;

@@ -20,10 +20,12 @@ done:M27.3 (`db.rs` is a folder by subject; the schema, `SCHEMA_VERSION`, `open`
 `db/schema.rs`) → done:M27.4 (`i18n.rs` is a folder: `lang.rs`, `table.rs` and `terms/` by screen
 area) → done:M27.5 (`organize/`, `verify/`, `player/`, `embed/` and `faces/` are folders; no call
 site changed) →
-doing:M27.6 (step 5 of 6: the screens — `dupes`, `faces`, `albums`, `calendar`, `trash` and
-`integrity` — leave `app.rs` for `ui/screens/`; the window is identical; steps 1–4 moved the
-theme, the text, the icons, the buttons, the image helpers, the widgets and the frame metrics, then
-the shell, then the grid and the cells, then the inspector and the viewer) → planned:M27.7–M27.8 (modules first, then seven crates); the product builds the 2026-11-27 plan asked
+doing:M27.6 (step 6 of 6: the screens — `dupes`, `faces`, `people`, `albums`, `album_tree`,
+`album_dialogs`, `calendar`, `calendar_layers`, `trash`, `integrity` and `integrity_report` — and
+then the settings dialog (`ui/screens/settings/`, step 6b) have left `app.rs` for `ui/screens/`; the
+window is identical; steps 1–4 moved the theme, the text, the icons, the buttons, the image
+helpers, the widgets and the frame metrics, then the shell, then the grid and the cells, then the
+inspector and the viewer; step 6c — the folders, the picker and the frame — is what is left) → planned:M27.7–M27.8 (modules first, then seven crates); the product builds the 2026-11-27 plan asked
 for (ADR 0056) shipped as the release pipeline of 2026-11-29 — ADR 0053 and 0054 — with one
 difference: the man page is still missing.
 → done:M28.3 (AUR: the PKGBUILD AUR carries is built from the release tarball with a real checksum, `push-to-aur.sh` commits the PKGBUILD and its `.SRCINFO`, and the name `photocat` was free; the channel: an `announce` job posts a plain-text message with the version and the release link, guarded by two secrets) → released:0.1.0 (2026-11-29 — the tag `v0.1.0` published a `.deb` 19 616 072 B, an Arch package
@@ -39,8 +41,9 @@ binary 69.1 MiB, the `.deb` 18.7 MiB, and `ort` no longer drags OpenSSL into the
 **M27.6 — `app.rs` becomes `ui/`, step 6 (in progress).** Step 4 moved the inspector, the file
 card and the viewer; step 5 moved every screen — "Integrity", "Trash", "Duplicates & series",
 "People", "Albums" and "Calendar" — one by one; the window stayed identical at every move. Step 6a
-moved the album dialogs. What is left in `app.rs` is the settings dialog, the folders and the
-picker, "Storage", the limited-feature info and the frame itself.
+moved the album dialogs, step 6b the settings dialog with its seven panes, the storage
+confirmations and the limited-feature info. What is left in `app.rs` is the folder list with the
+built-in picker, and the frame itself.
 
 **The queue after M27.8 (planned 2026-11-30).** `plan/BACKLOG.md` § "The queue after the
 refactoring" holds seven milestones, in dependency order: M29 (a pass stops owning the window —
@@ -65,6 +68,28 @@ four skills are deleted, every English document lost its "Russian version" line,
 `src/i18n/terms/`, the CLI help and report strings, `CHANGELOG.ru.md`, `README.ru.md`,
 `docs/index.ru.md`, the package readme and the channel post — because nothing reads a development
 document in Russian except the owner, who reads the source in English.
+
+**M27.6, step 6b (done).** The settings dialog left `app.rs` for `src/ui/screens/settings/`: `mod.rs`
+(275 lines: the modal with its section list and the per-section scroll, `settings_section`, the
+"Interface" and "Indexing & duplicates" panes), `model.rs` (296: the catalogue, the state with its
+sha256 check, the folder and the limit, the consent and the download), `tags.rs` (503: the three
+thresholds, the dictionary editor and its five actions), `storage.rs` (288: the facts of the cache,
+the compaction and the three confirmations with the modal) and `programs.rs` (571: the programs of
+ffmpeg/ffprobe/tesseract, "Find the programs", the "Text on photos" pass and the limited-feature
+dialog with its install hint). Two functions were over the 200-line budget and were split by what
+they drew, so both `BUDGET_EXEMPT` entries fell away: `settings_model` (236) is now
+`settings_model_pick`, `settings_model_state`, `settings_model_folder` and `settings_model_download`,
+and `settings_tag_dictionary` (202) is now `tag_dictionary_rows` and `tag_dictionary_actions`. The
+list falls 11 → 9. `SettingsTab::ALL`, `icon` and `label` and `dialog_height` became `pub(super)`,
+and `settings_modal`, `settings_section`, `storage_modal`, `limited_modal`, `settings_model`,
+`settings_tags`, `settings_storage`, `settings_text`, `settings_tools`, `refresh_tool_states`
+and `apply_tool_search` are `pub(crate)`, so no call site or test body changed except the source
+guard of the picker (`the_folder_picker_never_uses_the_available_width`), which bounded the picker
+by the doc comment of `storage_modal` — a neighbour that moved; it now ends at the method's own
+closing brace. `app.rs` is **4 644** production lines, from 6 462, and its `impl App` is 2 366,
+from 4 159. The window is identical: the frame tests pass without edits. `cargo test` 367 + 3,
+clippy clean, `check.sh` 220 / 0, `rust-analyzer diagnostics` 0 errors. Step 6 continues with the
+folders and the picker, and then the frame itself.
 
 **M27.6, step 6a (done).** The album dialogs left `app.rs` for `ui/screens/album_dialogs.rs`
 (404: the album name and parent dialog, the "add photos to an album" chooser and the export

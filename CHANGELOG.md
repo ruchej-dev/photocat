@@ -88,6 +88,9 @@ maintainer needs. A release takes the `[Unreleased]` section, gives it a version
   window is identical [M27.6].
 - The album dialogs are a file: the album name and parent, the "add photos to an album" chooser and
   the export plan live in `ui/screens/album_dialogs.rs`; the window is identical [M27.6].
+- The settings dialog is a folder: the modal, the seven panes, the storage confirmations and the
+  limited-feature dialog live in `ui/screens/settings/` (`mod.rs`, `model.rs`, `tags.rs`,
+  `storage.rs`, `programs.rs`); the window is identical [M27.6].
 
 ## [0.1.0] — the first release, 2026-11-29
 
