@@ -5,6 +5,8 @@ pub(crate) mod album_cards;
 pub(crate) mod album_tree;
 pub(crate) mod albums;
 pub(crate) mod card_tags;
+pub(crate) mod calendar;
+pub(crate) mod calendar_layers;
 pub(crate) mod cards;
 pub(crate) mod dupes;
 pub(crate) mod faces;

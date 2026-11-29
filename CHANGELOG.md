@@ -83,6 +83,9 @@ maintainer needs. A release takes the `[Unreleased]` section, gives it a version
 - The "Albums" screen is two files: the control row, the breadcrumb and the photos in
   `ui/screens/albums.rs`, the tree and the album header in `ui/screens/album_tree.rs`; the window
   is identical [M27.6].
+- The "Calendar" screen is two files: the state, the heading, the helpers and the photos of the
+  period in `ui/screens/calendar.rs`, the four layers in `ui/screens/calendar_layers.rs`; the
+  window is identical [M27.6].
 
 ## [0.1.0] — the first release, 2026-11-29
 

@@ -36,11 +36,12 @@ binary 69.1 MiB, the `.deb` 18.7 MiB, and `ort` no longer drags OpenSSL into the
 
 ## Where we are
 
-**M27.6 — `app.rs` becomes `ui/`, step 5 (in progress).** Step 4 is closed: the inspector, the
-file card and the viewer left `app.rs` for `ui/screens/` (4a and 4b). Step 5a moved the
-"Integrity" screen, 5b the "Trash" one, 5c "Duplicates & series", 5d "People" and 5e "Albums";
-next is `calendar`, and then the
-dialogs (step 6). The window stays identical at every move.
+**M27.6 — `app.rs` becomes `ui/`, step 5 is closed; step 6 (the dialogs) is next.** Step 4 moved
+the inspector, the file card and the viewer; step 5 moved every screen — "Integrity", "Trash",
+"Duplicates & series", "People", "Albums" and "Calendar" — one by one, and the window stayed
+identical at every move. What is left in `app.rs` is the dialogs (step 6): settings, folders and
+the picker, storage, the album and export dialogs, the add-to-album dialog, the limited-feature
+info and the frame itself.
 
 **The queue after M27.8 (planned 2026-11-30).** `plan/BACKLOG.md` § "The queue after the
 refactoring" holds seven milestones, in dependency order: M29 (a pass stops owning the window —
@@ -65,6 +66,17 @@ four skills are deleted, every English document lost its "Russian version" line,
 `src/i18n/terms/`, the CLI help and report strings, `CHANGELOG.ru.md`, `README.ru.md`,
 `docs/index.ru.md`, the package readme and the channel post — because nothing reads a development
 document in Russian except the owner, who reads the source in English.
+
+**M27.6, step 5f (done) — step 5 is closed.** The "Calendar" screen left `app.rs` for
+`ui/screens/calendar.rs` (653: `CalScale`, the 16 date helpers, `CalCtx`, the body, the heading of
+the layers and the photos of the picked period) and `ui/screens/calendar_layers.rs` (566: the
+year, month, week and day layers, each a function of its own; the biggest 149 lines). The four
+blocks used to be one 711-line arm; the layer functions take `CalCtx` and copy the picked
+year/month/day/scale/week in and out, so the drawing code inside them did not change. The test
+re-exports keep the old paths (`super::days_in_month`, `super::weeks_of_month`, …). `app.rs` is
+**6 852** production lines, from 7 848. The window is identical: the frame tests pass without
+edits. `cargo test` 367 + 3, clippy clean, `check.sh` 201 / 0, `rust-analyzer diagnostics` 0
+errors. Step 5 of six is closed; step 6 (the dialogs) is next.
 
 **M27.6, step 5e (done).** The "Albums" screen left `app.rs` for `ui/screens/albums.rs` (526:
 `AlbumDialog`, `AlbumAction`, `AlbumsCtx`, `AlbumsPress` and the body — the control row, the

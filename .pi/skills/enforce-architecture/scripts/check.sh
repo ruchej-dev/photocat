@@ -186,11 +186,12 @@ BUDGET_EXEMPT=(
   # Step 5b moved the "Trash" screen into `ui/screens/trash.rs`: → 9 332. Step 5c moved
   # "Duplicates & series" into `ui/screens/dupes.rs`: → 9 145. Step 5d moved "People" into
   # `ui/screens/faces.rs` and `ui/screens/people.rs`: → 8 469; the 305-line `draw` is gone.
-  # Step 5e moved "Albums" into `ui/screens/albums.rs` and `album_tree.rs`: → 7 848.
-  "src/ui/app.rs|file|-|7848"
+  # Step 5e moved "Albums" into `ui/screens/albums.rs` and `album_tree.rs`: → 7 848. Step 5f moved
+  # "Calendar" into `ui/screens/calendar.rs` and `calendar_layers.rs`: → 6 852.
+  "src/ui/app.rs|file|-|6852"
   "src/ui/app.rs|impl|App|4548"
-  "src/ui/app.rs|impl|eframe::App for App|1980"
-  "src/ui/app.rs|fn|ui|1978"
+  "src/ui/app.rs|impl|eframe::App for App|1281"
+  "src/ui/app.rs|fn|ui|1279"
   "src/ui/icon.rs|fn|paint_icon|475"
   "src/ui/app.rs|fn|roots_modal|374"
   "src/ui/app.rs|fn|reload|282"
