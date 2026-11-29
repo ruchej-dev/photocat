@@ -2868,3 +2868,31 @@ Ubuntu 22.04 build.
 **Files.** `.github/workflows/{ci,release}.yml`, `packaging/linux/`, `packaging/arch/PKGBUILD`,
 `packaging/macos/`, `packaging/windows/`, `Cargo.toml`, `docs/PACKAGING.md` + `.ru.md`,
 `docs/DECISIONS.md` (0053, 0050 amended), `plan/STATUS.md`.
+
+### M28.2 — a Linux package for Ubuntu 22.04 and Debian 12 (not started, costed 2026-11-29)
+
+**Goal.** The same release also installs on the previous LTS (Ubuntu 22.04, Linux Mint 21) and on
+Debian 12, whose glibc is 2.35–2.36 instead of the release's 2.39.
+
+**Why it is not done in M28.1.** The measured route costs "one binary": see ADR 0053, "Why the
+previous LTS is not chased". The decision turns on a user, not on the calendar.
+
+**The recipe, measured.** Microsoft's `libonnxruntime.so` 1.31.1 (NuGet `Microsoft.ML.OnnxRuntime`,
+`runtimes/linux-x64/native/`, 29 345 384 B) needs `GLIBC_2.28` and `GLIBCXX_3.4.22` at most, so:
+1. `Cargo.toml`: a feature `dynamic-ort = ["ort/load-dynamic"]`, off by default — the owner's build
+   and the 24.04 package keep the static link.
+2. `src/embed.rs` (L2): before `ort::init()`, if `ORT_DYLIB_PATH` is unset, point it at the library
+   next to the binary (`exe_dir/libonnxruntime.so`) or at the packaged path; when it is absent, the
+   ML passes fail with a sentence naming the file, and every other view keeps working.
+3. `packaging/linux/`: fetch the `.so` from the pinned NuGet version with its sha256, put it in
+   `/usr/lib/photocat/`, and add `Conflicts: photocat` to a `.deb` named for the old systems.
+4. A second Linux job in `release.yml` on `ubuntu:22.04` with `--features dynamic-ort`, keeping the
+   static libjpeg-turbo 3.2.1 recipe that already builds there.
+
+**Acceptance.** The `.deb` installs in a clean `ubuntu:22.04` and a clean `debian:12` and starts;
+`photocat doctor` names the ONNX Runtime file and its state; with no weights the ML passes say what
+is missing instead of crashing; the 24.04 package is unchanged and the Arch package still builds;
+and `plan/STATUS.md` records the sizes (the `.so` is 29.3 MB on disk).
+
+**Files (expected).** `Cargo.toml`, `src/embed.rs`, `packaging/linux/`,
+`.github/workflows/release.yml`, `docs/PACKAGING.md` + `.ru.md`, `plan/STATUS.md`.

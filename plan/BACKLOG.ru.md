@@ -2420,3 +2420,32 @@ Ubuntu 22.04.
 **Файлы.** `.github/workflows/{ci,release}.yml`, `packaging/linux/`, `packaging/arch/PKGBUILD`,
 `packaging/macos/`, `packaging/windows/`, `Cargo.toml`, `docs/PACKAGING.md` + `.ru.md`,
 `docs/DECISIONS.md` (0053, дополнение 0050), `plan/STATUS.md`.
+
+### M28.2 — пакет Linux для Ubuntu 22.04 и Debian 12 (не начато, посчитано 2026-11-29)
+
+**Цель.** Тот же релиз ставится и на прошлый LTS (Ubuntu 22.04, Linux Mint 21) и на Debian 12, где
+glibc 2.35–2.36 вместо 2.39 у релиза.
+
+**Почему не сделано в M28.1.** Замеренный путь стоит «одного бинарника»: см. ADR 0053, «Почему за
+прошлым LTS не гонимся». Решение поворачивается на пользователе, а не на календаре.
+
+**Рецепт, замеренный.** `libonnxruntime.so` 1.31.1 от Microsoft (NuGet `Microsoft.ML.OnnxRuntime`,
+`runtimes/linux-x64/native/`, 29 345 384 Б) просит не новее `GLIBC_2.28` и `GLIBCXX_3.4.22`,
+поэтому:
+1. `Cargo.toml`: признак `dynamic-ort = ["ort/load-dynamic"]`, по умолчанию выключен — сборка
+   владельца и пакет для 24.04 остаются со статической линковкой.
+2. `src/embed.rs` (L2): перед `ort::init()`, если `ORT_DYLIB_PATH` не задан, указать на библиотеку
+   рядом с бинарником (`exe_dir/libonnxruntime.so`) или на путь из пакета; когда её нет, ML-проходы
+   падают с фразой, называющей файл, а все остальные экраны работают.
+3. `packaging/linux/`: скачать `.so` закреплённой версии из NuGet с проверкой sha256, положить в
+   `/usr/lib/photocat/`, а `.deb` для старых систем назвать по ним и добавить `Conflicts: photocat`.
+4. Второе задание Linux в `release.yml` на `ubuntu:22.04` с `--features dynamic-ort`, сохраняя
+   рецепт статического libjpeg-turbo 3.2.1, который там уже собирается.
+
+**Приёмка.** `.deb` ставится в чистый `ubuntu:22.04` и чистый `debian:12` и запускается;
+`photocat doctor` называет файл ONNX Runtime и его состояние; без весов ML-проходы говорят, чего не
+хватает, вместо падения; пакет для 24.04 не меняется, пакет Arch по-прежнему собирается; а
+`plan/STATUS.md` записывает размеры (`.so` — 29.3 МБ на диске).
+
+**Файлы (ожидаемые).** `Cargo.toml`, `src/embed.rs`, `packaging/linux/`,
+`.github/workflows/release.yml`, `docs/PACKAGING.md` + `.ru.md`, `plan/STATUS.md`.

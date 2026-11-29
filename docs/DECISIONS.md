@@ -1501,6 +1501,18 @@ compiled from source (cmake, hours) or the `load-dynamic` feature with a `libonn
 user installs. Neither is done: the `.dmg` is arm64, and an Intel Mac gets a plain refusal with the
 reason in `docs/PACKAGING.md` rather than a package that cannot run the passes.
 
+**Why the previous LTS is not chased, and what it would cost (decided 2026-11-29).** The route
+exists and was measured: Microsoft's own `libonnxruntime.so` 1.31.1 from the
+`Microsoft.ML.OnnxRuntime` NuGet package is 29 345 384 B and asks for `GLIBC_2.28` and
+`GLIBCXX_3.4.22` at most, so a Linux build made against it — `ort` with `load-dynamic`, the `.so`
+shipped beside the package — would run on Ubuntu 22.04 and Debian 12 and would not need the pyke CDN
+at build time at all. It is not done, and the reason is not difficulty but price: a second Linux job
+and a second `.deb` (`Conflicts: photocat`), 29.3 MB of shared library in the package, and — the part
+that matters — **"one binary" stops being true on Linux**, which is the promise ADR 0047 and M24.4
+were built on, while the systems gained are one LTS that reaches EOL in April 2027 and one
+distribution already in its LTS tail. `plan/BACKLOG.md` § M28.2 carries the recipe and its acceptance
+criteria, so a user on Ubuntu 22.04 or Debian 12 turns this from a decision into an hour of work.
+
 **Why no AppImage.** M24.4 already said the target stays a release binary plus the cache. An AppImage
 bundles glibc-adjacent libraries and hides which system library a user really has; the `.deb` and the
 Arch package install into the system's own tree, and the `.tar.gz` is the honest fallback for the
