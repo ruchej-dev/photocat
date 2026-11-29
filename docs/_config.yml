@@ -24,10 +24,12 @@ exclude:
 
 # The card `jekyll-seo-tag` puts into `og:image` and `twitter:image`: the same 1280×640 PNG that the
 # repository's social preview takes, so a link to the site and a link to the repository unfold into
-# the same picture. The file lives in `assets/` because `assets/render.sh` renders it there.
-image: https://raw.githubusercontent.com/ruchej-dev/photocat/main/assets/photocat-social.png
+# the same picture. `assets/render.sh` renders it into `assets/` and copies it to `docs/assets/`, and
+# the site serves that copy itself: a crawler that builds a link preview (Telegram, Slack, Discord)
+# then fetches one host instead of two, and no third-party host can be slow or refuse it.
+image: https://ruchej-dev.github.io/photocat/assets/photocat-social.png
 # The square mark, for the `logo` a search engine reads out of the structured data.
-logo: https://raw.githubusercontent.com/ruchej-dev/photocat/main/assets/photocat-1024.png
+logo: https://ruchej-dev.github.io/photocat/assets/photocat-1024.png
 
 plugins:
   - jekyll-sitemap

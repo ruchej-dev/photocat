@@ -96,3 +96,13 @@ echo "the social preview, for a link card:"
 # keeps the amber mark readable on a white page. Width and height are both passed, and they agree
 # with the viewBox's 2:1, so the drawing is not stretched.
 render "$social_svg" 1280 640 "$dark_mark" "$dark_band" "$dark_word" "$out/photocat-social.png"
+
+# The site serves the card itself: a link preview is fetched by somebody else's crawler, and a
+# same-origin copy is one request to one host instead of two (GitHub Pages → raw.githubusercontent).
+# The copy is made here, so it cannot drift from the rendered file.
+if [ "$out" = "$here" ]; then
+    mkdir -p "$here/../docs/assets"
+    cp "$here/photocat-social.png" "$here/../docs/assets/photocat-social.png"
+    cp "$here/photocat-1024.png" "$here/../docs/assets/photocat-1024.png"
+    echo "copied the card and the 1024 mark into docs/assets/"
+fi

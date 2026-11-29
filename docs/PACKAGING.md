@@ -123,8 +123,18 @@ The `Release` workflow posts one message to Telegram after the release:
 - **one post per release**: after a successful send the release body gets a hidden
   `<!-- photocat-announce -->` marker, and a run that finds it posts nothing. A re-run, a re-run
   after a fix and a manual run all read the same line, so a release cannot be announced twice;
+- **the preview is the project site, not the release page.** Telegram builds a preview from the
+  `og:image` of the page it fetches, and GitHub puts *its own generated card* there for a release
+  (`opengraph.githubassets.com/…`), so a preview of `…/releases/tag/vX` can never be our 1280×640
+  card. The job therefore sends `link_preview_options` naming `https://ruchej-dev.github.io/photocat/`,
+  whose `og:image` is that card, served from the site itself (`docs/assets/photocat-social.png`,
+  copied there by `assets/render.sh`). Telegram caches a preview per URL, so changing it means editing
+  the message, not sending it again;
 - `dry_run = true` with `announce` prints the message and stops — the way to check the wording and
   the marker without touching the channel;
+- the marker also carries the message id (`<!-- photocat-announce: 137 -->`), so a run with
+  `edit = true` *edits* that message — text and preview — instead of posting a second one. That is how
+  the wording or the preview of an announcement that is already in the channel is fixed;
 - the message is plain text — no Markdown parse mode, so no escaping can break it;
 - `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` live in the repository's secrets (*Settings → Secrets
   and variables → Actions*). Without them the step prints one line and posts nothing, so a fork of

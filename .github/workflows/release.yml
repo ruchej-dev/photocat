@@ -19,6 +19,10 @@ on:
         description: 'With announce: print the message and the state of the marker, send nothing (true/false)'
         required: false
         default: 'false'
+      edit:
+        description: 'With announce: edit the message that was posted (its id is in the release marker) instead of refusing as already announced (true/false)'
+        required: false
+        default: 'false'
 
 permissions:
   contents: write
@@ -301,6 +305,7 @@ jobs:
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           ANNOUNCE: ${{ inputs.announce }}
           DRY_RUN: ${{ inputs.dry_run }}
+          EDIT: ${{ inputs.edit }}
           GH_TOKEN: ${{ github.token }}
         run: |
           if [ -z "${TELEGRAM_BOT_TOKEN:-}" ] || [ -z "${TELEGRAM_CHAT_ID:-}" ]; then
@@ -322,41 +327,65 @@ jobs:
             *) echo "TELEGRAM_CHAT_ID has no '@' or '-': reading it as the channel @$TELEGRAM_CHAT_ID"
                TELEGRAM_CHAT_ID="@$TELEGRAM_CHAT_ID" ;;
           esac
-          # One post per release: after a successful send the release body carries a hidden marker,
-          # and its presence is the whole check — a re-run, a re-run after a fix and a manual run all
-          # read the same line, so a release cannot be announced twice.
-          MARKER='<!-- photocat-announce -->'
+          # One post per release: after a successful send the release body carries a hidden marker
+          # with the id of the message, and that line is the whole state — a re-run, a re-run after a
+          # fix and a manual run all read it, so a release cannot be announced twice. `edit` turns the
+          # run into an edit of that very message.
           BODY=$(gh release view "v$VERSION" --json body --jq .body)
-          if printf '%s' "$BODY" | grep -qF "$MARKER"; then
-            echo "v$VERSION is already announced (the marker is in the release body)"
-            exit 0
+          MARKER=$(printf '%s' "$BODY" | grep -o '<!-- photocat-announce[^>]*-->' | head -1 || true)
+          MESSAGE_ID=$(printf '%s' "$MARKER" | grep -o '[0-9]\+' | head -1 || true)
+          if [ -n "$MARKER" ]; then
+            if [ "${EDIT:-false}" = "true" ] && [ -n "$MESSAGE_ID" ]; then
+              echo "editing the announcement of v$VERSION in place (message $MESSAGE_ID)"
+            else
+              echo "v$VERSION is already announced${MESSAGE_ID:+ (message $MESSAGE_ID)}; nothing is posted"
+              exit 0
+            fi
           fi
           # The channel is Russian, so the Russian variant is the one that goes out; `message.md`
           # holds the English source of the same text (AGENTS.md §6).
           sed -e "s|@VERSION@|$VERSION|g" -e "s|@URL@|$URL|g" -e "s|@RELEASES@|$RELEASES|g" \
               -e "s|@CHANGELOG@|$CHANGELOG|g" -e "s|@SITE@|$SITE|g" \
             packaging/telegram/message.ru.md > /tmp/message.txt
+          # The preview is asked for explicitly, and it is the project site: GitHub puts its own
+          # generated card into `og:image` of a release page, so a preview of that URL can never be
+          # our 1280×640 card — the site can, and does (`docs/_config.yml`).
+          PREVIEW=$(printf '{"url":"%s","prefer_large_media":true,"show_above_text":true}' "$SITE")
           if [ "${DRY_RUN:-false}" = "true" ]; then
             echo "--- dry run: this is the message, nothing is sent ---"
             cat /tmp/message.txt
+            echo "--- the preview would be $SITE ---"
             exit 0
+          fi
+          if [ -n "$MESSAGE_ID" ] && [ "${EDIT:-false}" = "true" ]; then
+            METHOD=editMessageText
+            EXTRA=(--data-urlencode "message_id=$MESSAGE_ID")
+          else
+            METHOD=sendMessage
+            EXTRA=()
           fi
           # The answer is printed either way: "chat not found" and "bot is not a member of the
           # channel" are the two failures that happen here, and both are in the body.
           CODE=$(curl --silent --show-error -o /tmp/telegram.json -w '%{http_code}' \
-            -X POST "https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/sendMessage" \
+            -X POST "https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/$METHOD" \
+            "${EXTRA[@]}" \
             --data-urlencode "chat_id=$TELEGRAM_CHAT_ID" \
-            --data-urlencode "text@/tmp/message.txt")
-          head -c 500 /tmp/telegram.json; echo
+            --data-urlencode "text@/tmp/message.txt" \
+            --data-urlencode "link_preview_options=$PREVIEW")
+          head -c 400 /tmp/telegram.json; echo
           if [ "$CODE" != "200" ]; then
             echo "Telegram answered $CODE — the chat id is wrong, or the bot is not an administrator of the channel" >&2
             echo "the token belongs to: $(curl --silent "https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/getMe")"
             echo "the chat id: length ${#TELEGRAM_CHAT_ID}, first character '${TELEGRAM_CHAT_ID:0:1}'"
             exit 1
           fi
-          # The marker is written only after the message is really in the channel.
-          printf '%s\n\n%s\n' "$BODY" "$MARKER" > /tmp/body.md
-          gh release edit "v$VERSION" --notes-file /tmp/body.md
+          if [ "$METHOD" = "sendMessage" ]; then
+            # The marker is written only after the message is really in the channel, and it holds the
+            # id, so a later run can edit that message instead of posting another one.
+            ID=$(jq -r '.result.message_id' /tmp/telegram.json)
+            printf '%s\n\n<!-- photocat-announce: %s -->\n' "$BODY" "$ID" > /tmp/body.md
+            gh release edit "v$VERSION" --notes-file /tmp/body.md
+          fi
 
   release:
     name: Publish the GitHub release

@@ -3,7 +3,7 @@ title: photocat — фотокаталог семейного фотоархив
 description: Локальный фотокаталог на Rust — индексация, дубли, смысловой поиск, OCR, лица. Оригиналы не меняются.
 show_downloads: false
 locale: ru_RU
-image: https://raw.githubusercontent.com/ruchej-dev/photocat/main/assets/photocat-social.png
+image: https://ruchej-dev.github.io/photocat/assets/photocat-social.png
 ---
 
 # photocat — фотокаталог семейного фотоархива
