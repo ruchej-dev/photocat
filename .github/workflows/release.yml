@@ -134,12 +134,15 @@ jobs:
             packaging/arch/PKGBUILD
           useradd -m builder
           chown -R builder:builder .
-          runuser -u builder -- makepkg -p packaging/arch/PKGBUILD --noconfirm --nodeps --nocheck
-          pacman -U --noconfirm packaging/arch/photocat-*.pkg.tar.zst
+          # `makepkg` takes the PKGBUILD from the working directory, so the step enters it; the
+          # package lands there and is moved to `dist/` afterwards.
+          cd packaging/arch
+          runuser -u builder -- makepkg --noconfirm --nodeps --nocheck
+          pacman -U --noconfirm photocat-*.pkg.tar.zst
           photocat --help >/dev/null
           pacman -R --noconfirm photocat
-          mkdir -p dist
-          mv packaging/arch/photocat-*.pkg.tar.zst dist/
+          mkdir -p ../../dist
+          mv photocat-*.pkg.tar.zst ../../dist/
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
