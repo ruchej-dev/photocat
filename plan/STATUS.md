@@ -16,15 +16,22 @@ embedded in the binary and handed to the window as its icon, ADR 0052; no new de
 timeout).
 → done:M27.1 (the architecture: the inventory, the module budget in `check.sh` — 700 lines per file,
 800 per `impl`, 200 per function, `BUDGET_EXEMPT` only shrinks — and § "Modules and crates" of
-`docs/ARCHITECTURE.md`; ADR 0053 is accepted) → done:M27.2 (`main.rs` is the parser and the dispatch
+`docs/ARCHITECTURE.md`; ADR 0055 is accepted) → done:M27.2 (`main.rs` is the parser and the dispatch
 only; thirteen subcommands live in `src/cli/`, the shared report line in `cli/report.rs`) →
 done:M27.3 (`db.rs` is a folder by subject; the schema, `SCHEMA_VERSION`, `open` and `init` live in
 `db/schema.rs`) → done:M27.4 (`i18n.rs` is a folder: `lang.rs`, `table.rs` and `terms/` by screen
 area) → done:M27.5 (`organize/`, `verify/`, `player/`, `embed/` and `faces/` are folders; no call
 site changed) →
-planned:M27.6–M27.8 (modules first, then seven crates) and M28 (product builds: a `.deb` assembled
-without `dpkg`, a `PKGBUILD`, a Windows zip with its runtime and `.ico`, a macOS bundle, one
-`scripts/build-product.sh` — ADR 0054). M28 is a separate milestone.
+planned:M27.6–M27.8 (modules first, then seven crates); the product builds the 2026-11-27 plan asked
+for (ADR 0056) shipped as the release pipeline of 2026-11-29 — ADR 0053 and 0054 — with one
+difference: the man page is still missing.
+→ done:M28.3 (AUR: the PKGBUILD AUR carries is built from the release tarball with a real checksum, `push-to-aur.sh` commits the PKGBUILD and its `.SRCINFO`, and the name `photocat` was free; the channel: an `announce` job posts a plain-text message with the version and the release link, guarded by two secrets) → released:0.1.0 (2026-11-29 — the tag `v0.1.0` published a `.deb` 19 616 072 B, an Arch package
+25 732 482 B, a portable Linux folder 27 954 723 B, a Windows zip 33 307 055 B, a macOS `.dmg`
+26 386 590 B and `.tar.gz` 46 395 953 B with `SHA256SUMS.txt`; all five jobs green; the Arch job
+needed `makepkg` run from its own directory — `-p path` is refused) → done:M28.1 (deploys: a tag builds a `.deb`, an Arch package, a portable Linux folder, a Windows
+zip and a macOS `.dmg` on GitHub Actions; the Linux floor is glibc 2.39 — Ubuntu 24.04+, Debian 13+,
+Mint 22+ — because the prebuilt ONNX Runtime needs glibc 2.38 and GCC 13, measured on 22.04; the
+binary 69.1 MiB, the `.deb` 18.7 MiB, and `ort` no longer drags OpenSSL into the build; ADR 0053).
 
 ## Where we are
 
@@ -97,12 +104,12 @@ codes, wall times masked — is byte-identical before and after. `BUDGET_EXEMPT`
 M27.1 opens the architectural refactor the owner asked for on 2026-11-27: no god modules, no
 28 000-line file, and the layer map as something a machine checks instead of a `grep` nobody runs.
 The task moves no code — it agrees on the target and makes the budget countable.
-`docs/ARCHITECTURE.md` § "Modules and crates" now holds the crate table of ADR 0053, the module tree
+`docs/ARCHITECTURE.md` § "Modules and crates" now holds the crate table of ADR 0055, the module tree
 of `ui/`, `cli/`, `db/` and the L2 folders, and the numbers M27 starts from (measured 2026-11-28,
 production lines before `mod tests`): `src/` **52 104 lines in 17 files**, `app.rs` **28 895**
 (18 381 production + 10 514 tests) with `impl App` **9 061**, `impl eframe::App for App` **2 935**
 and its `ui()` **2 933**, `viewer_modal` 855, `file_card_content` 656; `db.rs` 4 753 with `init` 271;
-`i18n.rs` 2 594; `main.rs` 2 179 with `main()` 1 177. The first measurement in ADR 0053 claimed
+`i18n.rs` 2 594; `main.rs` 2 179 with `main()` 1 177. The first measurement in ADR 0055 claimed
 13 279 lines for the `impl eframe::App` block; that number does not reproduce, the ADR now carries
 the re-measured one. `scripts/budget.awk` measures one file (comments and string literals are
 stripped before the braces are counted, the test module is excluded) and `check.sh` §7 compares it
@@ -4480,3 +4487,122 @@ Measured: both renders 800×220, air 21/20 left and right and 19/18 above and be
 
 **Documents.** `assets/README.md` (the lockup row: 800×220, the measured ink, the width-only rule),
 `plan/BACKLOG.md` § M26.22, `CHANGELOG.md` + `CHANGELOG.ru.md`.
+
+## M28.1 — deploys for Linux, Windows and macOS (2026-11-29)
+
+A release is a tag again. `git tag v0.1.0 && git push origin v0.1.0` runs
+`.github/workflows/release.yml` and puts five artifacts on the GitHub release, with `SHA256SUMS.txt`:
+a `.deb` for Ubuntu, Debian and Linux Mint, an Arch Linux package, a portable Linux folder, a Windows
+zip and a macOS `.dmg`. `packaging/` holds the recipes, `docs/PACKAGING.md` is the description for a
+person, ADR 0053 is the decision.
+
+**The floor is not ours to choose.** The first attempt built the Linux release in `ubuntu:22.04` to
+keep glibc 2.35 and reach Ubuntu 22.04, Linux Mint 21 and Debian 12. It did not link:
+`__isoc23_strtol`, `__isoc23_strtoull` and `__isoc23_strtoll` (glibc 2.38) and
+`std::__cxx11::basic_string<…>::_M_replace_cold` (GCC 13's libstdc++) are undefined there, because
+the prebuilt ONNX Runtime that `ort` downloads is compiled against a newer toolchain. The oldest base
+that links it at all is **Ubuntu 24.04** (glibc 2.39, GCC 13), and its glibc is therefore the floor:
+Ubuntu 24.04+, Debian 13+, Linux Mint 22+. Measuring it took one full container build per attempt;
+the failed run's linker output is the evidence, and ADR 0053 records it so nobody re-discovers it.
+
+**libjpeg-turbo comes from source.** The `turbojpeg` crate asks for 3.0 or newer; Ubuntu 22.04 ships
+2.1.2 and 24.04 ships 2.1.5 (3.x arrives with 25.04). `packaging/linux/install-deps.sh` pins 3.2.1 by
+sha256 and links it **statically** — measured: `ldd` of the release binary lists `libasound`,
+`libstdc++`, `libgcc_s`, `libm`, `libc` and no `libturbojpeg`, so the `.deb` depends on
+`libc6 (>= 2.39), libasound2t64 | libasound2, hicolor-icon-theme` and nothing else.
+
+**No OpenSSL anywhere in the build.** `ort`'s default features bring `native-tls`, so its build
+script needed OpenSSL headers on every machine (`openssl-sys` in the tree, and a clean box without
+them could not build at all). `Cargo.toml` takes `ort` with `default-features = false` and
+`tls-rustls` — the same choice the program made for itself in ADR 0047. `cargo tree -i openssl-sys`
+now finds nothing; the lock lost 15 crates (`openssl`, `native-tls`, `security-framework`,
+`schannel`, …).
+
+**Measured on the release build (Ubuntu 24.04 container, 2026-11-29).** `cargo build --release`
+3 m 02 s from an empty target directory; the binary 72 465 152 B (69.1 MiB) after `strip`; the `.deb`
+19 615 556 B (18.7 MiB), installed size 70 832 KiB; the `.tar.gz` 27 950 467 B (26.7 MiB). The Arch
+package, built by `makepkg` from a git tag inside `archlinux:base-devel`, is 25 736 930 B (24.5 MiB)
+and 66.83 MiB installed, its binary 70 031 472 B — `strip` with `!debug` in the PKGBUILD, so no
+`-debug` package and no debug sections. The `.deb`
+was installed into a clean `ubuntu:24.04` and started: `photocat --help` and `doctor` answer, and
+`apt` pulled only `libasound2t64` and `hicolor-icon-theme` with it. The binary asks for `GLIBC_2.39`
+at most and `GLIBCXX_3.4.31`, which is exactly what the `libc6 (>= 2.39)` line claims.
+
+**What each package carries.** `/usr/bin/photocat`, `/usr/share/applications/photocat.desktop` (the
+entry M26.22 was waiting for: the icon now comes from the desktop entry instead of the client),
+`/usr/share/icons/hicolor/{32,64,128,256}/apps/photocat.png`, and the licence: `copyright` +
+`NOTICE` + `changelog.gz` in the `.deb`, `LICENSE` + `NOTICE` in `/usr/share/licenses/photocat/` in
+the Arch package. Windows keeps the portable folder of ADR 0050 (`photocat.cmd` with `PHOTOCAT_CACHE`
+in `data\`, `photocat-gl.cmd`, the VC++ runtime DLLs, `DirectML.dll`, a readme in both languages) and
+macOS gets a real `photocat.app` with an `.icns` rendered from `assets/photocat-1024.png`, an ad-hoc
+signature, a `.dmg` and a `.tar.gz`.
+
+**macOS is Apple Silicon only.** `ort` ships a prebuilt ONNX Runtime for `aarch64-apple-darwin` and
+none for `x86_64-apple-darwin` (its `dist.tsv` has no such row), so an Intel Mac would need ONNX
+Runtime from source or `ort`'s `load-dynamic` with a `libonnxruntime.dylib` installed by hand. No
+Intel build exists rather than one that cannot run the ML passes; the reason is in the doc.
+
+**The pipeline ran end to end (2026-11-29).** `workflow_dispatch` on `main` (run 46233592107)
+built the three artifact sets green — Arch is skipped without a tag and the publish job by design:
+Linux 47 495 811 B of artifacts (the `.deb` 19 615 556 B and the `.tar.gz` 27 950 467 B, the `.deb`
+installed inside the container and started), Windows 33 307 056 B (the zip: `photocat.exe`
+62 779 904 B, `DirectML.dll` 18 527 776 B, the four VC++ runtime DLLs, both launchers and both
+readmes) and macOS 71 592 452 B (`.dmg` 26 386 600 B and `.tar.gz` 46 395 987 B holding
+`photocat.app` with `dev.ruchej.photocat`, version `0.1.0`, an arm64 Mach-O and a 300 004 B
+`.icns`, plus the plain binary and the licences). The run found three defects, all fixed in the next
+commit: `dpkg-deb --contents | head` killed the packer with a closed pipe, the Windows smoke test
+ran PowerShell syntax under `bash`, and `macos-14` is retired ("the configuration is not
+supported"), so the runner is `macos-15`, still arm64.
+
+**CI is green on a fresh machine (2026-11-29).** The first three runs were red for reasons worth
+keeping: `cargo fmt --check` never passed on this crate (the step is gone), `ort`'s `native-tls`
+wanted OpenSSL headers, Ubuntu 24.04's libjpeg-turbo is 2.1.5, and every job that runs
+`cargo test` links the whole dependency tree — ALSA and TurboJPEG included. Four headless layout
+tests also only passed on the owner's laptop: an integrity test read a report from a cache folder
+that did not exist (the report is now written after creating it — the real defect a fresh machine
+would hit), the People page test drew a different header depending on whether the 182 MiB face model
+was downloaded, and the years test clicked the left panel's "2023" chip instead of the card. The
+suite now passes with an empty `PATH` and an empty cache: 366 + 3 tests, `clippy -D warnings` clean,
+`check.sh` 55 checks.
+
+**Files.** `.github/workflows/ci.yml`, `.github/workflows/release.yml`, `packaging/linux/`
+(`install-deps.sh`, `make-deb.sh`, `build-in-docker.sh`, `photocat.desktop`, `README.txt`),
+`packaging/arch/PKGBUILD`, `packaging/macos/` (`Info.plist`, `make-app.sh`), `packaging/windows/`
+(`photocat.cmd`, `photocat-gl.cmd`, `README.txt`, `README.ru.txt`), `Cargo.toml` (the `ort`
+features), `Cargo.lock`, `.gitignore`, `AGENTS.md` (§5), `docs/PACKAGING.md` + `.ru.md`, ADR 0053 +
+the amendment of 0050, `docs/_config.yml`, `CHANGELOG.md` + `.ru.md`.
+
+**Not doing.** Code signing and notarization (no certificate), an auto-updater, Flatpak/Snap,
+AppImage, an Intel macOS build, an AUR submission, and a Debian 12 / Ubuntu 22.04 build (it needs an
+ONNX Runtime built against their toolchain — a follow-up, not a flag).
+
+## M28.3 — AUR and the channel (2026-11-29)
+
+The Arch package can now reach AUR, and a release says so in the channel. `packaging/arch/PKGBUILD`
+is the file AUR carries — the source is the release tarball of the tag with its real `sha256`, and
+`RUSTFLAGS` remaps `$srcdir` so the package stops referring to the build folder (`namcap`'s one
+warning). `release-pkgbuild.sh VERSION OUTDIR` writes the version and the checksum for a tag, and the
+release workflow builds the Arch package from that generated file, so CI and AUR build one recipe.
+`push-to-aur.sh VERSION [--dry-run]` clones `ssh://aur@aur.archlinux.org/photocat.git`, commits the
+PKGBUILD with its `.SRCINFO` and pushes; the name `photocat` was free on 2026-11-29, and AUR is fed
+by that command rather than by CI because it needs the owner's key (ADR 0054).
+
+**Measured.** The generated PKGBUILD built inside `archlinux:base-devel` from the tag tarball with
+the checksum verified (25 733 440 B package, installed with `pacman -U`, `photocat --help` answers);
+`makepkg --printsrcinfo` gave the `.SRCINFO` AUR expects — `pkgbase = photocat`, `pkgver = 0.1.0`,
+`sha256sums = ed7d33aa…719ab1`.
+
+**The channel.** The `Release` workflow gained an `announce` job after the publish step: it fills
+`@VERSION@` and `@URL@` into `packaging/telegram/message.ru.md` (English source: `message.md`), sends
+it as plain text (Telegram's MarkdownV2 needs 18 escaped characters and one stray dot in a version
+number would break the send) and is driven by two secrets. Without them it prints one line and posts
+nothing, so a fork releases normally. The post names the version and the release link and nothing
+else — no paths, no counts, no statistics of the archive.
+
+**Not verified.** The Telegram step cannot be run without `TELEGRAM_BOT_TOKEN` and
+`TELEGRAM_CHAT_ID`; it is written to fail loudly and to do nothing when they are missing. The AUR
+push needs an account and an SSH key that the owner has to register once.
+
+**Files.** `packaging/arch/{PKGBUILD,release-pkgbuild.sh,push-to-aur.sh}`,
+`packaging/telegram/{message.md,message.ru.md}`, `.github/workflows/release.yml`,
+`docs/PACKAGING.md` + `.ru.md`, ADR 0054, `CHANGELOG.md` + `.ru.md`, `plan/BACKLOG.md` § M28.3.

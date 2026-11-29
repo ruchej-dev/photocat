@@ -55,7 +55,7 @@ What is checked:
 6. The code speaks English (AGENTS.md §6): no Cyrillic identifier in `src/`, and
    `cargo test --test source_language` passes — the converted modules hold no Russian comment or
    string, and the `PENDING` list has no stale entry.
-7. The module budget (ADR 0053): production code ≤ 700 lines per file, an `impl` block ≤ 800, a
+7. The module budget (ADR 0055): production code ≤ 700 lines per file, an `impl` block ≤ 800, a
    function ≤ 200; `scripts/budget.awk` counts and `BUDGET_EXEMPT` holds today's offenders.
 
 ## The module budget

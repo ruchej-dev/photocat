@@ -85,7 +85,7 @@ source of truth (see `plan/I18N.md` for the order).
 The one-dependency rule: **a module depends only on lower layers**. Checked by
 `bash .pi/skills/enforce-architecture/scripts/check.sh`.
 
-The module budget (ADR 0053): a production file holds at most **700 lines**, an `impl` block
+The module budget (ADR 0055): a production file holds at most **700 lines**, an `impl` block
 **800**, a function **200**; a module owns one screen or one pass, never two unrelated ones.
 `check.sh` counts the lines (`scripts/budget.awk`) and keeps today's offenders in `BUDGET_EXEMPT`
 with their numbers; the list only shrinks — an item that grows past its number fails, and so does an
@@ -179,6 +179,7 @@ bash .pi/skills/enforce-architecture/scripts/check.sh   # layer bounds; the arch
 ./target/release/photocat gui                            # GUI (language comes from settings)
 # weights: the "Download model" button in Settings (with consent) or `models download --id ID --yes`
 bash .pi/skills/corpus-bench/scripts/bench.sh            # measure on the real corpus
+bash packaging/linux/build-in-docker.sh                  # the Linux release: dist/*.deb + dist/*.tar.gz (docker)
 ```
 
 ## 6. Change rules

@@ -17,29 +17,15 @@ maintainer needs. A release takes the `[Unreleased]` section, gives it a version
 
 ### Added
 
-- This changelog, and the rule that keeps it — `AGENTS.md` §6, `plan/I18N.md` [M26.15].
-- The People page keeps its thresholds behind one “Tuning” switch that shows the values and counts
-  what the matching sliders would propose before a pass runs [M26.16].
-- Automatic face matches wait in a quarantine until the owner confirms them: “Quarantine · N” in the
-  group list, “Confirm all”, and `faces --quarantine` / `confirm` / `reject` [M26.17].
-- The mark: the cat-aperture logo and its lockup in `assets/`, and the window carries the icon — the
-  256 px mark on its plate, embedded in the binary, with 32/64/128 px files for packaging [M26.19].
-- The mark and the lockup as SVG with the colours in CSS variables (`photocat-mark`,
-  `photocat-paper`, `photocat-word`, `photocat-band`), rendered into every PNG by `assets/render.sh`,
-  and the README picks the lockup that matches the reader's theme [M26.21].
-- The lockup is the owner's new layout: the app's own mark beside the word, 800×220 — the size the
-  README shows it at — with the ink framed by equal air and no cropping [M26.22].
-- Screenshots of every screen, in English and Russian, and the gallery in `docs/SCREENSHOTS.md`
-  and `docs/SCREENSHOTS.ru.md`.
+- The Arch package can be published to AUR with one command, and it builds from the release tarball
+  with its checksum: `packaging/arch/push-to-aur.sh VERSION` [M28.3].
+- The release announces itself in the project's Telegram channel: one job of the `Release` workflow,
+  a plain-text message with the version and the links to the release, the releases, the changelog and
+  the site, and nothing about the archive; the release body carries a hidden marker, so a release is
+  announced once, and `dry_run` shows the text without sending it [M28.3].
 
 ### Changed
 
-- The top bar carries the logo itself, painted in the accent of the theme — `#b45309` on the
-  light palette — instead of the drawn photo-library glyph [M26.20].
-- An automatic match no longer joins a named group by itself: the step proposes a face, and a
-  confirmation or a refusal is the owner's decision [M26.17].
-- The duplicate settings left the left panel for the page that owns the groups: the threshold,
-  “Find groups”, the summary and the plan stand above the cards [M26.18].
 - The module budget: `check.sh` counts production lines per file, per `impl` block and per function,
   `BUDGET_EXEMPT` lists today's 25 offenders and only shrinks, and `docs/ARCHITECTURE.md`
   § “Modules and crates” holds the crate table, the module tree and the numbers the refactor starts
@@ -63,19 +49,7 @@ maintainer needs. A release takes the `[Unreleased]` section, gives it a version
 - Faces are a folder: `faces/detect.rs`, `faces/align.rs`, `faces/embed.rs`, `faces/clusters.rs`
   and `faces/matches.rs`; the groups and the matches are unchanged [M27.5].
 
-### Fixed
-
-- The “keep” target of a duplicate follows its word in both languages, so “оставить” stays on
-  one line, and the digits at the right of a list row no longer run under it [M26.20].
-- The Trash screen's header counts the files in the trash instead of showing “0 files, 0 B”.
-- The duplicates header and the status bar count groups with the right plural: “1 group”
-  instead of “1 groups”.
-
-### Removed
-
-- “Detach the auto-matched” and the `auto` mark: nothing joins a group by itself any more [M26.17].
-
-## [0.1.0] — the first line of development, 2026-11-22 … 2026-11-27 (not released yet)
+## [0.1.0] — the first release, 2026-11-29
 
 ### Added
 
@@ -129,6 +103,35 @@ maintainer needs. A release takes the `[Unreleased]` section, gives it a version
   [M26.1, M26.9]. The working catalog is one pill with its menu [M26.7].
 - "Compact" for the database file: SQLite's `VACUUM` behind Settings → Storage, with the file's size
   and free share before the press [M26.8].
+- This changelog, and the rule that keeps it — `AGENTS.md` §6, `plan/I18N.md` [M26.15].
+- The People page keeps its thresholds behind one “Tuning” switch that shows the values and counts
+  what the matching sliders would propose before a pass runs [M26.16].
+- Automatic face matches wait in a quarantine until the owner confirms them: “Quarantine · N” in the
+  group list, “Confirm all”, and `faces --quarantine` / `confirm` / `reject` [M26.17].
+- The mark: the cat-aperture logo and its lockup in `assets/`, and the window carries the icon — the
+  256 px mark on its plate, embedded in the binary, with 32/64/128 px files for packaging [M26.19].
+- The mark and the lockup as SVG with the colours in CSS variables (`photocat-mark`,
+  `photocat-paper`, `photocat-word`, `photocat-band`), rendered into every PNG by `assets/render.sh`,
+  and the README picks the lockup that matches the reader's theme [M26.21].
+- The lockup is the owner's new layout: the app's own mark beside the word, 800×220 — the size the
+  README shows it at — with the ink framed by equal air and no cropping [M26.22].
+- Screenshots of every screen, in English and Russian, and the gallery in `docs/SCREENSHOTS.md`
+  and `docs/SCREENSHOTS.ru.md`.
+- The social preview, 1280×640: the lockup on its plate as `assets/photocat-social.svg`, rendered by
+  `assets/render.sh` into the PNG that GitHub's *Settings → General → Social preview* takes — the
+  card a link to the repository unfolds into in Telegram, Slack, Discord, Reddit and X.
+- A landing page for GitHub Pages: `docs/index.md` and `docs/index.ru.md` are the only two files of
+  `docs/` that carry front matter, so they are the only ones Jekyll renders; they say what the
+  project is in the words people search for and link every document by its GitHub URL instead of
+  publishing a second copy that would drift (`docs/_config.yml`).
+- The site is pointed at from both sides: `homepage` in `Cargo.toml`, the repository's Website field
+  and the line under the title of both READMEs; `docs/_config.yml` gives it a sitemap and puts the
+  social preview into `og:image`.
+- Releases for Linux, Windows and macOS: `git tag v0.1.0` builds a `.deb` for Ubuntu, Debian and
+  Linux Mint, an Arch Linux package, a portable Linux folder, a Windows zip and a macOS `.dmg`, and
+  attaches them with `SHA256SUMS.txt` to the GitHub release — `docs/PACKAGING.md` [M28.1].
+- A desktop entry and the four icon sizes in the Linux packages, so the program has a place in the
+  menu and an icon in the dock [M28.1].
 
 ### Changed
 
@@ -150,6 +153,14 @@ maintainer needs. A release takes the `[Unreleased]` section, gives it a version
   670 px the whole left panel scrolls, every dialog clamps to the window and scrolls its body [M26.6].
 - The model weights are downloaded by the binary itself over HTTPS (`ureq` + `rustls`), with consent
   and a `sha256` check, so a machine with nothing installed can fetch a model [M24.1, M24.2].
+- The top bar carries the logo itself, painted in the accent of the theme — `#b45309` on the
+  light palette — instead of the drawn photo-library glyph [M26.20].
+- An automatic match no longer joins a named group by itself: the step proposes a face, and a
+  confirmation or a refusal is the owner's decision [M26.17].
+- The duplicate settings left the left panel for the page that owns the groups: the threshold,
+  “Find groups”, the summary and the plan stand above the cards [M26.18].
+- The READMEs and the crate metadata name the project the way people search for it: a photocatalog,
+  a photo catalogue, a photo organizer, with the search words in a section of their own.
 
 ### Fixed
 
@@ -164,8 +175,16 @@ maintainer needs. A release takes the `[Unreleased]` section, gives it a version
 - The tile preview fills its 4:3 frame with a centring crop instead of a letterbox, and the long file
   name is cut to the room the size leaves, so the right panel keeps its 280 px and the grid no longer
   jumps when a photo is selected [M22.15, M22.25].
+- A finished integrity pass writes its report on a machine where the cache folder does not exist
+  yet: the folder is created before the file instead of the report being lost [M10].
+- The “keep” target of a duplicate follows its word in both languages, so “оставить” stays on
+  one line, and the digits at the right of a list row no longer run under it [M26.20].
+- The Trash screen's header counts the files in the trash instead of showing “0 files, 0 B”.
+- The duplicates header and the status bar count groups with the right plural: “1 group”
+  instead of “1 groups”.
 
 ### Removed
 
 - `scripts/fetch-model.sh`: the model download is the binary's business, and an application that runs
   on Windows ships no shell script [M24.1].
+- “Detach the auto-matched” and the `auto` mark: nothing joins a group by itself any more [M26.17].

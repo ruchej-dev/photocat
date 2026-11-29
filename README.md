@@ -5,11 +5,11 @@
 
 # photocat
 
-A media-archive cataloguer in Rust: indexing, exact duplicates and near-duplicates, semantic
-tags, OCR and face clustering — all locally; plus a date-based showcase. Originals are never
-modified.
+A **photocatalog** for a family media archive, in Rust: a photo catalogue that indexes folders,
+finds exact duplicates and near-duplicates, tags photos by content, reads the text on them (OCR)
+and clusters faces — all locally; plus a date-based showcase. Originals are never modified.
 
-*Русская версия: [README.ru.md](README.ru.md).*
+*Русская версия: [README.ru.md](README.ru.md). The project page: [ruchej-dev.github.io/photocat](https://ruchej-dev.github.io/photocat/).*
 
 What changed and when: [CHANGELOG.md](CHANGELOG.md). The mark and the window icon live in
 [`assets/`](assets/) (ADR 0052).
@@ -25,6 +25,25 @@ What changed and when: [CHANGELOG.md](CHANGELOG.md). The mark and the window ico
 ![People](docs/screenshots/en/people.jpg)
 *A named face group. Every screen is in [docs/SCREENSHOTS.md](docs/SCREENSHOTS.md), in English and in
 Russian.*
+
+## Install
+
+Every release publishes a package for each supported system — see
+[the latest release](https://github.com/ruchej-dev/photocat/releases/latest):
+
+| System | File | Install |
+|---|---|---|
+| Ubuntu 24.04+, Debian 13+, Linux Mint 22+ | `photocat_X.Y.Z_amd64.deb` | `sudo apt install ./photocat_X.Y.Z_amd64.deb` |
+| Arch Linux | `photocat-X.Y.Z-1-x86_64.pkg.tar.zst` | `sudo pacman -U photocat-X.Y.Z-1-x86_64.pkg.tar.zst` |
+| another Linux with glibc 2.39+ | `photocat-X.Y.Z-linux-x86_64.tar.gz` | unpack, run `./photocat` |
+| Windows 10/11 | `photocat-X.Y.Z-windows-x86_64.zip` | unpack anywhere, run `photocat.cmd` |
+| macOS 11+, Apple Silicon | `photocat-macos-X.Y.Z.dmg` | open, drag `photocat.app` into Applications |
+
+`ffmpeg`/`ffprobe` and `tesseract` are optional: they add video covers and text recognition, and
+`photocat doctor` says what is present. The ML weights are downloaded by the program itself from
+Settings, after an explicit press — nothing is bundled and nothing is sent anywhere. The Windows
+build is unsigned and the macOS bundle is not notarized, so the first launch asks once; the floor of
+every package, the older systems and the details are in [docs/PACKAGING.md](docs/PACKAGING.md).
 
 ## Build
 
@@ -196,3 +215,10 @@ Third-party models, crates and programs keep their own licenses: the CLIP and fa
 downloaded by the owner and are not distributed with the source code; `ffmpeg`, `ffprobe` and
 `tesseract` are external programs the app only calls, and the weights are fetched by the binary itself
 (`ureq` + `rustls`, ADR 0047).
+
+## Keywords
+
+What this project is, in the words people search for: photocatalog, photocatalogue, photo catalog,
+photo catalogue, photo organizer, photo archive manager, photo library, deduplication, similar
+images, semantic search, CLIP, OCR, face clustering, local-first, offline, no cloud, privacy, Rust,
+SQLite, egui.

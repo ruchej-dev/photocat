@@ -1382,6 +1382,10 @@ a Windows machine with Visual Studio, or the GNU target with ONNX Runtime built 
 **Forbids:** a bundled Visual Studio dependency for the owner, a static ONNX Runtime rebuild, a
 vendored `esaxx-rs`, and shipping the release without its runtime DLLs.
 
+**Amended by ADR 0053:** the release is now built on a Windows runner with the official MSVC
+toolchain instead of `cargo xwin` on the owner's machine. The target, the dynamic CRT with its four
+DLLs, `DirectML.dll`, the tokenizer features and the portable `data\` folder are unchanged.
+
 ## 0051. An automatic face match waits in a quarantine; the owner's confirmation is the membership
 
 **Decision (2026-11-27).** The matching step (M26.11) proposes a face for a named person and moves
@@ -1446,7 +1450,138 @@ of the outside of the window only. A screenshot of the app must not depend on a 
 **Forbids:** pulling the logo into a widget, a background or a decal (that would be the first image in
 the interface, and the scaling tests of `docs/UI.md` would stop meaning anything); an SVG- or
 font-based mark that needs a new renderer; a network fetch for the icon.
-## 0053. The workspace: six crates and a module budget, so that no file is the program (accepted)
+
+## 0053. A release is a tag: GitHub Actions builds a `.deb`, an Arch package, a portable folder, a Windows zip and a macOS `.dmg`
+
+**Decision (2026-11-29).** `git tag vX.Y.Z && git push origin vX.Y.Z` is the whole deploy. The
+`Release` workflow (`.github/workflows/release.yml`) builds five artifacts in parallel and attaches
+them, with `SHA256SUMS.txt`, to the GitHub release of that tag:
+
+| artifact | for |
+|---|---|
+| `photocat_X.Y.Z_amd64.deb` | Ubuntu 24.04+, Debian 13+, Linux Mint 22+ — every apt-based system |
+| `photocat-X.Y.Z-1-x86_64.pkg.tar.zst` | Arch Linux, built from `packaging/arch/PKGBUILD` inside `archlinux:base-devel` |
+| `photocat-X.Y.Z-linux-x86_64.tar.gz` | any other distribution with glibc 2.39+ (Fedora, openSUSE; Alpine no) |
+| `photocat-X.Y.Z-windows-x86_64.zip` | Windows 10/11 x64 — the portable folder of ADR 0050 |
+| `photocat-macos-X.Y.Z.dmg` + `.tar.gz` | macOS 11+ on Apple Silicon |
+
+The recipes live in `packaging/` and are the ones a person can run by hand: `packaging/linux/`
+(the apt deps and the static libjpeg-turbo, `make-deb.sh`, `build-in-docker.sh`),
+`packaging/arch/PKGBUILD`, `packaging/macos/make-app.sh`, `packaging/windows/` (the launchers and the
+two readmes). `docs/PACKAGING.md` is the user-facing description.
+
+**Why the Linux release is built in `ubuntu:24.04`, and why that is the floor.** A binary built
+against a newer glibc does not start on an older one, never the other way round, so the build image
+decides who can install the package. The floor here is not ours to choose: the prebuilt ONNX Runtime
+that `ort` downloads refers to `__isoc23_strtol` and to `_M_replace_cold` — glibc 2.38 and the
+libstdc++ of GCC 13 — and a release built in `ubuntu:22.04` (glibc 2.35, GCC 12) stops at the link
+with both symbols undefined. Measured 2026-11-29. Ubuntu 24.04 is the oldest base that can link it at
+all, and its glibc 2.39 is then the floor of the `.deb`: **Ubuntu 24.04+, Debian 13+, Linux Mint 22+**.
+An older Debian or Ubuntu would need an ONNX Runtime built against its own toolchain, or `ort`'s
+`load-dynamic` with a `libonnxruntime.so` we ship — both are follow-ups, not this release.
+
+**Why libjpeg-turbo is built from source there.** The `turbojpeg` crate asks for libjpeg-turbo 3.0 or
+newer (the DCT-scaled decode of the full-screen viewer, ADR 0028), and no Ubuntu LTS has it: 22.04
+ships 2.1.2 and 24.04 ships 2.1.5 — 3.x arrives with the 25.04 generation. `install-deps.sh` pins
+3.2.1 by sha256 and links it **statically**, so the `.deb` declares no `libturbojpeg` and the binary
+starts wherever glibc is new enough. The Arch package keeps the distribution's own `turbojpeg`
+dynamically: there it is 3.x, and it is the system's library to update.
+
+**Why Windows is built on a Windows runner (amends ADR 0050).** ADR 0050 built the Windows release on
+the owner's Linux machine with `cargo xwin` because there was no Windows machine; a GitHub runner is
+one, with the official MSVC toolchain and no 360 MB `xwin` cache to keep in step. Everything else of
+0050 stands unchanged: the MSVC target, the dynamic CRT and its four DLLs, `DirectML.dll` next to the
+exe, `tokenizers` without the `esaxx` fast path, and the portable `data\` folder behind
+`PHOTOCAT_CACHE`. The DLLs are not fetched separately — `ort`'s own Windows download carries
+`DirectML.dll` and copies it next to the binary, and the workflow fails if it is not there.
+
+**Why macOS is Apple Silicon only.** The prebuilt ONNX Runtime that `ort` links exists for
+`aarch64-apple-darwin` and **not** for `x86_64-apple-darwin`; an Intel build would need ONNX Runtime
+compiled from source (cmake, hours) or the `load-dynamic` feature with a `libonnxruntime.dylib` the
+user installs. Neither is done: the `.dmg` is arm64, and an Intel Mac gets a plain refusal with the
+reason in `docs/PACKAGING.md` rather than a package that cannot run the passes.
+
+**Why the previous LTS is not chased, and what it would cost (decided 2026-11-29).** The route
+exists and was measured: Microsoft's own `libonnxruntime.so` 1.31.1 from the
+`Microsoft.ML.OnnxRuntime` NuGet package is 29 345 384 B and asks for `GLIBC_2.28` and
+`GLIBCXX_3.4.22` at most, so a Linux build made against it — `ort` with `load-dynamic`, the `.so`
+shipped beside the package — would run on Ubuntu 22.04 and Debian 12 and would not need the pyke CDN
+at build time at all. It is not done, and the reason is not difficulty but price: a second Linux job
+and a second `.deb` (`Conflicts: photocat`), 29.3 MB of shared library in the package, and — the part
+that matters — **"one binary" stops being true on Linux**, which is the promise ADR 0047 and M24.4
+were built on, while the systems gained are one LTS that reaches EOL in April 2027 and one
+distribution already in its LTS tail. `plan/BACKLOG.md` § M28.2 carries the recipe and its acceptance
+criteria, so a user on Ubuntu 22.04 or Debian 12 turns this from a decision into an hour of work.
+
+**Why no AppImage.** M24.4 already said the target stays a release binary plus the cache. An AppImage
+bundles glibc-adjacent libraries and hides which system library a user really has; the `.deb` and the
+Arch package install into the system's own tree, and the `.tar.gz` is the honest fallback for the
+distributions we do not package.
+
+**Why the Arch package is built from the tag, not from the binary.** `makepkg` is the distributor
+here: a package built by the system's own toolchain, with the system's own `pacman` dependencies, is
+what an Arch user expects, and it costs one more parallel job. The PKGBUILD takes the source through
+`git+https://…#tag=v$pkgver`, so there is no tarball checksum to keep in step with a release; a
+future AUR entry would switch to the release tarball with `updpkgsums` (documented, not done).
+
+**What it costs.** Five jobs, two of them full compiles (Linux, Arch) at ~10 minutes each, one Windows
+and one macOS build; nothing in the repository holds a binary, and the release assets are built from
+the tag that is already public. No user data is involved anywhere: the workflow uploads the program
+and nothing else, and the program itself still sends nothing (ADR 0047).
+
+**Not doing yet.** Code signing certificates (Windows SmartScreen and the macOS Gatekeeper both warn
+about an unsigned program — the readmes say so), notarization, an auto-updater, a Flatpak or a Snap,
+an Intel macOS build, and an AUR submission.
+
+**Forbids:** shipping a `.deb` whose `libc6` floor is lower than the image it was built in;
+bundling `ffmpeg`, `tesseract` or the ML weights (ADR 0023); an installer that writes outside the
+package manager's directories; a release asset that is not reproducible from the tag.
+
+## 0054. AUR and the channel are fed by the release: a tarball with a checksum, and a post that carries nothing but the version
+
+**Decision (2026-11-29).** Two channels join the release of ADR 0053.
+
+*The Arch User Repository.* `packaging/arch/PKGBUILD` is the file AUR carries: the source is the
+release tarball of the tag, `sha256sums` holds its real hash, and the installed tree is the same one
+the release package has (`/usr/bin/photocat`, the desktop entry, four icons, the licences). The AUR
+entry is published by `packaging/arch/push-to-aur.sh VERSION` from the owner's machine, after a
+one-time account and an SSH key at aur.archlinux.org — the name `photocat` was free on 2026-11-29.
+`release-pkgbuild.sh` writes the `pkgver` and the checksum for a tag, so the file the release
+workflow builds is byte-identical to the one AUR gets.
+
+*The channel post.* The `Release` workflow, after the GitHub release is published, sends one message
+to the project's Telegram channel: the text is `packaging/telegram/message.ru.md` with `@VERSION@`
+and `@URL@` filled in, posted as plain text. Two repository secrets drive it (`TELEGRAM_BOT_TOKEN`,
+`TELEGRAM_CHAT_ID`); without them the step says so and posts nothing, so a fork releases normally.
+
+**Why the tarball and not `git+…#tag=v$pkgver`.** AUR's contract is a source and its checksum; a VCS
+source would need `sha256sums=('SKIP')`, which is a warning reviewers act on and a promise that the
+tag never moves (this release already force-moved `v0.1.0` once). The checksum cannot be written
+before the tag exists, so the workflow computes it from the tag archive at release time — which has
+the side benefit that CI builds exactly what AUR builds.
+
+**Why AUR is not automated in CI.** It would need the owner's SSH key in a repository secret, and a
+key that lives there can publish anything the key can reach. The price of keeping it on the owner's
+machine is one command per release; the Arch *package* is still built and published by CI from the
+same PKGBUILD.
+
+**Why the post is in CI, and why it is plain text.** It is the one step of a release that is a
+promise to other people, and a promise made by hand is forgotten; the job holds no more than a token
+for one chat. Telegram's MarkdownV2 asks 18 characters to be escaped and one stray `.` in a version
+number breaks the send, so the message goes out as plain text, where a bare URL becomes a link
+preview anyway. The text is a file in the repository, so the wording is reviewable and diffable
+instead of being typed into a chat window.
+
+**What it costs and what we would do without it.** A second place where a release is a release
+(two more steps in `docs/PACKAGING.md`), a 9 MB download per Arch build, one more job and two
+secrets. Without it an Arch user builds from the tarball by hand, and the owner copies the release
+link into the channel himself — which is what happened for 0.1.0.
+
+**Forbids:** `sha256sums=('SKIP')` in the published PKGBUILD; publishing to AUR from CI; a bot token
+or an SSH key inside the repository, in a log or in a commit; a post that names paths, counts or any
+statistic of the owner's archive; a Markdown parse mode in the post.
+
+## 0055. The workspace: six crates and a module budget, so that no file is the program (accepted)
 
 **Status: accepted by the owner (M27, 2026-11-27); the work started on 2026-11-28 with M27.1.** No
 code is moved yet. This is the target the tasks of M27 walk to, and the reason each of them exists.
@@ -1515,9 +1650,15 @@ exemption that grows; a "big bang" rewrite — every step keeps `cargo test`, `c
 `source_language` and the GUI smoke green, and the behaviour identical (the tests are not touched
 beyond their `use` lines).
 
-## 0054. Product builds: one script per system, a `.deb` assembled without `dpkg`, a PKGBUILD, a zip, a bundle (proposed)
+## 0056. Product builds: one script per system, a `.deb` assembled without `dpkg`, a PKGBUILD, a zip, a bundle (proposed)
 
-**Status: proposed for the owner (M28, 2026-11-27).** Today the product is built by hand: a release
+**Status: proposed for the owner (M28, 2026-11-27); carried out on 2026-11-29 by ADR 0053 and
+0054, with two gaps.** The release pipeline builds the `.deb`, the Arch package, the portable
+folder, the Windows zip and the macOS `.dmg` from a tag, on GitHub Actions rather than through a
+`scripts/build-product.sh`; the man page and the `MimeType` line of the desktop entry are the
+part of this decision still open (`plan/BACKLOG.md` § M28, the plan of 2026-11-27).
+
+**The proposal as it was written.** Today the product is built by hand: a release
 binary from `cargo build --release`, and the Windows folder assembled once by hand with `cargo xwin`
 (ADR 0050) into `~/rdp-share/photocat`. The repository holds no recipe for either, and no recipe at
 all for Linux packages or for macOS.

@@ -5,10 +5,11 @@
 
 # photocat
 
-Каталогизатор медиаархива на Rust: индексация, поиск дублей и похожих снимков, смысловые теги, OCR
-и лица — всё локально; раскладка по датам. Оригиналы не меняются.
+**Фотокаталог** семейного медиаархива на Rust — каталогизатор фотографий и видео: индексация, поиск
+дублей и похожих снимков, смысловые теги, OCR и лица — всё локально; раскладка по датам. Оригиналы
+не меняются.
 
-*English version: [README.md](README.md).*
+*English version: [README.md](README.md). Страница проекта: [ruchej-dev.github.io/photocat](https://ruchej-dev.github.io/photocat/index.ru.html).*
 
 Что менялось и когда: [CHANGELOG.ru.md](CHANGELOG.ru.md). Знак и иконка окна лежат в
 [`assets/`](assets/) (ADR 0052).
@@ -24,6 +25,25 @@
 ![Лица](docs/screenshots/ru/people.jpg)
 *Названная группа лиц. Все экраны — в [docs/SCREENSHOTS.ru.md](docs/SCREENSHOTS.ru.md), на английском
 и на русском.*
+
+## Установка
+
+Каждый релиз публикует пакет для каждой поддерживаемой системы — см.
+[последний релиз](https://github.com/ruchej-dev/photocat/releases/latest):
+
+| Система | Файл | Установка |
+|---|---|---|
+| Ubuntu 24.04+, Debian 13+, Linux Mint 22+ | `photocat_X.Y.Z_amd64.deb` | `sudo apt install ./photocat_X.Y.Z_amd64.deb` |
+| Arch Linux | `photocat-X.Y.Z-1-x86_64.pkg.tar.zst` | `sudo pacman -U photocat-X.Y.Z-1-x86_64.pkg.tar.zst` |
+| другой Linux с glibc 2.39+ | `photocat-X.Y.Z-linux-x86_64.tar.gz` | распаковать, запустить `./photocat` |
+| Windows 10/11 | `photocat-X.Y.Z-windows-x86_64.zip` | распаковать куда угодно, запустить `photocat.cmd` |
+| macOS 11+, Apple Silicon | `photocat-macos-X.Y.Z.dmg` | открыть, перетащить `photocat.app` в «Программы» |
+
+`ffmpeg`/`ffprobe` и `tesseract` необязательны: они добавляют обложки видео и распознавание текста,
+а `photocat doctor` говорит, что есть. Веса моделей программа скачивает сама из настроек, после
+явного нажатия — в пакете их нет и наружу ничего не уходит. Сборка Windows не подписана, бандл macOS
+не нотаризован, поэтому первый запуск один раз спросит; нижняя граница каждого пакета, старые системы
+и подробности — в [docs/PACKAGING.ru.md](docs/PACKAGING.ru.md).
 
 ## Сборка
 
@@ -193,3 +213,10 @@ photocat распространяется по лицензии **Apache License
 владелец, с исходным кодом они не поставляются; `ffmpeg`, `ffprobe` и `tesseract` — внешние
 программы, которые приложение только вызывает, а веса моделей качает сам бинарник (`ureq` + `rustls`,
 ADR 0047).
+
+## Ключевые слова
+
+Что это, словами, по которым такой проект ищут: фотокаталог, фотокаталог снимков, каталогизатор
+фотографий, каталог фото, photocatalog, photo catalogue, поиск дублей фотографий, похожие снимки,
+смысловой поиск по фото, OCR фотографий, распознавание лиц на фото, локальный фотокаталог без
+облака, Rust, SQLite, egui.

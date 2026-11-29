@@ -49,7 +49,7 @@ canonical path; it does not touch the archive or the models.
 The program is one crate today: `src/` is **52 104 lines in 17 files**, and `app.rs` alone is 28 895 —
 18 381 of production and 10 514 of tests. A reader looking for the duplicates screen scrolls the
 whole file, and the layer map above is a `grep` in `check.sh` rather than something the compiler
-knows. M27 walks to the target of ADR 0053 in two moves — modules first, crates second — and every
+knows. M27 walks to the target of ADR 0055 in two moves — modules first, crates second — and every
 step keeps the behaviour and the tests identical.
 
 **The crates (M27.7).**

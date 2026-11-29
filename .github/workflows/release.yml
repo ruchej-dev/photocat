@@ -1,0 +1,385 @@
+name: Release
+
+# Deploys are tag-driven: `git tag v0.1.0 && git push origin v0.1.0` builds the packages of every
+# supported system and puts them on the GitHub release of that tag. `workflow_dispatch` builds the
+# same artifacts without publishing a release (the Arch package is skipped: it is built from the tag
+# the runner checks out, and a manual run has none). One input, `announce`, turns a manual run into
+# "post the channel announcement for this version and build nothing" — for a release that went out
+# before the bot token existed, a re-post after a fix, or a post that failed.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      announce:
+        description: 'Only post the channel announcement for this version (for example 0.1.0); empty builds the artifacts'
+        required: false
+        default: ''
+      dry_run:
+        description: 'With announce: print the message and the state of the marker, send nothing (true/false)'
+        required: false
+        default: 'false'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  # One Debian package serves Ubuntu, Debian and Linux Mint (all apt-based). It is built in
+  # `ubuntu:24.04` because the prebuilt ONNX Runtime that `ort` links needs glibc 2.38 and the
+  # libstdc++ of GCC 13 — a build in `ubuntu:22.04` does not link at all (ADR 0053) — and the image's
+  # glibc 2.39 is then the floor the `.deb` declares.
+  linux:
+    name: Linux x86_64 (.deb, .tar.gz)
+    runs-on: ubuntu-24.04
+    container: ubuntu:24.04
+    # An announcing run builds nothing: `inputs.announce` is empty everywhere else.
+    if: ${{ !inputs.announce }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: bash packaging/linux/install-deps.sh
+
+      - name: Install Rust toolchain
+        run: |
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
+            | sh -s -- -y --profile minimal --default-toolchain stable
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
+      - name: Cache cargo registry
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            ~/.cache/ort.pyke.io
+          key: linux-cargo-${{ hashFiles('Cargo.lock') }}
+          restore-keys: linux-cargo-
+
+      - name: Version
+        run: |
+          VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          if [[ $GITHUB_REF == refs/tags/v* && ${GITHUB_REF#refs/tags/v} != "$VERSION" ]]; then
+            echo "the tag is '${GITHUB_REF#refs/tags/}' but Cargo.toml says $VERSION" >&2
+            exit 1
+          fi
+          echo "building photocat $VERSION"
+
+      - name: Build release
+        run: cargo build --release --locked
+
+      - name: Strip
+        run: strip target/release/photocat
+
+      - name: Smoke test
+        run: |
+          ./target/release/photocat --help >/dev/null
+          ./target/release/photocat doctor
+          ./target/release/photocat settings >/dev/null
+
+      - name: Package .deb
+        run: bash packaging/linux/make-deb.sh target/release/photocat "$VERSION" dist
+
+      - name: Check that the .deb installs and starts
+        run: |
+          DEB=$(ls dist/photocat_*.deb)
+          dpkg-deb --info "$DEB"
+          dpkg-deb --contents "$DEB" > /tmp/contents.txt
+          head -20 /tmp/contents.txt
+          apt-get install -y --no-install-recommends "$(realpath "$DEB")"
+          photocat --help >/dev/null
+          photocat doctor
+          dpkg --remove photocat
+
+      - name: Package .tar.gz
+        run: |
+          NAME="photocat-$VERSION-linux-x86_64"
+          mkdir -p "dist/$NAME"
+          install -m755 target/release/photocat "dist/$NAME/photocat"
+          cp LICENSE NOTICE packaging/linux/README.txt "dist/$NAME/"
+          tar -czf "dist/$NAME.tar.gz" -C dist "$NAME"
+          rm -rf "dist/$NAME"
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-x86_64
+          path: |
+            dist/*.deb
+            dist/*.tar.gz
+          retention-days: 30
+
+  # Arch Linux: the package is built from the PKGBUILD the repository ships, inside an up-to-date
+  # Arch container, so its dependencies and its install layout are the distribution's own.
+  arch:
+    name: Arch Linux (pkg.tar.zst)
+    runs-on: ubuntu-24.04
+    container: archlinux:base-devel
+    if: ${{ startsWith(github.ref, 'refs/tags/v') && !inputs.announce }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          pacman -Syu --noconfirm --needed \
+            rust pkgconf clang lld libjpeg-turbo alsa-lib git
+
+      - name: Build the package
+        run: |
+          VERSION=${GITHUB_REF#refs/tags/v}
+          # The PKGBUILD AUR carries: the tag's tarball and its sha256, both written from the tag
+          # itself, so the package built here is built from the same recipe.
+          bash packaging/arch/release-pkgbuild.sh "$VERSION" aur
+          useradd -m builder
+          chown -R builder:builder .
+          # `makepkg` takes the PKGBUILD from the working directory, so the step enters it; the
+          # package lands there and is moved to `dist/` afterwards.
+          cd aur
+          runuser -u builder -- makepkg --noconfirm --nodeps --nocheck
+          pacman -U --noconfirm photocat-*.pkg.tar.zst
+          photocat --help >/dev/null
+          pacman -R --noconfirm photocat
+          mkdir -p ../dist
+          mv photocat-*.pkg.tar.zst ../dist/
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: arch-x86_64
+          path: dist/*.pkg.tar.zst
+          retention-days: 30
+
+  windows:
+    name: Windows x86_64 (zip)
+    runs-on: windows-2022
+    # An announcing run builds nothing: `inputs.announce` is empty everywhere else.
+    if: ${{ !inputs.announce }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo registry
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            ~/AppData/Local/ort.pyke.io
+          key: windows-cargo-${{ hashFiles('Cargo.lock') }}
+          restore-keys: windows-cargo-
+
+      - name: Version
+        shell: bash
+        run: |
+          VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+
+      - name: Build release
+        run: cargo build --release --locked
+
+      - name: Smoke test
+        shell: pwsh
+        run: |
+          .\target\release\photocat.exe --help | Out-Null
+          .\target\release\photocat.exe doctor
+
+      - name: Assemble the portable folder
+        shell: pwsh
+        run: |
+          $name = "photocat-$env:VERSION-windows-x86_64"
+          New-Item -ItemType Directory -Force -Path "dist/$name" | Out-Null
+          Copy-Item target/release/photocat.exe "dist/$name/"
+          # The ONNX Runtime build `ort` downloads links DirectML and is loaded at start, and its
+          # objects are compiled against the dynamic C++ runtime (ADR 0050): both travel with the exe.
+          Copy-Item target/release/*.dll "dist/$name/"
+          foreach ($dll in 'msvcp140.dll','msvcp140_1.dll','vcruntime140.dll','vcruntime140_1.dll') {
+            Copy-Item "$env:SystemRoot/System32/$dll" "dist/$name/"
+          }
+          Copy-Item packaging/windows/photocat.cmd, packaging/windows/photocat-gl.cmd "dist/$name/"
+          Copy-Item packaging/windows/README.txt, packaging/windows/README.ru.txt "dist/$name/"
+          Copy-Item LICENSE "dist/$name/LICENSE.txt"
+          Copy-Item NOTICE "dist/$name/NOTICE.txt"
+          if (-not (Test-Path "dist/$name/DirectML.dll")) {
+            throw "DirectML.dll did not come out of the ort download — the exe would not start"
+          }
+          Compress-Archive -Path "dist/$name" -DestinationPath "dist/$name.zip"
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-x86_64
+          path: dist/*.zip
+          retention-days: 30
+
+  # Apple Silicon only: the prebuilt ONNX Runtime that `ort` links exists for `aarch64-apple-darwin`
+  # and not for `x86_64-apple-darwin`, so an Intel build would need ONNX Runtime compiled from
+  # source (`docs/PACKAGING.md`).
+  macos:
+    name: macOS arm64 (.dmg, .tar.gz)
+    runs-on: macos-15
+    # An announcing run builds nothing: `inputs.announce` is empty everywhere else.
+    if: ${{ !inputs.announce }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin
+
+      - name: Cache cargo registry
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            ~/Library/Caches/ort.pyke.io
+          key: macos-cargo-${{ hashFiles('Cargo.lock') }}
+          restore-keys: macos-cargo-
+
+      - name: Version
+        run: |
+          VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+
+      - name: Build release
+        run: cargo build --release --locked --target aarch64-apple-darwin
+
+      - name: Smoke test
+        run: |
+          ./target/aarch64-apple-darwin/release/photocat --help >/dev/null
+          ./target/aarch64-apple-darwin/release/photocat doctor
+
+      - name: Package .app, .dmg and .tar.gz
+        run: |
+          bash packaging/macos/make-app.sh target/aarch64-apple-darwin/release/photocat \
+            "$VERSION" dist
+          ls -la dist
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-arm64
+          path: |
+            dist/*.dmg
+            dist/*.tar.gz
+          retention-days: 30
+
+  # The channel post is part of the release, not a separate ritual: it is written from the same tag,
+  # it names the version and links the release, and it carries no user data of any kind. A bot token
+  # and a chat id live in the repository's secrets; without them the step says so and posts nothing.
+  announce:
+    name: Post to the channel
+    needs: [release]
+    runs-on: ubuntu-24.04
+    # After a successful publish on a tag, or on a manual run that names a version (`release` is
+    # skipped there, which is why a skipped dependency is accepted).
+    if: ${{ !cancelled()
+      && (startsWith(github.ref, 'refs/tags/v') || inputs.announce != '')
+      && (needs.release.result == 'success' || needs.release.result == 'skipped') }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Post the announcement
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          ANNOUNCE: ${{ inputs.announce }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ -z "${TELEGRAM_BOT_TOKEN:-}" ] || [ -z "${TELEGRAM_CHAT_ID:-}" ]; then
+            echo "TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID are not set: nothing is posted"
+            exit 0
+          fi
+          VERSION=${ANNOUNCE:-${GITHUB_REF#refs/tags/v}}
+          URL="https://github.com/$GITHUB_REPOSITORY/releases/tag/v$VERSION"
+          RELEASES="https://github.com/$GITHUB_REPOSITORY/releases"
+          CHANGELOG="https://github.com/$GITHUB_REPOSITORY/blob/main/CHANGELOG.md"
+          SITE="https://ruchej-dev.github.io/photocat/"
+          # A chat id pasted from a phone often carries a space or a newline; Telegram answers
+          # "chat not found" to both, and the difference is invisible in the secret.
+          TELEGRAM_CHAT_ID=$(printf '%s' "$TELEGRAM_CHAT_ID" | tr -d '[:space:]')
+          # A public channel is addressed as `@username`; the `@` is what makes Telegram look the
+          # name up instead of reading a number, and it is the one character people leave out.
+          case "$TELEGRAM_CHAT_ID" in
+            @*|-*|[0-9]*) ;;
+            *) echo "TELEGRAM_CHAT_ID has no '@' or '-': reading it as the channel @$TELEGRAM_CHAT_ID"
+               TELEGRAM_CHAT_ID="@$TELEGRAM_CHAT_ID" ;;
+          esac
+          # One post per release: after a successful send the release body carries a hidden marker,
+          # and its presence is the whole check — a re-run, a re-run after a fix and a manual run all
+          # read the same line, so a release cannot be announced twice.
+          MARKER='<!-- photocat-announce -->'
+          BODY=$(gh release view "v$VERSION" --json body --jq .body)
+          if printf '%s' "$BODY" | grep -qF "$MARKER"; then
+            echo "v$VERSION is already announced (the marker is in the release body)"
+            exit 0
+          fi
+          # The channel is Russian, so the Russian variant is the one that goes out; `message.md`
+          # holds the English source of the same text (AGENTS.md §6).
+          sed -e "s|@VERSION@|$VERSION|g" -e "s|@URL@|$URL|g" -e "s|@RELEASES@|$RELEASES|g" \
+              -e "s|@CHANGELOG@|$CHANGELOG|g" -e "s|@SITE@|$SITE|g" \
+            packaging/telegram/message.ru.md > /tmp/message.txt
+          if [ "${DRY_RUN:-false}" = "true" ]; then
+            echo "--- dry run: this is the message, nothing is sent ---"
+            cat /tmp/message.txt
+            exit 0
+          fi
+          # The answer is printed either way: "chat not found" and "bot is not a member of the
+          # channel" are the two failures that happen here, and both are in the body.
+          CODE=$(curl --silent --show-error -o /tmp/telegram.json -w '%{http_code}' \
+            -X POST "https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/sendMessage" \
+            --data-urlencode "chat_id=$TELEGRAM_CHAT_ID" \
+            --data-urlencode "text@/tmp/message.txt")
+          head -c 500 /tmp/telegram.json; echo
+          if [ "$CODE" != "200" ]; then
+            echo "Telegram answered $CODE — the chat id is wrong, or the bot is not an administrator of the channel" >&2
+            echo "the token belongs to: $(curl --silent "https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/getMe")"
+            echo "the chat id: length ${#TELEGRAM_CHAT_ID}, first character '${TELEGRAM_CHAT_ID:0:1}'"
+            exit 1
+          fi
+          # The marker is written only after the message is really in the channel.
+          printf '%s\n\n%s\n' "$BODY" "$MARKER" > /tmp/body.md
+          gh release edit "v$VERSION" --notes-file /tmp/body.md
+
+  release:
+    name: Publish the GitHub release
+    needs: [linux, arch, windows, macos]
+    runs-on: ubuntu-24.04
+    if: ${{ startsWith(github.ref, 'refs/tags/v') && !inputs.announce }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Checksums
+        run: |
+          cd dist
+          sha256sum * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Publish
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/*
+          generate_release_notes: true
+          draft: false
+          prerelease: ${{ contains(github.ref, '-alpha') || contains(github.ref, '-beta') || contains(github.ref, '-rc') }}

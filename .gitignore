@@ -1,11 +1,18 @@
 target/
+dist/
 
-# Локальный отчёт M3 с путями семейного архива (не коммитим)
+# Local report of M3 with family-archive paths (never committed)
 plan/M3-clusters.md
 
-# Базы данных и их WAL/SHM: это данные пользователя, в репозиторий не попадают
+# Databases and their WAL/SHM files: this is the user's data, it does not belong in the repository
 *.db
 *.db-wal
 *.db-shm
 *.sqlite
 *.sqlite3
+
+# What `makepkg` and `cargo-deb`-style recipes leave behind when a package is built by hand
+packaging/arch/src/
+packaging/arch/pkg/
+packaging/arch/*.pkg.tar.zst
+packaging/arch/*.pkg.tar.zst.sig

@@ -4803,6 +4803,9 @@ impl App {
             ));
         }
         let path = db::cache_dir().join("verify-last.txt");
+        if let Some(dir) = path.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
         if let Err(e) = std::fs::write(&path, &report) {
             warn = Some(format!(
                 "{} {}: {e}",
@@ -20564,6 +20567,10 @@ mod tests {
         }];
         app.face_selected_cluster = Some(7);
         app.settings.lang = i18n::Lang::En;
+        // The page above the group depends on whether the face model is on disk; the numbers below
+        // were measured with it present, so the test brings its own (empty) model files instead of
+        // reading the machine's `~/.cache`.
+        app.settings.models_dir = model_dir_with_files();
         app.view = View::Faces;
         let ctx = egui::Context::default();
         let size = egui::vec2(1240.0, 840.0);
@@ -23820,6 +23827,19 @@ mod tests {
     // in the same one scroll area as the grid.
 
     /// Two files on one day of May, one in April and nothing else in 2024.
+    /// A models folder that holds the face model's files (empty ones): the People page then draws
+    /// the "downloaded" state, which is the state its layout numbers were measured in, without
+    /// reading the machine's `~/.cache`.
+    fn model_dir_with_files() -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("photocat-test-models-{}", std::process::id()));
+        let faces = dir.join(super::faces::MODEL_DIR);
+        std::fs::create_dir_all(&faces).unwrap();
+        for name in ["det.onnx", "rec.onnx"] {
+            std::fs::write(faces.join(name), b"").unwrap();
+        }
+        dir
+    }
+
     fn calendar_app() -> App {
         let mut app = App::new(std::path::PathBuf::from("/tmp/photocat-test-cal-m22.db"));
         let mut first = file_row(1, "image", "breakfast.jpg");
@@ -23981,7 +24001,7 @@ mod tests {
         let rects = window_word_rects_at(&mut app, &ctx, size);
         let card = rects
             .iter()
-            .find(|(text, _)| text == "2023")
+            .find(|(text, rect)| text == "2023" && rect.center().x >= super::LEFT_W)
             .expect("the 2023 card is drawn")
             .1;
         click_at(&mut app, &ctx, card.center());
@@ -25892,12 +25912,22 @@ mod tests {
                         && r.bottom() > 840.0 - 28.0
                 })
         };
+        // What is installed on the machine must not decide the frame: the mark is drawn from
+        // `tools_missing`, so the test sets that list itself. The probe behind it — a path that
+        // does not start, a program missing from `PATH` — is checked in `tools::tests` and in
+        // `the_find_programs_button_reports_every_program`.
+        app.tools_missing.clear();
         assert!(mark(&mut app).is_none(), "the mark is drawn with no missing program");
-        // A path that does not start: exactly one program is missing — the check `doctor` runs.
+        // A path that does not start is the missing one; the other two may be absent on this
+        // machine, so only the tesseract row is asserted.
         app.settings.tools.tesseract = "/nonexistent/photocat-tesseract".into();
         app.tools_input = app.settings.tools.clone();
         app.refresh_tool_states();
-        assert_eq!(app.tools_missing, vec![tools::Tool::Tesseract]);
+        assert!(
+            app.tools_missing.contains(&tools::Tool::Tesseract),
+            "a path that does not start is not reported: {:?}",
+            app.tools_missing
+        );
         let r = mark(&mut app).expect("the warning mark of a limited feature is not drawn");
         // The dialog stays closed until the mark is pressed.
         let texts = window_frame(&mut app, &ctx);
@@ -25975,8 +26005,9 @@ mod tests {
         app.settings.lang = i18n::Lang::En;
         app.settings.tools.tesseract.clear();
         app.tools_input = app.settings.tools.clone();
-        app.refresh_tool_states();
-        assert!(app.tools_missing.is_empty(), "the program is still missing");
+        // The repair in one frame: the list is empty again. The probe that fills it is checked in
+        // `tools::tests`; here only the frame's reaction to the list is at stake.
+        app.tools_missing.clear();
         assert!(mark(&mut app).is_none(), "the mark survives the repair");
         assert!(!app.limited_open, "the dialog survives the repair");
     }

@@ -79,7 +79,7 @@
 Правило одной зависимости: **модуль зависит только от нижних слоёв**. Проверяется
 `bash .pi/skills/enforce-architecture/scripts/check.sh`.
 
-Бюджет модуля (ADR 0053): в файле рабочего кода не больше **700 строк**, в блоке `impl` — **800**,
+Бюджет модуля (ADR 0055): в файле рабочего кода не больше **700 строк**, в блоке `impl` — **800**,
 в функции — **200**; модуль отвечает за один экран или один проход, никогда за два несвязанных.
 `check.sh` считает строки (`scripts/budget.awk`) и держит сегодняшних нарушителей в
 `BUDGET_EXEMPT` с их числами; список только сокращается — элемент, переросший своё число, валит
@@ -173,6 +173,7 @@ bash .pi/skills/enforce-architecture/scripts/check.sh   # границы сло�
 ./target/release/photocat gui                            # GUI
 # веса: кнопка «Скачать модель» в «Настройках» (с согласием) или `models download --id ID --yes`
 bash .pi/skills/corpus-bench/scripts/bench.sh            # замер на реальном корпусе
+bash packaging/linux/build-in-docker.sh                  # Linux-релиз: dist/*.deb + dist/*.tar.gz (docker)
 ```
 
 ## 6. Правила изменений
