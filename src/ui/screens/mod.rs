@@ -11,6 +11,7 @@ pub(crate) mod calendar_layers;
 pub(crate) mod cards;
 pub(crate) mod dupes;
 pub(crate) mod faces;
+pub(crate) mod folders;
 pub(crate) mod people;
 pub(crate) mod settings;
 pub(crate) mod grid;

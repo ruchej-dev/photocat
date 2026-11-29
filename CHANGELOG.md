@@ -91,6 +91,8 @@ maintainer needs. A release takes the `[Unreleased]` section, gives it a version
 - The settings dialog is a folder: the modal, the seven panes, the storage confirmations and the
   limited-feature dialog live in `ui/screens/settings/` (`mod.rs`, `model.rs`, `tags.rs`,
   `storage.rs`, `programs.rs`); the window is identical [M27.6].
+- The folder list and the built-in picker are a file: `ui/screens/folders.rs`; the 374-line
+  `roots_modal` is the rows, the footer and the presses applied; the window is identical [M27.6].
 
 ## [0.1.0] — the first release, 2026-11-29
 

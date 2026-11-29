@@ -25,7 +25,8 @@ doing:M27.6 (step 6 of 6: the screens — `dupes`, `faces`, `people`, `albums`, 
 then the settings dialog (`ui/screens/settings/`, step 6b) have left `app.rs` for `ui/screens/`; the
 window is identical; steps 1–4 moved the theme, the text, the icons, the buttons, the image
 helpers, the widgets and the frame metrics, then the shell, then the grid and the cells, then the
-inspector and the viewer; step 6c — the folders, the picker and the frame — is what is left) → planned:M27.7–M27.8 (modules first, then seven crates); the product builds the 2026-11-27 plan asked
+inspector and the viewer; step 6c moved the folder list (`ui/screens/folders.rs`), so the frame
+itself is what is left) → planned:M27.7–M27.8 (modules first, then seven crates); the product builds the 2026-11-27 plan asked
 for (ADR 0056) shipped as the release pipeline of 2026-11-29 — ADR 0053 and 0054 — with one
 difference: the man page is still missing.
 → done:M28.3 (AUR: the PKGBUILD AUR carries is built from the release tarball with a real checksum, `push-to-aur.sh` commits the PKGBUILD and its `.SRCINFO`, and the name `photocat` was free; the channel: an `announce` job posts a plain-text message with the version and the release link, guarded by two secrets) → released:0.1.0 (2026-11-29 — the tag `v0.1.0` published a `.deb` 19 616 072 B, an Arch package
@@ -42,8 +43,9 @@ binary 69.1 MiB, the `.deb` 18.7 MiB, and `ort` no longer drags OpenSSL into the
 card and the viewer; step 5 moved every screen — "Integrity", "Trash", "Duplicates & series",
 "People", "Albums" and "Calendar" — one by one; the window stayed identical at every move. Step 6a
 moved the album dialogs, step 6b the settings dialog with its seven panes, the storage
-confirmations and the limited-feature info. What is left in `app.rs` is the folder list with the
-built-in picker, and the frame itself.
+confirmations and the limited-feature info, and step 6c the folder list with the built-in picker.
+What is left in `app.rs` is the frame itself: `impl eframe::App` and its `ui`, the one function that
+carries the whole window.
 
 **The queue after M27.8 (planned 2026-11-30).** `plan/BACKLOG.md` § "The queue after the
 refactoring" holds seven milestones, in dependency order: M29 (a pass stops owning the window —
@@ -68,6 +70,21 @@ four skills are deleted, every English document lost its "Russian version" line,
 `src/i18n/terms/`, the CLI help and report strings, `CHANGELOG.ru.md`, `README.ru.md`,
 `docs/index.ru.md`, the package readme and the channel post — because nothing reads a development
 document in Russian except the owner, who reads the source in English.
+
+**M27.6, step 6c (done).** The folder list and the built-in picker left `app.rs` for
+`ui/screens/folders.rs` (617 lines): `roots_modal` (67: the modal, the header, the scroll over the
+folders and the footer), `root_row` (48: the tick that shows or hides a catalog, the name with the
+catalog-menu mark and the three actions), `root_passes` (54: the faces/tags/text boxes and
+"Forget…"), `root_forget_row` (33: the confirmation, DB rows only), `roots_footer` (26),
+`apply_roots_press` (133: every press applied after the dialog closes — `RootsPress`), and the picker
+with `refresh_picker` and the two `drive_roots` variants. The 374-line `roots_modal` is gone from
+`BUDGET_EXEMPT` — the list falls 9 → 8 — and `REFRESH_HINT` moved with the button that reads it.
+`index_roots` and `refresh_root_counts` are `pub(crate)`, `roots_modal` and `picker_modal` are
+`pub(crate)`, and the picker's source guard now reads `screens/folders.rs`, so no test body changed.
+`app.rs` is **4 096** production lines, from 4 644, and its `impl App` is 1 816, from 2 366. The
+window is identical: the frame tests pass without edits. `cargo test` 367 + 3, clippy clean,
+`check.sh` 222 / 0, `rust-analyzer diagnostics` 0 errors. What is left of M27.6 is the frame itself:
+`impl eframe::App for App` (1 281) with `ui` (1 279).
 
 **M27.6, step 6b (done).** The settings dialog left `app.rs` for `src/ui/screens/settings/`: `mod.rs`
 (275 lines: the modal with its section list and the per-section scroll, `settings_section`, the

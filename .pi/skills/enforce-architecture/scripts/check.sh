@@ -191,13 +191,14 @@ BUDGET_EXEMPT=(
   # album dialogs into `ui/screens/album_dialogs.rs`: → 6 462. Step 6b moved the settings dialog,
   # its seven panes, the storage confirmations and the limited-feature dialog into
   # `ui/screens/settings/`: → 4 644, and the 236-line `settings_model` and the 202-line
-  # `settings_tag_dictionary` were split into the parts they drew, so both left the list.
-  "src/ui/app.rs|file|-|4644"
-  "src/ui/app.rs|impl|App|2366"
+  # `settings_tag_dictionary` were split into the parts they drew, so both left the list. Step 6c
+  # moved the folder list with the picker into `ui/screens/folders.rs`: → 4 096; the 374-line
+  # `roots_modal` is the rows, the footer and the presses applied, so it left the list too.
+  "src/ui/app.rs|file|-|4096"
+  "src/ui/app.rs|impl|App|1816"
   "src/ui/app.rs|impl|eframe::App for App|1281"
   "src/ui/app.rs|fn|ui|1279"
   "src/ui/icon.rs|fn|paint_icon|475"
-  "src/ui/app.rs|fn|roots_modal|374"
   "src/ui/app.rs|fn|reload|282"
   "src/derive.rs|file|-|776"
   "src/organize/export.rs|file|-|987"

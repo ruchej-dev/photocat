@@ -87,9 +87,8 @@ src/
                            (step 4b); dupes, faces, people, albums, album_tree, calendar,
                            calendar_layers, trash, integrity, integrity_report (step 5);
                            album_dialogs (step 6a), settings/ (step 6b: mod, model, tags,
-                           storage, programs)
-                 actions/  reload, index_roots, save_settings, the pass pump, the folders and
-                           the picker (step 6c)
+                           storage, programs), folders (step 6c)
+                 actions/  reload, index_roots, save_settings, the pass pump
 ```
 
 **The module budget.** Production code holds at most **700 lines per file**, an **`impl` block 800**,
