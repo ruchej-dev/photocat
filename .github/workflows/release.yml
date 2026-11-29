@@ -302,6 +302,9 @@ jobs:
             exit 0
           fi
           VERSION=${ANNOUNCE:-${GITHUB_REF#refs/tags/v}}
+          # A chat id pasted from a phone often carries a space or a newline; Telegram answers
+          # "chat not found" to both, and the difference is invisible in the secret.
+          TELEGRAM_CHAT_ID=$(printf '%s' "$TELEGRAM_CHAT_ID" | tr -d '[:space:]')
           URL="https://github.com/$GITHUB_REPOSITORY/releases/tag/v$VERSION"
           # The channel is Russian, so the Russian variant is the one that goes out; `message.md`
           # holds the English source of the same text (AGENTS.md §6).
@@ -315,7 +318,9 @@ jobs:
             --data-urlencode "text@/tmp/message.txt")
           head -c 500 /tmp/telegram.json; echo
           if [ "$CODE" != "200" ]; then
-            echo "Telegram answered $CODE — the token or the chat id is wrong, or the bot is not an administrator of the channel" >&2
+            echo "Telegram answered $CODE — the chat id is wrong, or the bot is not an administrator of the channel" >&2
+            echo "the token belongs to: $(curl --silent "https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/getMe")"
+            echo "the chat id: length ${#TELEGRAM_CHAT_ID}, first character '${TELEGRAM_CHAT_ID:0:1}'"
             exit 1
           fi
 
