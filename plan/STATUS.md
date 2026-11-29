@@ -13,7 +13,10 @@ Renaming originals was rejected by the owner — §1 AGENTS.md stays unchanged.
 → done:M26.19 (the mark: the cat-aperture logo and its lockup in `assets/` — a 256 px PNG
 embedded in the binary and handed to the window as its icon, ADR 0052; no new dependency,
 +46 KiB to the 90 MB binary, the icon decodes in a test and the window lives to the smoke
-timeout). → done:M28.1 (deploys: a tag builds a `.deb`, an Arch package, a portable Linux folder, a Windows
+timeout). → released:0.1.0 (2026-11-29 — the tag `v0.1.0` published a `.deb` 19 616 072 B, an Arch package
+25 732 482 B, a portable Linux folder 27 954 723 B, a Windows zip 33 307 055 B, a macOS `.dmg`
+26 386 590 B and `.tar.gz` 46 395 953 B with `SHA256SUMS.txt`; all five jobs green; the Arch job
+needed `makepkg` run from its own directory — `-p path` is refused) → done:M28.1 (deploys: a tag builds a `.deb`, an Arch package, a portable Linux folder, a Windows
 zip and a macOS `.dmg` on GitHub Actions; the Linux floor is glibc 2.39 — Ubuntu 24.04+, Debian 13+,
 Mint 22+ — because the prebuilt ONNX Runtime needs glibc 2.38 and GCC 13, measured on 22.04; the
 binary 69.1 MiB, the `.deb` 18.7 MiB, and `ort` no longer drags OpenSSL into the build; ADR 0053).
