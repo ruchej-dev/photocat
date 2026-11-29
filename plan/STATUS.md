@@ -4440,6 +4440,29 @@ none for `x86_64-apple-darwin` (its `dist.tsv` has no such row), so an Intel Mac
 Runtime from source or `ort`'s `load-dynamic` with a `libonnxruntime.dylib` installed by hand. No
 Intel build exists rather than one that cannot run the ML passes; the reason is in the doc.
 
+**The pipeline ran end to end (2026-11-29).** `workflow_dispatch` on `main` (run 46233592107)
+built the three artifact sets green — Arch is skipped without a tag and the publish job by design:
+Linux 47 495 811 B of artifacts (the `.deb` 19 615 556 B and the `.tar.gz` 27 950 467 B, the `.deb`
+installed inside the container and started), Windows 33 307 056 B (the zip: `photocat.exe`
+62 779 904 B, `DirectML.dll` 18 527 776 B, the four VC++ runtime DLLs, both launchers and both
+readmes) and macOS 71 592 452 B (`.dmg` 26 386 600 B and `.tar.gz` 46 395 987 B holding
+`photocat.app` with `dev.ruchej.photocat`, version `0.1.0`, an arm64 Mach-O and a 300 004 B
+`.icns`, plus the plain binary and the licences). The run found three defects, all fixed in the next
+commit: `dpkg-deb --contents | head` killed the packer with a closed pipe, the Windows smoke test
+ran PowerShell syntax under `bash`, and `macos-14` is retired ("the configuration is not
+supported"), so the runner is `macos-15`, still arm64.
+
+**CI is green on a fresh machine (2026-11-29).** The first three runs were red for reasons worth
+keeping: `cargo fmt --check` never passed on this crate (the step is gone), `ort`'s `native-tls`
+wanted OpenSSL headers, Ubuntu 24.04's libjpeg-turbo is 2.1.5, and every job that runs
+`cargo test` links the whole dependency tree — ALSA and TurboJPEG included. Four headless layout
+tests also only passed on the owner's laptop: an integrity test read a report from a cache folder
+that did not exist (the report is now written after creating it — the real defect a fresh machine
+would hit), the People page test drew a different header depending on whether the 182 MiB face model
+was downloaded, and the years test clicked the left panel's "2023" chip instead of the card. The
+suite now passes with an empty `PATH` and an empty cache: 366 + 3 tests, `clippy -D warnings` clean,
+`check.sh` 55 checks.
+
 **Files.** `.github/workflows/ci.yml`, `.github/workflows/release.yml`, `packaging/linux/`
 (`install-deps.sh`, `make-deb.sh`, `build-in-docker.sh`, `photocat.desktop`, `README.txt`),
 `packaging/arch/PKGBUILD`, `packaging/macos/` (`Info.plist`, `make-app.sh`), `packaging/windows/`

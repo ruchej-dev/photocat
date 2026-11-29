@@ -3819,3 +3819,11 @@ source_language` 3. Релиз для Windows пересобран и скопи
 Mint 22+), потому что готовому ONNX Runtime нужны glibc 2.38 и GCC 13, замерено на 22.04; бинарник
 69.1 МиБ, `.deb` 18.7 МиБ, а `ort` больше не тащит в сборку OpenSSL; ADR 0053; подробности — в
 `STATUS.md`)
+
+→ M28.1 проверено на живом конвейере (2026-11-29): `workflow_dispatch` собрал Linux (`.deb` 19.6 МБ
++ `.tar.gz` 28.0 МБ, `.deb` поставлен и запущен), Windows (zip 33.3 МБ: `photocat.exe` 62.8 МБ,
+`DirectML.dll` 18.5 МБ, четыре DLL среды VC++, две запускалки и два readme) и macOS (`.dmg`
+26.4 МБ + `.tar.gz` 46.4 МБ, `photocat.app` с `dev.ruchej.photocat`, версией `0.1.0`, arm64 и
+`.icns` 300 КиБ; Arch без тега пропускается); прогон нашёл три дефекта — `dpkg-deb | head`,
+PowerShell-синтаксис под `bash` и снятый `macos-14` — все исправлены; CI зелёный, подробности в
+`STATUS.md`
