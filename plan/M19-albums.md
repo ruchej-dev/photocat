@@ -1,7 +1,5 @@
 # M19–M20 — albums in the DB and the export as a physical folder
 
-*Русская версия: [M19-albums.ru.md](M19-albums.ru.md).*
-
 The owner's request (2026-11-23): "Add the ability to create folders. These folders are data
 only in the database, not on disk. The rule: all operations only with data, not with files for real,
 except the special

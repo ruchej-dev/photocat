@@ -1,7 +1,5 @@
 # AGENTS.md — the photocat project constitution
 
-*Русский вариант: [AGENTS.ru.md](AGENTS.ru.md).*
-
 `photocat` is a native media-archive cataloguer written in Rust: folder indexing, duplicate and
 series detection, date-based arrangement, and later — ML tags by content. The user is the owner of a
 family archive (65 GB of photos and videos), not a photographer and not a server administrator.
@@ -56,8 +54,9 @@ that lies is a defect.
 
 A "continue the project" task has a template: `/next-task` (`.pi/prompts/next-task.md`).
 
-These files are being translated to English; until a translation exists, the Russian original is the
-source of truth (see `plan/I18N.md` for the order).
+All of these files are English, and so is every document written for a developer or an agent: no
+`*.ru.md` variant exists. Russian lives only where the owner reads it as a product surface — the
+interface, the help, the messages (`plan/I18N.md`).
 
 ## 3. Code map
 
@@ -188,7 +187,8 @@ bash packaging/linux/build-in-docker.sh                  # the Linux release: di
 - **The changelog is part of the change.** A commit that changes what the owner sees, what a command
   does or what appears on disk adds one line under `## [Unreleased]` in `CHANGELOG.md` — in the same
   commit, in the imperative or as a short noun phrase, with the milestone in brackets when it has one
-  (`[M26.14]`) — and the same line in `CHANGELOG.ru.md`. Keep a Changelog format
+  (`[M26.14]`) — and the same line in `CHANGELOG.ru.md` (the release notes are a user text, not a
+  development document). Keep a Changelog format
   (`Added` / `Changed` / `Deprecated` / `Removed` / `Fixed` / `Security`), SemVer versions; the line
   says *what* changed, `plan/STATUS.md` keeps *how* and the numbers. A release takes the
   `[Unreleased]` section, gives it a version and a date, bumps `version` in `Cargo.toml` and starts a
@@ -196,17 +196,20 @@ bash packaging/linux/build-in-docker.sh                  # the Linux release: di
   a merged change with no entry, is fixed in the next commit.
 - Documents that describe behaviour (`docs/`, `plan/`) are updated first, then the code — in the same
   commit.
-- **Documentation and commit messages are English.** The Russian documentation is kept as the second
-  variant (`*.ru.md`) and is linked from the English main file. A document translated to English is
-  moved to `NAME.ru.md`, not deleted.
+- **Documentation and commit messages are English, and there is no second variant.** `AGENTS.md`,
+  `docs/**`, `plan/**`, the skills and the prompts exist in English only; a Russian copy of a
+  development document is not written, not linked and not kept. Russian is a product surface, never a
+  documentation language: it lives in `src/i18n/terms/` (the interface), in the CLI help and report
+  strings, in `CHANGELOG.ru.md` (release notes the owner reads) and in the texts a user receives with
+  the package (`README.ru.md`, `packaging/windows/README.ru.txt`, `packaging/telegram/message.ru.md`).
+  `docs/index.ru.md` is the Russian page of the site, a user text as well.
 - **Communication with the owner is Russian.** The owner reads Russian; the repository speaks
   English.
 - **The code speaks English.** Identifiers (functions, variables, fields, types, test names),
   comments, doc comments, log and error text, and the source text of the interface are English.
   Cyrillic appears only as a translation: the Russian column of the tables in `src/i18n/terms/`
-  (and the month, weekday and plural words in `src/i18n/lang.rs`),
-  the `*.ru.md` documents, and model prompt data (`embed/tags.rs`). Nothing else in `src/` may hold a
-  Cyrillic letter.
+  (and the month, weekday and plural words in `src/i18n/lang.rs`), and model prompt data
+  (`embed/tags.rs`). Nothing else in `src/` may hold a Cyrillic letter.
 - **UI strings are translated, not duplicated.** An English source string goes through
   `i18n::t(lang, "…")`, which returns the Russian text when `Lang::Ru` is chosen. A CLI report
   carries its language in a `lang` field and builds sentences with `i18n::fill` (M21.6). A screen is

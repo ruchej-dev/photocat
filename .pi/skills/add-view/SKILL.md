@@ -8,8 +8,6 @@ metadata:
   workflow: add-view
 ---
 
-*Русская версия: [SKILL.ru.md](SKILL.ru.md).*
-
 # Add a view to photocat
 
 A view is a way to look at the same index: the grid, duplicates, the timeline. There will be more

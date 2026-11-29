@@ -9,8 +9,6 @@ metadata:
   adapted-from: z3l/.pi/skills/ui-design (MIT)
 ---
 
-*Русская версия: [SKILL.ru.md](SKILL.ru.md).*
-
 # Designing the photocat interface
 
 The owner is sorting out a family archive: 2784 photos, 525 videos, 65 GB, all in a heap. He is not

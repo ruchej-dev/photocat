@@ -1,7 +1,5 @@
 # Findable in a second
 
-*Русская версия: [nayti-za-sekundu.ru.md](nayti-za-sekundu.ru.md).*
-
 The project rule: **any needed function is found within one second and one click** from the current
 view. If a function requires opening a menu, remembering a key combination or reading a hint, it is
 hidden.

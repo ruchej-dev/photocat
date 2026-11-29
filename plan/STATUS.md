@@ -1,7 +1,5 @@
 # STATUS
 
-*Русская версия: [STATUS.ru.md](STATUS.ru.md).*
-
 > From M21 on this file is written in English; the older entries were translated from the Russian
 > original in M21.8 and the numbers were kept. See `plan/I18N.md`.
 
@@ -42,6 +40,30 @@ binary 69.1 MiB, the `.deb` 18.7 MiB, and `ort` no longer drags OpenSSL into the
 file card and the viewer left `app.rs` for `ui/screens/` (4a and 4b). Next are the screens —
 `dupes`, `faces`, `albums`, `calendar`, `trash` and `integrity` — and then the dialogs (step 6).
 The window stays identical at every move.
+
+**The queue after M27.8 (planned 2026-11-30).** `plan/BACKLOG.md` § "The queue after the
+refactoring" holds seven milestones, in dependency order: M29 (a pass stops owning the window —
+batch commits, an honest status line, a background save with a spinner, disabled actions with a
+reason, atomic writes, an interrupted-run mark, a crash test), M30 (the machine's resources — the
+facts, the 80 % budget, the settings, the live numbers in the status bar), M31 (the pass report —
+a `runs` row per pass and a window with the numbers, plus the stale sizes in "Storage"), M32
+(indexing speed and the medium — one read per file, photos before videos, per-medium profiles,
+ETA), M33 (the cache and the database — preview profiles, f16 vectors, a tag row of four numbers,
+a slimmer `files` row), M34 (the version from GitHub, the consent-gated check of `releases/latest`,
+the update notice with the release notes and a download that opens the GitHub release in the
+browser — installation stays manual — plus an “About” card with the version, the author, the
+licence and the paths, and the Windows exe's icon and VERSIONINFO resource), M35 (the model
+controls in one place: the People page
+loses the duplicate "Check the model", Settings checks both weight sets in the background).
+Nothing there is taken before the workspace move ends.
+
+**The documentation is English only (2026-11-30).** The owner stopped the Russian translation of
+the working documents: `AGENTS.ru.md`, `plan/*.ru.md`, `docs/*.ru.md`, the mock-up notes and the
+four skills are deleted, every English document lost its "Russian version" line, and `AGENTS.md`
+§6, `plan/I18N.md` and the changelog carry the rule. Russian remains a product surface only —
+`src/i18n/terms/`, the CLI help and report strings, `CHANGELOG.ru.md`, `README.ru.md`,
+`docs/index.ru.md`, the package readme and the channel post — because nothing reads a development
+document in Russian except the owner, who reads the source in English.
 
 **M27.6, step 4b (done).** The viewer left `app.rs` for five files in `ui/screens/`: `viewer.rs`
 (606: the list for paging, `open_viewer`, the steps, the series of the day, `face_focus_for`, the

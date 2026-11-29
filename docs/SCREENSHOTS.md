@@ -1,7 +1,5 @@
 # Screenshots
 
-*Русская версия: [SCREENSHOTS.ru.md](SCREENSHOTS.ru.md).*
-
 Every screen of the window, in English and in Russian. The layout rules behind them are in
 [UI.md](UI.md); every action shown here has a command-line counterpart in [README.md](../README.md).
 

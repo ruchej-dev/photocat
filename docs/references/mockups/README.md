@@ -1,7 +1,5 @@
 # Mock-ups of the window (the owner's set)
 
-*Русская версия: [README.ru.md](README.ru.md).*
-
 The owner's design set, exported from Google Stitch on 2026-11-24 and kept here so that the source of
 the layout is in the repository rather than on one machine. Seven HTML screens, one screenshot per
 screen (four of them), and two design-system files.

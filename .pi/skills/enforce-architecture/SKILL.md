@@ -8,8 +8,6 @@ metadata:
   workflow: architecture
 ---
 
-*Русская версия: [SKILL.ru.md](SKILL.ru.md).*
-
 # Keeping photocat's architecture
 
 The layer map is not a wish: a module depends only on lower layers, the GUI contains no logic, and

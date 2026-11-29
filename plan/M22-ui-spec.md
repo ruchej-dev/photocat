@@ -1,7 +1,5 @@
 # M22 — the desktop UI specification: two themes, the mock-up layout, screen by screen
 
-*Русская версия: [M22-ui-spec.ru.md](M22-ui-spec.ru.md).*
-
 Source: [`docs/references/mockups/`](../docs/references/mockups/README.md) — the owner's mock-up set
 (Stitch export), committed on 2026-11-24. It holds seven HTML screens, two design-system files and one
 screenshot per screen. This document says what of it is adopted, what is refused and in what order the

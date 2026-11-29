@@ -1,7 +1,5 @@
 # M15 — tags that work on any archive
 
-*Русская версия: [M15-tags.ru.md](M15-tags.ru.md).*
-
 **Status:** M15.1 (the frame ensemble), M15.2 (the percentile threshold), M15.3 ("not sure" in the
 card), M15.4 (the dictionary of tags and prompts in the DB), M15.5 (common prompt templates),
 M15.6 (the model catalogue and the calibration) and **M15.7 (a blind labelled check on two folders)**

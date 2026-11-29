@@ -8,8 +8,6 @@ metadata:
   workflow: perf
 ---
 
-*Русская версия: [SKILL.ru.md](SKILL.ru.md).*
-
 # Measuring on the real corpus
 
 The numbers in `docs/ARCHITECTURE.md` are not decoration: they are what the next session looks at to

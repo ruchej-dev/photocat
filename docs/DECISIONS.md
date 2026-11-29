@@ -1,7 +1,5 @@
 # Decisions (short ADRs)
 
-*Русская версия: [DECISIONS.ru.md](DECISIONS.ru.md).*
-
 Format: what we decided, why, what it forbids. Append here, not to the chat. A decision that is
 irreversible (DB schema, showcase file format, ML model) is not taken without a record here.
 

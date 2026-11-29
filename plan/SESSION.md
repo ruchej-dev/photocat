@@ -1,7 +1,5 @@
 # SESSION — M13: a revision of the owner's interface
 
-*Русская версия: [SESSION.ru.md](SESSION.ru.md).*
-
 > Done: **M19: albums in the DB** (a tree, an order, rows only; ADR 0034), **M20: the album export
 > as copies**, **M15.4/M15.5: the tag dictionary**, **M9: the "Integrity" screen**, **M10:
 > the check reminder by a due date** (a banner without an automatic start; ADR 0037) and **M11: a

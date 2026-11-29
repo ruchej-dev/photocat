@@ -1,7 +1,5 @@
 # photocat architecture
 
-*Русская версия: [ARCHITECTURE.ru.md](ARCHITECTURE.ru.md).*
-
 ## Layers
 
 ```

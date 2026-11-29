@@ -1,7 +1,5 @@
 # photocat interface
 
-*Русская версия: [UI.ru.md](UI.ru.md).*
-
 Every screen with its screenshots: [SCREENSHOTS.md](SCREENSHOTS.md).
 
 The owner is a person who sorts out a family archive, not a designer and not a photographer. The

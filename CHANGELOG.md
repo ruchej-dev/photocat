@@ -29,6 +29,10 @@ maintainer needs. A release takes the `[Unreleased]` section, gives it a version
 
 ### Changed
 
+- The development documentation is English only: the Russian variants of `AGENTS.md`, the backlog,
+  the status log, the architecture, the decisions, the UI, the packaging and the screen list, the
+  mock-up notes and the four skills are gone, and `AGENTS.md` §6 says so; Russian stays where the
+  owner reads it — the interface, the help, the messages, the release notes and the package texts.
 - The module budget: `check.sh` counts production lines per file, per `impl` block and per function,
   `BUDGET_EXEMPT` lists today's 25 offenders and only shrinks, and `docs/ARCHITECTURE.md`
   § “Modules and crates” holds the crate table, the module tree and the numbers the refactor starts
@@ -135,7 +139,7 @@ maintainer needs. A release takes the `[Unreleased]` section, gives it a version
 - The lockup is the owner's new layout: the app's own mark beside the word, 800×220 — the size the
   README shows it at — with the ink framed by equal air and no cropping [M26.22].
 - Screenshots of every screen, in English and Russian, and the gallery in `docs/SCREENSHOTS.md`
-  and `docs/SCREENSHOTS.ru.md`.
+  and `docs/SCREENSHOTS.md`.
 - The social preview, 1280×640: the lockup on its plate as `assets/photocat-social.svg`, rendered by
   `assets/render.sh` into the PNG that GitHub's *Settings → General → Social preview* takes — the
   card a link to the repository unfolds into in Telegram, Slack, Discord, Reddit and X.

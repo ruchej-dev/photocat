@@ -1,7 +1,5 @@
 # M16 — the interface after the PhotoPrism model
 
-*Русская версия: [M16-interface.ru.md](M16-interface.ru.md).*
-
 The task: rework the GUI shell taking PhotoPrism as the model, without touching the data, the
 archive and the logic of the passes. The document is the analysis of the current interface, the
 options, the choice and the boundaries of the work. The normative rules stay in `docs/UI.md` and

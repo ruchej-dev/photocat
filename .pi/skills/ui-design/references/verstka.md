@@ -1,7 +1,5 @@
 # photocat layout
 
-*Русская версия: [verstka.ru.md](verstka.ru.md).*
-
 The normative layout rules. The numbers are taken from `docs/UI.md` and the code in `src/app.rs`, not
 invented: changing a metric means changing this file, `docs/UI.md` and the code in one change.
 

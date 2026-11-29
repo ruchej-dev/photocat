@@ -1,7 +1,5 @@
 # BACKLOG
 
-*Русская версия: [BACKLOG.ru.md](BACKLOG.ru.md).*
-
 One task — one block: the goal, the acceptance criteria, the files. The order = the order of work.
 Take a task — move it to `plan/SESSION.md` and put `STATE: doing:<ID>` into `plan/STATUS.md`.
 
@@ -3323,4 +3321,716 @@ source package covers both the AUR and the release).
 
 **Files.** `packaging/arch/{PKGBUILD,release-pkgbuild.sh,push-to-aur.sh}`,
 `packaging/telegram/{message.md,message.ru.md}`, `.github/workflows/release.yml`,
-`docs/PACKAGING.md` + `.ru.md`, ADR 0054, `CHANGELOG.md` + `.ru.md`.
+`docs/PACKAGING.md`, ADR 0054, `CHANGELOG.md` + `.ru.md`.
+
+---
+
+## The queue after the refactoring (planned 2026-11-30)
+
+M29–M35 are queued **after M27.8**, the last step of the workspace move: no task below is taken
+while a file is still moving, because every one of them edits the code that is moving. M28.2 stays
+where it is — it waits for a user on the previous LTS, not for this queue.
+
+Order: M29 (a pass stops owning the window) → M30 (the machine's resources) → M31 (the report) →
+M32 (indexing speed and the medium) → M33 (the size of the cache and of the database) → M34 (the
+version, the update check at GitHub, the Windows file identity) → M35 (one place for the model
+controls). The order is the dependency order: M29 makes writes possible during a pass, M30 measures
+what a pass may take, M31 records what a pass took, M32 spends that budget on the right work, M33
+removes what was written twice; M34 and M35 wait for the end because both touch the packaging and
+the settings that M29–M33 rewrite.
+
+**Where the numbers come from.** The owner's second machine, 2026-11-30: 45 941 files, 196.1 GiB,
+database file 380.5 MiB with 8.0 KiB free, previews 521.3 MiB, face crops 35.2 MiB, models 399.9
+MiB. Measured on the corpus database with `dbstat` (2 234 files, 30.8 MiB): a `tags` row costs
+**206 B** across the table and its three indexes, an `embeddings` row **4.0 KB** for a 2 KB payload
+(the BLOB page layout), a `faces` row **4.0 KB**, a `files` row 366 B. On the corpus, `manifest`
+(reading 21.2 GiB + sha256) takes 8.9–10.1 s while `index` of the same archive takes 64.9 s — so
+about 85 % of an index run is decoding and re-encoding, not reading.
+
+---
+
+## M29 — a pass stops owning the window: batches, honest status, safe writes (planned 2026-11-30)
+
+**Goal.** An indexing run is no longer an exclusive lock on the database, and no longer a silent
+reason for every failed action: rows arrive while it runs, a name saved in People either succeeds or
+says why it did not, an unavailable action explains itself before the press, and a power cut costs
+a batch — never a half-written preview, never a whole run.
+
+**Source.** The owner's messages of 2026-11-30: during indexing the name of a face group is not
+saved and nothing is said about it; “если во время индексации какой-то функционал потенциально
+недоступен, то его сделать неактивным и при наведении выводить предупреждение”; “если доступно
+сохранить имя, то выводить у кнопки … вращающийся кружочек”; “подумать защиту данных при резком
+закрытии приложения и отключение питания”.
+
+**The defect, as read from the code.** The writer thread opens one transaction for the whole run
+(`src/index.rs:121-136`), `busy_timeout` is 2 s (`src/db/schema.rs:52`), so the `UPDATE` of a name
+waits 2 s and fails with `database is locked`; the error is written into `self.status`
+(`src/ui/app.rs:10019-10041`) and the status bar shows the pass word instead of it
+(`src/ui/shell/status_bar.rs:30-36`); the reload happens only at the end of the run
+(`src/ui/app.rs:7371-7381`), so nothing on screen could have changed anyway; and the save runs on
+the frame thread together with `match_named`.
+
+**M29.1 — the index commits in batches.**
+**Goal.** The database is writable between batches.
+**Acceptance criteria.**
+1. The writer thread commits every N rows (500) or every T seconds (2), whichever comes first, and
+the last batch is committed after the pool finishes; a `Stop` still keeps what was already written.
+2. A second connection does `UPDATE face_clusters SET label=…` during a run of 45 941 files and it
+succeeds; measured: the longest wait under 2 s, the label written once.
+3. The database file is consistent after `kill -9` in the middle of a run: `PRAGMA integrity_check`
+is `ok`, the already-committed rows are there and are not re-processed by the next run.
+4. The cost is measured and stays under 5 % of the run: `index` of the corpus with 1, 10 and 100
+batches per second.
+**Files.** `src/index.rs`, `src/db/schema.rs` (the pragmas and the doc comment about the version).
+
+**M29.2 — the status line keeps the last message.**
+**Goal.** A failed action says so, at the moment it fails.
+**Acceptance criteria.**
+1. The status bar has two slots: the pass word (dot, “Indexing”, “2 passes”) and the last message;
+the message is never hidden by a running pass, and an error keeps its own tone.
+2. An error disappears only on the next action or after the owner dismisses it — never by itself
+and never by the end of a pass.
+3. Every `self.status = …` on a failure path is reachable in the frame tests: the name save, the
+tag save, the album name, the trash action, the face split.
+**Files.** `src/ui/shell/status_bar.rs`, `src/ui/app.rs`, `src/i18n/terms/*`.
+
+**M29.3 — a write from the window runs in the background, with a spinner on the button.**
+**Goal.** A press that writes never freezes the frame, and the owner sees that it is working.
+**Acceptance criteria.**
+1. The name of a face group is saved through a background thread and a channel (the `*_rx` pattern
+already used by the passes); `match_named` runs on that thread, not in the frame.
+2. `WordButton` gains a `pending` state: the icon becomes a rotating arc (drawn geometry, the
+palette's accent), the button is disabled while in flight, and the frame asks for repaints until the
+answer arrives.
+3. The status names both ends: “saving the name…” and then “the group is named: “…”” or the reason.
+4. Measured on the corpus database: no frame over 16 ms while the save runs; the same for the tag
+save and the decision on a duplicate.
+**Files.** `src/ui/buttons.rs`, `src/ui/app.rs`, `src/ui/shell/faces_block.rs`, `src/faces/matches.rs`.
+
+**M29.4 — an unavailable action is disabled and explains itself.**
+**Goal.** No press lands on a dead button.
+**Acceptance criteria.**
+1. `App::busy_reason(action) -> Option<String>` is the one place that says what a pass blocks, and
+every such button is drawn inside `add_enabled_ui` with `on_disabled_hover_text`.
+2. The reason names the pass, the remaining count and the way out (“or press Stop”).
+3. The list is honest and short after M29.1: `VACUUM`, “Clear previews”, “Clear faces”, “Rebuild
+groups” — everything else keeps working during a run.
+4. The frame test walks every screen and asserts that no disabled button lacks a reason.
+**Files.** `src/ui/app.rs`, `src/ui/shell/*`, `src/ui/screens/*`, `src/i18n/terms/*`.
+
+**M29.5 — a crash never leaves a half-file.**
+**Goal.** What we write is either there or not there.
+**Acceptance criteria.**
+1. A preview, a video cover and an exported copy are written to `<name>.tmp` / `<name>.part` and
+renamed into place; a stale `.tmp`/`.part` is removed by the next pass and never read as a preview.
+2. The preview is not registered in `files.thumb` until the rename succeeded.
+3. `organize --apply` and `export --apply` are covered by a test that kills the process mid-copy and
+finds no `.part` file, no truncated copy and the same source tree (size, mtime, sha256).
+**Files.** `src/derive.rs`, `src/organize/apply.rs`, `src/organize/export.rs`, `src/storage.rs`.
+
+**M29.6 — an interrupted run leaves a mark.**
+**Goal.** After a crash the window says what happened instead of pretending nothing did.
+**Acceptance criteria.**
+1. `settings.index_run` holds the started time, the root and the count; it is cleared on a normal
+end and on `Stop`.
+2. A window opened on a stale mark shows one line — “the last pass was interrupted after N files” —
+and offers the same run again; no pass starts by itself.
+3. The mark survives a `kill -9`; the test of M29.1 is the test of this one.
+**Files.** `src/db/settings.rs`, `src/index.rs`, `src/ui/app.rs`, `src/ui/shell/top_strip.rs`,
+`src/i18n/terms/*`.
+
+**M29.7 — the guard test: the archive is only read.**
+**Goal.** “The originals do not suffer” is a test, not a promise.
+**Acceptance criteria.**
+1. A test indexes a tree, records every path, size, mtime and sha256, then runs the whole app pass
+set (index, embed with a stub, ocr with a stub, faces with a stub) and asserts the tree is identical.
+2. The same test with `SIGKILL` at a random point (a rerun of M29.1's scenario) asserts the same and
+leaves no `.tmp`/`.part` behind.
+3. `check.sh` keeps the static rule (no `remove_file`, no `rename` outside the cache) and names this
+test as its dynamic half.
+**Files.** `tests/archive_untouched.rs`, `src/index.rs`, `src/storage.rs`.
+
+**Checks.** `cargo test`, `cargo clippy --all-targets`, `cargo test --test source_language`,
+`bash .pi/skills/enforce-architecture/scripts/check.sh`, `rust-analyzer diagnostics .`, a headless
+frame at 1240×840 and 700×600 in both languages, and the numbers in `plan/STATUS.md`.
+
+**Not doing.** An async runtime; an optimistic write with a retry loop instead of batches; a
+“the database is busy, try again” dialog (a batch commit is the fix, not a message); a journal of
+our own for the previews (a rename is enough).
+
+**Files.** `crates/photocat-engine/src/index*`, `crates/photocat-data/src/db/**`,
+`crates/photocat-ui/src/**`, `crates/photocat-core/src/derive.rs`, `tests/`, `plan/STATUS.md`.
+
+---
+
+## M30 — the machine's resources: facts, a budget of 80 %, and live numbers (planned 2026-11-30)
+
+**Goal.** The app asks the machine what it has, takes at most 80 % of it by default, says in the
+settings how much it is allowed to take, and shows in the window what it is taking right now.
+
+**Source.** The owner, 2026-11-30: “Приложение должно учитывать ресурсы пк, т.е. получить данные о
+процессоре и памяти. Приложение не должно забирать более 80% ресурсов. Вынести в настройки сколько
+можно брать памяти и ядер.” And the second machine's numbers: `index_jobs` stored as 8 on a
+16-thread CPU, so a default written once at the first launch never follows the machine.
+
+**M30.1 — the machine's facts in one module.**
+**Goal.** Cores, RAM and its available part are read once, on every system, without a platform
+branch outside one file.
+**Acceptance criteria.**
+1. `MachineFacts { cores, ram_total, ram_available }` is read at start and refreshed on the
+“Resources” page; Linux `/proc/meminfo`, Windows `GlobalMemoryStatusEx`, macOS `hw.memsize` — pairs of
+`#[cfg(unix)]`/`#[cfg(windows)]`, with macOS under `unix` and the system call named in a comment.
+2. Either `sysinfo` (MIT) or ~80 lines of our own code — the ADR records which and why, with the
+licence and what we would do without it.
+3. `photocat doctor` prints the three numbers and the resulting default budget.
+**Files.** `crates/photocat-core/src/sysinfo.rs`, `docs/DECISIONS.md` (a new ADR), `src/cli/doctor.rs`.
+
+**M30.2 — one budget for every pass.**
+**Goal.** A pass asks the budget for threads and memory and gets what the machine can give.
+**Acceptance criteria.**
+1. `Budget { threads, mem_limit }` with `acquire(bytes) -> Guard`; the defaults are 80 % of the cores
+and 80 % of the *available* RAM, both clamped by the settings.
+2. The per-worker reservation is honest for a photo: the file buffer plus the decoded frame
+(`w * h * 7` bytes, ~100 MB at 24 MP), so a small machine lowers the thread count by itself.
+3. `index`, `embed`, `ocr` and `faces` take their threads from the budget; `ort`'s intra/inter
+threads come from it too; a pass that cannot fit waits and says so.
+4. Measured on a 4 GB / 2-core machine (a container) and on the corpus: the peak RSS stays under the
+limit and no pass swaps.
+**Files.** `crates/photocat-engine/src/index*`, `crates/photocat-ml/src/{embed,ocr,faces}/**`,
+`crates/photocat-core/src/sysinfo.rs`, `src/cli/*`.
+
+**M30.3 — the settings page “Resources”.**
+**Goal.** The owner decides how much the app may take, and the choice is stored.
+**Acceptance criteria.**
+1. `threads: auto | N` and `memory: auto | N MiB` in `settings` (`index_jobs` becomes the override of
+the auto value), with a line of live numbers: threads in use, memory in use of the limit, RSS.
+2. The defaults are explained in one sentence each, and “auto” says what it resolved to on this
+machine (“12 of 16 threads on this machine”).
+3. The page survives 1240×840, 900×700 and 700×600 in both languages (the M26.13 rule).
+**Files.** `crates/photocat-data/src/db/settings.rs`, `crates/photocat-ui/src/dialogs/settings*`,
+`crates/photocat-i18n/**`.
+
+**M30.4 — the status bar shows memory, CPU and the disk.**
+**Goal.** The numbers are visible while a pass runs, without a dialogue and without a frame cost.
+**Acceptance criteria.**
+1. A sampler thread reads CPU %, our RSS and the disk's read/write rate once a second and writes
+atomics; the frame only reads them (no `sysinfo` call in `ui()`).
+2. The status bar carries three mono numbers after the counters, e.g. `CPU 42 % · 1.2 GiB · 118 MB/s`,
+with the disk's device named in the hint; nothing is drawn when no pass runs (or faded).
+3. The bar still fits at 1240 px and at 700 px, in English and in Russian, and the selected-file
+block keeps its place (the M22.19 layout is measured again and the numbers go to `docs/UI.md`).
+4. Measured: the sampler costs under 0.5 % of one core and adds no frame over 16 ms.
+**Files.** `crates/photocat-ui/src/shell/status_bar.rs`, `crates/photocat-ui/src/app.rs`,
+`crates/photocat-core/src/sysinfo.rs`, `docs/UI.md`.
+
+**M30.5 — the measurement of the rule.**
+**Goal.** “At most 80 %” is a number on a chart, not a sentence.
+**Acceptance criteria.**
+1. `docs/ARCHITECTURE.md` gains dated rows: peak RSS and peak CPU of `index`, `embed`, `faces` and
+`ocr` on the 2 234-file corpus and on the 45 941-file archive, with the budget that was in force.
+2. The 80 % rule is checked by the test: with the settings at “auto”, the peak RSS ≤ 0.8 × RAM and
+the mean CPU ≤ 0.8 × cores (a tolerance and the measurement method are written down).
+3. A machine with 4 GB and one with 64 GB produce different resolved budgets, both recorded.
+**Files.** `docs/ARCHITECTURE.md`, `tests/budget.rs`, `plan/STATUS.md`.
+
+**Not doing.** A cgroup/`nice`/`ionice` policy of our own; a live kill of a pass when the OS is under
+pressure; a second sampler for the OS's own numbers (I/O wait, temperature); per-disk-type detection,
+which is M32.3.
+
+**Files.** `crates/photocat-core/src/sysinfo.rs`, `crates/photocat-*/src/**`, `docs/DECISIONS.md`,
+`docs/ARCHITECTURE.md`, `plan/STATUS.md`.
+
+---
+
+## M31 — the pass report: what was done, how long it took, how fast (planned 2026-11-30)
+
+**Goal.** Every pass leaves one row and one screen: what ran, over what, how many files, how many
+bytes, how many seconds, what failed, and where the time went. “Very long” becomes a number the owner
+can compare between two runs.
+
+**Source.** The owner, 2026-11-30: “Где-то завести окно с информацией, сколько времени заняла
+индексация, чтобы сформировать отчёт.”
+
+**M31.1 — the `runs` table.**
+**Goal.** A finished pass is written down once, by the pass itself.
+**Acceptance criteria.**
+1. Schema 11: `runs(id, kind, root, media, threads, total, done, skipped, errors, bytes, seconds,
+phases, outcome, started_at, finished_at, detail, lang)`, `outcome ∈ done|stopped|interrupted|failed`.
+2. `phases` holds the per-step time of the pass (the walk, photos, videos, the writer) as JSON.
+3. Every pass writes its row: `index`, `embed`, `retag`, `ocr`, `faces`, `recluster`, `trash`,
+`export`, `verify`, `manifest`, `compact`; the CLI report line is the `detail`.
+4. The row is written in the same transaction as the pass's last batch, so a crash leaves either a
+`done` row or an `interrupted` one, never a half-written line.
+5. The table is pruned: the owner keeps the last 200 rows.
+**Files.** `crates/photocat-data/src/db/schema.rs`, `crates/photocat-data/src/db/runs.rs`,
+`crates/photocat-engine/src/**`, `crates/photocat-ml/src/**`.
+
+**M31.2 — the “Reports” window.**
+**Goal.** The last runs are read in one place, and one of them can be copied as text.
+**Acceptance criteria.**
+1. A card dialog (the M22.10 frame) opened from the pass word in the status bar and from
+“Settings → Storage”: a table of the last 50 runs, mono numbers, date, kind, duration, bytes, files,
+errors, outcome; a row opens the whole line and its phases.
+2. “Copy as text” and “Copy as CSV” put the table on the clipboard; no file is written unasked.
+3. An interrupted row is marked in the accent color and says how many files were left.
+4. The window survives 1240×840, 900×700 and 700×600 in both languages and with 0 rows, 50 rows and
+a 200-character path.
+**Files.** `crates/photocat-ui/src/dialogs/reports.rs`, `crates/photocat-ui/src/shell/status_bar.rs`,
+`crates/photocat-i18n/terms/**`, `docs/UI.md`.
+
+**M31.3 — the end of a pass says the summary.**
+**Goal.** After a run the owner needs no separate click to learn the result.
+**Acceptance criteria.**
+1. The status line shows the report line of the pass (“indexed 45 941 files in 24 min 12 s,
+112 MB/s, 3 errors”) and a click on it opens the report of that run.
+2. The errors are a number with a way in: a click filters the report to the erroring files.
+3. Measured on the corpus: the same sentence as the CLI prints, byte for byte.
+**Files.** `crates/photocat-ui/src/shell/status_bar.rs`, `crates/photocat-ui/src/app.rs`.
+
+**M31.4 — the sizes in “Storage” stop being stale.**
+**Goal.** A cached number is never shown as the current one.
+**Acceptance criteria.**
+1. `storage_usage` is dropped on `reload()` and after every pass ends; the pane recomputes on open.
+2. The pane's database size comes from the same measurement as “Database file”, so the two rows
+cannot disagree (today “Database: 63.7 MiB” and “Database file: 380.5 MiB” were the same file).
+3. A frame test asserts that a pass's end invalidates the cached usage.
+**Files.** `crates/photocat-ui/src/app.rs`, `crates/photocat-ui/src/dialogs/settings*`,
+`crates/photocat-data/src/storage.rs`.
+
+**Not doing.** Telemetry of any kind; sending a report anywhere; a chart library; a per-file timing
+log (the phases and the counters are enough to explain a run).
+
+**Files.** `crates/photocat-data/src/db/**`, `crates/photocat-ui/src/**`, `crates/photocat-i18n/**`,
+`docs/UI.md`, `plan/STATUS.md`.
+
+---
+
+## M32 — indexing: one read, photos first, and the medium decides (planned 2026-11-30)
+
+**Goal.** An index run reads each file once, shows a usable grid in minutes instead of hours, and
+behaves differently on an SSD, an HDD, a network share and a removable disk — because the right
+number of readers and the right access order are a property of the medium, not a constant.
+
+**Source.** The owner, 2026-11-30: “Перед индексацией учитывать тип носителя: hdd, ssd, network
+(сетевой диск), внешний диск и пр. Для каждого носителя применять свои алгоритмы индексации”;
+“При индексации первыми обрабатывать фотографии, видео вторым шагом.” The measurement: reading
+the corpus takes 10 s, indexing it 65 s, so the double read is worth ≤15 % and decoding is the rest.
+
+**M32.1 — the file is read once.**
+**Goal.** `sha256`, the decode and the EXIF come from the same bytes.
+**Acceptance criteria.**
+1. `process` reads the file into one buffer; `sha256` hashes the buffer, `image` decodes from a
+`Cursor`, `kamadak-exif` reads from the same `Cursor`; no second `open` of the file.
+2. A file larger than the budget's per-worker allowance falls back to the current streaming path
+(and says so in the report).
+3. Measured on the corpus and on the 45 941-file archive: `index` time down by the expected ≤15 %,
+and never up; the whole-read count is checked (one `open`, one read loop) by the test.
+4. Peak RSS does not grow beyond the budget: the buffer replaces the page cache, it does not add to it.
+**Files.** `crates/photocat-engine/src/index*`, `crates/photocat-core/src/derive.rs`.
+
+**M32.2 — photos first, videos second.**
+**Goal.** The grid fills while the videos are still ahead.
+**Acceptance criteria.**
+1. The pass is two phases with their own totals and their own progress line (“Photos 1/2 ·
+41 200/45 941”, “Videos 2/2 · 258/5 000”); the rows of phase 1 are committed before phase 2 starts.
+2. A `Stop` during phase 2 keeps phase 1 complete.
+3. The run record and the report of M31 carry both phases with their own seconds and bytes.
+4. Measured on a mixed test folder: after the photo phase the grid shows every photo and no video.
+**Files.** `crates/photocat-engine/src/index*`.
+
+**M32.3 — the medium is detected and named.**
+**Goal.** The app knows what it is reading from, and says so.
+**Acceptance criteria.**
+1. `Media { Hdd, Ssd, Network, Removable, Unknown }` per mount point: Linux `/sys/block/<dev>/queue/
+rotational`, `/sys/block/<dev>/removable`, the USB path of the device and `/proc/mounts`'s fs type
+(`cifs`, `nfs`, `nfs4`, `smbfs`, `sshfs`, `fuse.*`); Windows `GetDriveTypeW` (`DRIVE_REMOTE`,
+`DRIVE_REMOVABLE`) plus `IOCTL_STORAGE_QUERY_PROPERTY` (`StorageDeviceSeekPenaltyProperty`,
+`StorageDeviceProperty`/BusType); macOS `statfs`'s `f_fstypename` and `diskutil info`, else `Unknown`.
+2. A measured probe cross-checks the guess in under 1 s and only reads: 64 MB sequential plus 32
+random 4 KB reads; the ratio decides `Hdd` vs `Ssd`; the result is cached per mount point with its
+source (“the system” / “measured”) and a date.
+3. The folder block names the medium next to each root, and `doctor` prints it.
+**Files.** `crates/photocat-core/src/media.rs`, `crates/photocat-ui/src/shell/left_panel.rs`,
+`src/cli/doctor.rs`.
+
+**M32.4 — the profile of a medium.**
+**Goal.** One table decides the readers, the order and the batching for a medium.
+**Acceptance criteria.**
+1. `Profile { readers, batch_bytes, order, read_once, ffmpeg_jobs }`: HDD 1–2 readers, a batch of 8–16
+files in path order; SSD/NVMe readers from the budget, per file, any order; network 2–4 readers with
+larger batches to hide the round trip; removable 2 readers; `Unknown` 4 readers, today's behaviour.
+2. The readers are threads with a bounded queue (`std::sync::mpsc::sync_channel`, no new
+dependency) whose capacity × batch is inside the memory budget; a full queue stalls the reader
+instead of the memory.
+3. A total is set before the walk for the phases of M32.2, and the progress shows files/s and an ETA.
+4. A network share that disappears mid-pass stops the phase with the reason and keeps what was
+done; a removable disk that is unplugged does the same.
+5. `--threads N` (CLI) and the settings override the profile's readers.
+**Files.** `crates/photocat-engine/src/index/{run,plan}.rs`, `crates/photocat-core/src/media.rs`.
+
+**M32.5 — a cheap decode for the preview and the dHash.**
+**Goal.** A 24 MP (or 108 MP) JPEG is not decoded at full size to produce a 320 px preview.
+**Acceptance criteria.**
+1. The DCT-scaled path already used by the viewer (`fast_view`, measured 1.33 s → 0.54 s on a 108 MP
+JPEG) is used for the preview, the dHash and the sharpness.
+2. The hashes change: the ADR says so, the owner agrees, `index --refresh` is offered once, and the
+duplicate groups are re-measured and written to `docs/ARCHITECTURE.md` (101 groups on the corpus
+today).
+3. Measured: `index` of the corpus 64.9 s → the new number; a 108 MP file 1.33 s → ~0.55 s.
+**Files.** `crates/photocat-core/src/derive.rs`, `docs/DECISIONS.md` (a new ADR).
+
+**Not doing.** A second index format (a “quick index” without hashes) until the owner asks; reading
+videos into memory; a database of file contents; a network cache or a proxy.
+
+**Files.** `crates/photocat-engine/src/index/**`, `crates/photocat-core/src/{derive,media}.rs`,
+`docs/DECISIONS.md`, `docs/ARCHITECTURE.md`, `plan/STATUS.md`.
+
+---
+
+## M33 — the cache and the database stop carrying the same bytes twice (planned 2026-11-30)
+
+**Goal.** 380.5 MiB of database and 521.3 MiB of previews for 45 941 files go down without losing a
+thing the owner uses: the same tags, the same search quality, the same duplicates, the same previews
+on screen.
+
+**Source.** The owner, 2026-11-30: “наша база съедает много места. Предложи варианты, как уменьшить
+данные. Может другой тип базы? Где можно улучшить не потеряв качество?” The measurement above:
+a `tags` row 206 B, an `embeddings` row 4.0 KB for 2 KB of payload, a `faces` row 4.0 KB.
+
+**M33.1 — the preview is a profile: size and quality are settings.**
+**Goal.** The preview cache is sized by the owner, not by a constant buried in `index.rs` (`320`).
+**Acceptance criteria.**
+1. `Settings { preview_size: Auto | 256 | 320 | 480 | 640, preview_quality: 60..90 }`; `Auto` is
+320 × the screen scale, so a HiDPI window does not upscale.
+2. The path is `thumbs/<profile>/<2>/<sha>.jpg` (`320-q75`), so a change starts a new profile instead
+of rewriting the cache; “Clear previews” clears one profile or all.
+3. The settings line estimates the result for the current index (“≈ 9 KB each → ≈ 400 MiB for
+45 941 files”), measured on 20 files at each profile.
+4. Measured table in `docs/ARCHITECTURE.md`: 320/q75 (today 11.4 KB), 320/q70, 256/q75, 480/q75 —
+bytes per file and the cache for 45 941 files.
+5. **No WebP.** `image` 0.25 encodes WebP lossless only (measured: “Only supports VP8L lossless
+encoding”), which makes a 320 px preview *larger* than JPEG; lossy WebP needs libwebp (a C
+dependency) and is refused by the owner. The ADR records the decision and the number behind it.
+**Files.** `crates/photocat-data/src/db/settings.rs`, `crates/photocat-core/src/derive.rs`,
+`crates/photocat-engine/src/index*`, `crates/photocat-ui/src/dialogs/settings*`,
+`docs/DECISIONS.md` (an amendment, not a new ADR).
+
+**M33.2 — the vectors are stored as f16.**
+**Goal.** A 512-float vector takes 1 KB, not 2.
+**Acceptance criteria.**
+1. Schema 12: `embeddings.vec` and `faces.embedding` hold f16; `dim` stays; a `dtype` column (or a
+model-scoped stamp) allows an old f32 store to be read once and rewritten.
+2. The migration runs in one transaction, and the owner can interrupt it; search, retag, clusters,
+the quarantine and `eval` read either form.
+3. **Gate:** the labelled eval of M15.7 gives the same top-1/top-3 and confident-tag accuracy on the
+corpus (`eval --labels`) before and after; a difference over 0.1 % blocks the change.
+4. Measured: `embeddings` and `faces` bytes per row and the whole file, before and after.
+**Files.** `crates/photocat-data/src/db/{schema,faces,tags}.rs`,
+`crates/photocat-ml/src/{embed,faces}/**`, `crates/photocat-engine/src/eval.rs`.
+
+**M33.3 — the vectors leave the database (only if M33.2 is not enough).**
+**Goal.** No page layout waste and no BLOB copies: the vectors are one packed, memory-mapped file.
+**Acceptance criteria.**
+1. `<cache>/vectors/<model>-<dim>-f16.bin` with a 64-byte header (dims, dtype, count, a hash of the
+sources); `embeddings.row` and `faces.row` keep the index; a missing or mismatched file is rebuilt by
+the next pass instead of failing.
+2. Search reads the file once (a sequential 47 MB scan for 45 941 files) and is not slower than
+today (48 ms per query on the corpus).
+3. `VACUUM` after the migration; measured: the database file, the vector file and the cache total.
+**Files.** `crates/photocat-data/src/vectors.rs`, `crates/photocat-ml/src/{embed,faces}/**`,
+`docs/DECISIONS.md` (a new ADR), `crates/photocat-data/src/storage.rs`.
+
+**M33.4 — a tag row is four small numbers.**
+**Goal.** `tag` and `source` are not repeated 643 000 times.
+**Acceptance criteria.**
+1. `tags(file_id, tag_id, source_id, score)` with `tag_id`/`source_id` from integer dictionaries and
+`WITHOUT ROWID PRIMARY KEY(source_id, file_id, tag_id)`; `idx_tag_source` is dropped (the primary key
+covers it); `idx_tag(tag_id, score)` stays for the tag filter.
+2. `tag_defs` and the dictionary feed each other: a renamed label keeps its `tag_id`.
+3. Measured: bytes per tag row 206 → ≤30, and the 643 000 rows of the 45 941-file archive 133 MiB →
+≤20 MiB.
+**Files.** `crates/photocat-data/src/db/{schema,tags}.rs`, `crates/photocat-ml/src/embed/tags.rs`.
+
+**M33.5 — a `files` row stops repeating what can be derived.**
+**Goal.** 366 B per file is more than the file is worth.
+**Acceptance criteria.**
+1. `sha256` is a BLOB(32); `thumb` is derived from the sha and the preview profile, not stored;
+`kind` and `taken_src` are one-byte codes; `camera` is a dictionary id; the duplicated `sha256`
+columns of `embeddings`, `ocr`, `faces` and `face_scans` are dropped (the triggers use
+`files.sha256`).
+2. The triggers that invalidate tags, text and faces after a sha change still fire (a test changes a
+file's content and asserts the derived rows are gone).
+3. Measured: `files` per row and the four indexes, before and after; `stats`, the grid, the card, the
+search and the CLI all work on a migrated copy of the real database.
+**Files.** `crates/photocat-data/src/db/{schema,files,faces,tags}.rs`, `crates/photocat-engine/src/**`.
+
+**M33.6 — a page size that fits the rows, and a vacuum after the migration.**
+**Goal.** The file is not bigger than the rows inside it.
+**Acceptance criteria.**
+1. New databases are created with `page_size = 8192` and `auto_vacuum = incremental`; an existing
+file keeps its page size (changing it needs a `VACUUM`, offered once with a confirmation).
+2. After the M33 migration the app offers “Compact” once and the result is measured.
+3. `dbstat` per table is printed by a hidden command (`stats --tables`) so the owner can see the
+split without `sqlite3`.
+**Files.** `crates/photocat-data/src/db/schema.rs`, `crates/photocat-cli/src/stats.rs`.
+
+**M33.7 — the result.**
+**Goal.** The numbers are on the record.
+**Acceptance criteria.**
+1. `docs/ARCHITECTURE.md` gains a dated row: the 45 941-file archive database 380.5 MiB → the new
+size, previews 521.3 MiB → the new size, and the same for the corpus database (30.8 MiB).
+2. The target is ≤150 MiB of database for 45 941 files without losing a passenger: the same `eval`,
+the same duplicate groups, the same tags on the same files (a dump compared before and after).
+3. `plan/STATUS.md` closes the milestone with the numbers and the method.
+**Files.** `docs/ARCHITECTURE.md`, `plan/STATUS.md`.
+
+**Not doing.** Another database engine: the fat is in the representation (row-per-tag with two text
+columns and three indexes; a 2 KB BLOB in a 4 KB page), not in SQLite, and no other engine here has
+FTS, ACID and a single file in one Apache-compatible dependency. Not doing: int8 vectors without the
+eval; AVIF previews (measured 50–200 ms per file); dropping faces or CLIP tags to save space; a
+compression layer (zstd) over the rows.
+
+**Files.** `crates/photocat-data/src/**`, `crates/photocat-ml/src/**`, `crates/photocat-engine/src/**`,
+`crates/photocat-ui/src/dialogs/settings*`, `docs/DECISIONS.md`, `docs/ARCHITECTURE.md`,
+`plan/STATUS.md`.
+
+---
+
+## M34 — the version, the update check, and the file identity on Windows (planned 2026-11-30)
+
+**Goal.** A release has one number in one place; the installed program tells the owner that a newer
+release exists, shows what changed, offers the release page on GitHub and says the last step —
+because installation is manual on every platform today and the app installs nothing; the window says
+who wrote the program and under what licence; and the Windows build is a real Windows program with
+an icon and a version, not a nameless exe.
+
+**Source.** The owner, 2026-11-30: “Настроить систему версионирования, потому что у нас уже есть
+релизы. Добавить функционал автоматической проверки обновления. Выводить где-то уведомление, что
+есть обновление. Предложить его скачать и установить при этом установка через тот инструмент,
+через какой было установлено изначально. Показывать в окне, что нового. Проверить проблему
+отсутствия иконки на ярлыке для windows. Сейчас на другом пк почему на панели пуска нет значка,
+хотя он вроде был.” Two clarifications the same day settle the source and the install path:
+“сейчас программа скачивается вручную с github на все платформы, поэтому проверять версии там и
+предлагать скачать оттуда” and “пока программа есть только на github то установка ручная.”
+
+**The facts the milestone starts from.** Every package today is downloaded by hand from the GitHub
+release: the `.deb`, the Arch package, the portable Linux folder, the Windows zip and the macOS
+`.dmg` (ADR 0053), with `SHA256SUMS.txt` next to them, and there is no repository in front of any of
+it — the Arch recipe lives in AUR, but the release tarball is still unpacked by hand. There is no
+update server, no channel file and no “latest” artifact of our own, and this milestone does not
+create one: GitHub is both the place the version is read from and the place the file is taken from.
+`Cargo.toml` says `0.1.0` and a tag is `vX.Y.Z`, but nothing compares them: `--help`/`--version`
+print the version, the `.deb`, the PKGBUILD, the `Info.plist` and the changelog carry it separately.
+The Windows exe has no PE resources at all — there is no `build.rs` and no `.ico`, `packaging/windows/`
+holds two `.cmd` launchers and a readme — while the visible window icon comes from `window_icon()` at
+runtime (`src/ui/app.rs:1487`). Explorer, the Start menu and a shortcut read the file's icon
+resource, and an exe without one is drawn with the generic blank icon; macOS is not affected
+(`make-app.sh` builds `photocat.icns`), and Linux is not either (hicolor icons from `assets/`).
+
+**M34.1 — one version, in one place.**
+**Goal.** A release cannot be published with two different version numbers.
+**Acceptance criteria.**
+1. `Cargo.toml` is the only source: `photocat --version` prints `photocat X.Y.Z`, `doctor` prints it
+with the release date, and the Windows VERSIONINFO, the macOS `Info.plist`, the `.desktop` comment and
+the PKGBUILD take it from there (`build.rs` → `PHOTOCAT_VERSION`, the packaging scripts already fill
+`@VERSION@`).
+2. `check.sh` fails when `Cargo.toml`, the first `## [X.Y.Z]` heading of `CHANGELOG.md` and the tag
+of the newest release disagree, and when a packaging file holds a literal version.
+3. `--version --json` prints `{version, asset, date}`: scriptable, no colour, one line.
+**Files.** `Cargo.toml`, `build.rs`, `src/cli/mod.rs`, `src/cli/doctor.rs`, `check.sh`,
+`packaging/**`, `.github/workflows/release.yml`.
+
+**M34.2 — the release asset that fits this build.**
+**Goal.** The dialog points at the file for this system, without guessing how the copy got there.
+**Acceptance criteria.**
+1. The build target picks the preferred asset of the release (Windows → the `.zip`, macOS → the
+`.dmg`, Linux → the portable `.tar.gz`; the `.deb` and the Arch package are listed next to it, since
+the owner may prefer them), and the choice is a `cfg!` match on `target_os`/`target_arch`, not a
+stored flag.
+2. Every asset is shown with its name and its size as GitHub reports them; a release without an
+asset for this build says so and offers the release page instead.
+3. `--version --json` and `doctor` print the preferred asset name, so a script can fetch it.
+**Files.** `crates/photocat-core/src/update.rs`, `src/cli/doctor.rs`, `src/cli/mod.rs`.
+
+**M34.3 — the check for a newer release, at GitHub.**
+**Goal.** The app can learn the newest version from the same release page a person downloads from,
+without telling anyone anything about the archive.
+**Acceptance criteria.**
+1. One HTTPS GET of `https://api.github.com/repos/ruchej-dev/photocat/releases/latest` with the
+headers GitHub asks for (`User-Agent: photocat/X.Y.Z`, `Accept: application/vnd.github+json`,
+`X-GitHub-Api-Version: 2022-11-28`); the version comes from `tag_name`, “What's new” from `body`,
+the downloads from `assets`, and the date from `published_at`. The request has no query string, no
+body and no cookie jar — only the fixed path, so GitHub learns an IP and a version and nothing else.
+2. What the answer is cached on: the `ETag` of the last answer goes into `settings` and the next
+check sends `If-None-Match`; a `304` means “no news” and costs no rate limit. Unauthenticated
+GitHub allows 60 requests an hour per IP — the daily default uses one, and a `403`/`429` (a shared
+or hostile address) is a silent failure, not an error dialog.
+3. `settings.update_check ∈ never | daily | weekly | manual`, default `daily`; on the very first
+check the window asks once (“look for updates? the request goes to GitHub and carries nothing about
+your photos”) and remembers the answer; `never` means no request at all (a test asserts zero
+connections).
+4. A 5 s timeout, one attempt, a silent failure: offline, a blocked host (GitHub is unreachable on
+some networks), a 404, a broken JSON and a captive portal leave the app quiet and retry at the next
+interval; the last answer is cached in `settings` with its date so a start does not check twice a
+day.
+5. `photocat --check-updates` prints the result headlessly for the test and for a script.
+6. ADR: the check is the second and last network use, it is consent-gated, it sends no data, it
+reveals an IP to GitHub exactly as a manual download already does, and it reads a public release — no
+token lives in the binary, and a fork with a different `repository` in `Cargo.toml` checks itself
+(the rule of `AGENTS.md` §1 is amended, not bent).
+**Files.** `crates/photocat-core/src/update.rs`, `crates/photocat-data/src/db/settings.rs`,
+`src/cli/update.rs`, `src/cli/doctor.rs`, `docs/DECISIONS.md` (a new ADR).
+
+**M34.4 — the notification and “What's new”.**
+**Goal.** The owner sees that an update exists, and what it brings, without leaving the window.
+**Acceptance criteria.**
+1. One marker, one place: a discreet chip in the status bar (“Update 0.2.0”) that also explains
+itself in the state word's hint; no modal dialog, no banner over the grid, and no marker when the
+version is the same or the check is off.
+2. A click opens a card dialog: the version and its date, “What's new” as the release body of that
+release (at most 20 lines, then “open the release page”), the file for this system and one accent
+action (“Download”).
+3. The release body arrives as Markdown: the dialog shows it as plain lines (no renderer, no links
+inside the text), and the one real link is the release page on GitHub.
+4. The dialog survives 1240×840, 900×700 and 700×600 in both languages; long notes scroll inside the
+card, never the window.
+5. Measured: the marker costs one text measurement per frame and no network call from the frame.
+**Files.** `crates/photocat-ui/src/shell/status_bar.rs`, `crates/photocat-ui/src/dialogs/update.rs`,
+`crates/photocat-i18n/terms/**`, `docs/UI.md`.
+
+**M34.5 — the download, and the manual install.**
+**Goal.** The app never installs anything: it opens the right link and explains the last step, because
+installation is manual on every platform until a package lands in a repository.
+**Acceptance criteria.**
+1. “Download” opens the release asset (or the release page) in the default browser — `xdg-open`,
+`open`, `start` — and nothing else: no download of our own, no verification, no file replacing, no
+progress row, no restart. Measured: no write outside the cache on that press.
+2. The dialog names the file and one sentence about the last step on this system: unpack the folder
+over the old one, install the `.deb` with the system's package manager, open the `.dmg` and drag
+`photocat.app` into `Applications`.
+3. A browser that cannot be started leaves a selectable URL and a “Copy the link” button; nothing is
+silent.
+4. The marker disappears by itself once the running version is no longer older than the newest one.
+**Files.** `crates/photocat-core/src/update.rs`, `crates/photocat-ui/src/dialogs/update.rs`.
+
+**M34.6 — the Windows exe carries its icon and its version.**
+**Goal.** Explorer, the Start menu, a shortcut and the file's Properties show the mark and the
+version, not a blank sheet.
+**Acceptance criteria.**
+1. `assets/photocat.ico` holds 16, 32, 48, 64, 128 and 256 px, rendered from `photocat-mark.svg` by
+`assets/render.sh` like the PNGs, and committed.
+2. `build.rs` embeds a resource script for the `*-pc-windows-msvc` targets only (ICON + VERSIONINFO
+with `FileVersion`/`ProductVersion`, the product name, the company and the copyright from
+`NOTICE`), through `embed-resource` or `winres` — the ADR records which and the cost in build
+time.
+3. The built exe is checked in CI: `llvm-readobj --coff-resources` finds both entries, and a
+screenshot of the file in Explorer with the mark is attached to the milestone.
+4. The portable folder, the zip and a shortcut made from it show the mark after the cache is
+refreshed (`ie4uinit.exe -show`); the milestone records the exact check on the owner's machine, so
+a stale shortcut cache is told apart from a missing resource.
+**Files.** `assets/{render.sh,photocat.ico}`, `build.rs`, `Cargo.toml`,
+`.github/workflows/release.yml`, `docs/PACKAGING.md`, `docs/DECISIONS.md` (amendment of 0050).
+
+**M34.7 — the checks and the numbers.**
+**Goal.** The feature is proven without a network and without a real release.
+**Acceptance criteria.**
+1. A fixture of the GitHub answer (the fields of `releases/latest` this code reads) behind a trait,
+for five cases: newer, same, older, malformed, and `304 Not Modified`; the semver comparison has its
+own test with the pre-release rules (`0.2.0-rc.1` is older than `0.2.0`).
+2. A test asserts the preferred asset for each build target and that a release without one falls
+back to the release page.
+3. A test asserts a `never` mode opens no connection and a `daily` mode not more than one a day;
+another asserts the request has no query string and no body, and that the `User-Agent` carries the
+version (GitHub rejects a request without one).
+4. A test asserts a `403`/`429` and a timeout are silent: not one status message, not one dialog;
+another asserts the download press writes no file and starts no process but the browser.
+5. `docs/ARCHITECTURE.md` records the size of the answer read, the time of a check and the number of
+requests a year of the default mode makes (365, fewer with `304`).
+**Files.** `tests/update.rs`, `crates/photocat-core/src/update.rs`, `docs/ARCHITECTURE.md`.
+
+**M34.8 — “About”: the version, the author and the usual facts, in the window.**
+**Goal.** Anyone who opens the program finds who wrote it, which version is running, under what
+licence, and where its files are — without a terminal and without the repository.
+**Acceptance criteria.**
+1. One entry point and one card (the M22.10 frame): Settings → General carries the line “About
+photocat X.Y.Z” and the same card opens from it; the version on that line is the running one, not a
+copy (M34.1).
+2. The card holds: the mark and the name (both already in `assets/`), the version and the build date
+and the short commit (`build.rs` → `PHOTOCAT_VERSION`/`PHOTOCAT_BUILD_DATE`/`PHOTOCAT_COMMIT`), the
+author and the copyright line from `NOTICE`, the licence “Apache-2.0” with a “Licence” row that shows
+the embedded `LICENSE` text in a scrollable block (no network, no `open` of a browser), and three
+links — the site, the repository, the changelog — each opened only by a separate press.
+3. A “Where the files are” block, read-only: the database, the cache with its size, the models folder
+with its size, the running binary, and the schema version. No archive path is named.
+4. “Copy the diagnostics” puts the `doctor` report on the clipboard as plain text — programs and
+their versions, models and their state, the machine facts of M30, the language and the theme, the
+schema version, the running version and the platform — and a test asserts that the text holds no path
+of the owner's folders.
+5. The card survives 1240×840, 900×700 and 700×600 in both languages; the licence block scrolls
+inside the card; the author's name and the copyright are not translated.
+6. Measured: opening the card reads no file but the sizes (one `metadata` per folder, cached while the
+card is open) and makes no network request.
+**Files.** `crates/photocat-ui/src/dialogs/about.rs`, `crates/photocat-ui/src/dialogs/settings*`,
+`crates/photocat-i18n/terms/**`, `src/cli/doctor.rs`, `build.rs`, `docs/UI.md`.
+
+**Not doing.** An updater in any form: installation is manual while the program exists only on GitHub
+(the owner's call of 2026-11-30), so there is no download of ours, no self-replace, no package-manager
+command, no install-channel detection, no delta updates and no silent restart; an update server or a
+`version.json` of our own (GitHub is the source); a GitHub token in the binary; a telemetry counter of
+“how many installed”.
+
+**Files.** `build.rs`, `assets/**`, `crates/photocat-{core,data,ui,cli}/src/**`, `src/cli/**`,
+`packaging/**`, `.github/workflows/release.yml`, `docs/{DECISIONS,PACKAGING,ARCHITECTURE,UI}.md`,
+`plan/STATUS.md`.
+
+---
+
+## M35 — the model controls live in one place (planned 2026-11-30)
+
+**Goal.** The “Check the model” button stops being a second, blocking copy of a check that already
+happens, and the two weight sets are verified from the page that owns the settings.
+
+**Source.** The owner, 2026-11-30: “Зачем на странице Лиц кнопка проверки модели? Оставить её в
+настройках, если она не несёт пользы в этом окне.”
+
+**What the code says.** The button on the People page calls `faces::check_model`
+(`src/ui/app.rs:10060`), which re-hashes the two 182.4 MiB weight files in the frame — while every
+face pass already calls the same check before it loads the model (`src/faces/embed.rs:30`). The
+window's own model line already says “Downloaded · verified”. So the button duplicates an automatic
+check and freezes the window for the duration of a 182 MiB sha256 (measured in M35.1). Settings →
+Models has its own “Check the model” (`src/ui/app.rs:4960`), and it checks **only** the CLIP weights.
+
+**M35.1 — the People page loses the button.**
+**Goal.** No control that repeats an automatic check.
+**Acceptance criteria.**
+1. The button and `FaceSettingsPress::Check` are gone from the People page; the model line there
+keeps “Downloaded · verified” and gains “checked at the start of every pass”.
+2. The i18n entry that only that button used is removed from both languages; the frame tests of the
+People page are updated, and no `FaceSettingsPress` value is left unhandled.
+3. Measured: the People page no longer hashes anything on a press; a pass still verifies the
+weights (a test starts an embedder against a truncated file and gets the existing error).
+**Files.** `crates/photocat-ui/src/{app,shell/faces_block}.rs`, `crates/photocat-ml/src/faces/**`,
+`crates/photocat-i18n/terms/**`.
+
+**M35.2 — one check for both weight sets, in the background.**
+**Goal.** A single “Check the model” verifies every downloaded model, off the UI thread, and says
+when.
+**Acceptance criteria.**
+1. Settings → Models keeps one action next to “Model state” and it checks the active CLIP model
+**and** the face model when it is downloaded; the report is one line per model with its size and its
+verdict.
+2. The check runs on a background thread with the `WordButton::pending` spinner of M29.3; the
+reported time comes from `db::now()` and is shown (“verified 2 min ago”).
+3. The result lands in the status line and in the model line, so the answer is visible on the page
+that asked for it; a damaged file names the file and the `models download`/`faces download`
+command that repairs it.
+4. Measured: the frame stays under 16 ms during the 218 + 182 MiB hashing, and the wall time of the
+check is recorded in `docs/ARCHITECTURE.md`.
+**Files.** `crates/photocat-ui/src/dialogs/settings*`, `crates/photocat-ui/src/app.rs`,
+`crates/photocat-ml/src/{embed,faces}/**`, `crates/photocat-i18n/terms/**`.
+
+**Not doing.** Removing the automatic verification from the passes; checking the weights on every
+start (that is a 400 MiB read for nothing); a checksum in the DB that would age with the files.
+
+**Files.** `crates/photocat-ui/src/**`, `crates/photocat-ml/src/**`, `crates/photocat-i18n/**`,
+`plan/STATUS.md`.

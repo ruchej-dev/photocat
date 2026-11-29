@@ -14,9 +14,9 @@ image: https://ruchej-dev.github.io/photocat/assets/photocat-social.png
 месяцам и дням. **Оригиналы не меняются никогда.**
 
 *[English version](index.html) · [Исходный код на GitHub](https://github.com/ruchej-dev/photocat) ·
-[Все экраны](https://github.com/ruchej-dev/photocat/blob/main/docs/SCREENSHOTS.ru.md)*
+[Все экраны](https://github.com/ruchej-dev/photocat/blob/main/docs/SCREENSHOTS.md)*
 
-[![Архив после индексации](screenshots/ru/main-grid.jpg)](https://github.com/ruchej-dev/photocat/blob/main/docs/SCREENSHOTS.ru.md)
+[![Архив после индексации](screenshots/ru/main-grid.jpg)](https://github.com/ruchej-dev/photocat/blob/main/docs/SCREENSHOTS.md)
 
 ## Что он умеет
 
@@ -47,13 +47,13 @@ cargo build --release                       # первый раз ~3 минут�
 
 ## Документы
 
-- [Архитектура](https://github.com/ruchej-dev/photocat/blob/main/docs/ARCHITECTURE.ru.md) — карта
+- [Архитектура](https://github.com/ruchej-dev/photocat/blob/main/docs/ARCHITECTURE.md) — карта
   модулей, схема базы, инварианты.
-- [Интерфейс](https://github.com/ruchej-dev/photocat/blob/main/docs/UI.ru.md) — правила раскладки и
+- [Интерфейс](https://github.com/ruchej-dev/photocat/blob/main/docs/UI.md) — правила раскладки и
   все экраны.
-- [Решения](https://github.com/ruchej-dev/photocat/blob/main/docs/DECISIONS.ru.md) — журнал ADR: зачем
+- [Решения](https://github.com/ruchej-dev/photocat/blob/main/docs/DECISIONS.md) — журнал ADR: зачем
   каждая зависимость и каждый порог.
-- [Снимки экранов](https://github.com/ruchej-dev/photocat/blob/main/docs/SCREENSHOTS.ru.md) — все
+- [Снимки экранов](https://github.com/ruchej-dev/photocat/blob/main/docs/SCREENSHOTS.md) — все
   экраны на английском и на русском.
 - [Журнал изменений](https://github.com/ruchej-dev/photocat/blob/main/CHANGELOG.ru.md) — что менялось
   и когда.

@@ -1,7 +1,5 @@
 # Interface review: a checklist
 
-*Русская версия: [revu.ru.md](revu.ru.md).*
-
 One page to check any screen, panel or mock-up against before it is called done. A point is either
 met or not; "generally fine" does not count.
 

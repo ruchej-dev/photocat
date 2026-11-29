@@ -1,7 +1,5 @@
 # Human interaction with the photocat interface
 
-*Русская версия: [vzaimodeystvie.ru.md](vzaimodeystvie.ru.md).*
-
 The normative behaviour rules. The goal is an interface that is **predictable**: a person does not
 study the application but does what he already knows. Everything written here is checked by eye and
 by a test, not by "feeling".

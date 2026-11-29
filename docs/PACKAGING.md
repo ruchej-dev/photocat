@@ -1,7 +1,5 @@
 # Packaging and releases
 
-*Русская версия: [PACKAGING.ru.md](PACKAGING.ru.md).*
-
 The program is one binary, and a release is one GitHub release with a package for every supported
 system. There is no installer that writes outside the package manager, no service, no auto-update and
 no background process: a package puts `photocat`, its desktop entry and its icons in place, and the

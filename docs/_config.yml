@@ -11,15 +11,10 @@ theme: jekyll-theme-minimal
 
 exclude:
   - ARCHITECTURE.md
-  - ARCHITECTURE.ru.md
   - DECISIONS.md
-  - DECISIONS.ru.md
   - PACKAGING.md
-  - PACKAGING.ru.md
   - SCREENSHOTS.md
-  - SCREENSHOTS.ru.md
   - UI.md
-  - UI.ru.md
   - references
 
 # The card `jekyll-seo-tag` puts into `og:image` and `twitter:image`: the same 1280×640 PNG that the
