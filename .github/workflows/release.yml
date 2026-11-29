@@ -3,11 +3,18 @@ name: Release
 # Deploys are tag-driven: `git tag v0.1.0 && git push origin v0.1.0` builds the packages of every
 # supported system and puts them on the GitHub release of that tag. `workflow_dispatch` builds the
 # same artifacts without publishing a release (the Arch package is skipped: it is built from the tag
-# the runner checks out, and a manual run has none).
+# the runner checks out, and a manual run has none). One input, `announce`, turns a manual run into
+# "post the channel announcement for this version and build nothing" — for a release that went out
+# before the bot token existed, a re-post after a fix, or a post that failed.
 on:
   push:
     tags: ['v*']
   workflow_dispatch:
+    inputs:
+      announce:
+        description: 'Only post the channel announcement for this version (for example 0.1.0); empty builds the artifacts'
+        required: false
+        default: ''
 
 permissions:
   contents: write
@@ -33,6 +40,8 @@ jobs:
     name: Linux x86_64 (.deb, .tar.gz)
     runs-on: ubuntu-24.04
     container: ubuntu:24.04
+    # An announcing run builds nothing: `inputs.announce` is empty everywhere else.
+    if: ${{ !inputs.announce }}
     steps:
       - uses: actions/checkout@v4
 
@@ -115,7 +124,7 @@ jobs:
     name: Arch Linux (pkg.tar.zst)
     runs-on: ubuntu-24.04
     container: archlinux:base-devel
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: ${{ startsWith(github.ref, 'refs/tags/v') && !inputs.announce }}
     steps:
       - uses: actions/checkout@v4
 
@@ -152,6 +161,8 @@ jobs:
   windows:
     name: Windows x86_64 (zip)
     runs-on: windows-2022
+    # An announcing run builds nothing: `inputs.announce` is empty everywhere else.
+    if: ${{ !inputs.announce }}
     steps:
       - uses: actions/checkout@v4
 
@@ -217,6 +228,8 @@ jobs:
   macos:
     name: macOS arm64 (.dmg, .tar.gz)
     runs-on: macos-15
+    # An announcing run builds nothing: `inputs.announce` is empty everywhere else.
+    if: ${{ !inputs.announce }}
     steps:
       - uses: actions/checkout@v4
 
@@ -270,7 +283,11 @@ jobs:
     name: Post to the channel
     needs: [release]
     runs-on: ubuntu-24.04
-    if: startsWith(github.ref, 'refs/tags/v')
+    # After a successful publish on a tag, or on a manual run that names a version (`release` is
+    # skipped there, which is why a skipped dependency is accepted).
+    if: ${{ !cancelled()
+      && (startsWith(github.ref, 'refs/tags/v') || inputs.announce != '')
+      && (needs.release.result == 'success' || needs.release.result == 'skipped') }}
     steps:
       - uses: actions/checkout@v4
 
@@ -278,12 +295,13 @@ jobs:
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          ANNOUNCE: ${{ inputs.announce }}
         run: |
           if [ -z "${TELEGRAM_BOT_TOKEN:-}" ] || [ -z "${TELEGRAM_CHAT_ID:-}" ]; then
             echo "TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID are not set: nothing is posted"
             exit 0
           fi
-          VERSION=${GITHUB_REF#refs/tags/v}
+          VERSION=${ANNOUNCE:-${GITHUB_REF#refs/tags/v}}
           URL="https://github.com/$GITHUB_REPOSITORY/releases/tag/v$VERSION"
           # The channel is Russian, so the Russian variant is the one that goes out; `message.md`
           # holds the English source of the same text (AGENTS.md §6).
@@ -299,7 +317,7 @@ jobs:
     name: Publish the GitHub release
     needs: [linux, arch, windows, macos]
     runs-on: ubuntu-24.04
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: ${{ startsWith(github.ref, 'refs/tags/v') && !inputs.announce }}
     steps:
       - uses: actions/download-artifact@v4
         with:

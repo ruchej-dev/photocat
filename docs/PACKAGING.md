@@ -128,9 +128,10 @@ The `Release` workflow posts one message to Telegram after the release:
 
 The post carries the version and the release link and nothing else: no paths, no counts, no
 statistics of the archive (`AGENTS.md` §1 — nothing about the owner's archive leaves the machine).
-If the secrets were added after a release, the post is sent by re-running that one job: *Actions →
-Release → the run of the tag → Re-run failed jobs* (the `announce` job only reads the tag and the
-workflow file, so nothing is rebuilt).
+If the secrets were added after a release, or the post has to go out again, the workflow has a
+switch for exactly that: *Actions → Release → Run workflow*, `announce` = `0.1.0`. Such a run builds
+nothing and publishes nothing — it only posts the message of that version (the run says so: every
+build job is skipped).
 
 ## Building a package by hand
 
