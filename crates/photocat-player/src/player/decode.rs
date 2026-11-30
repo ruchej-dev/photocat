@@ -5,7 +5,7 @@ use super::present::{Control, Shared};
 use super::{VideoFrame, TICK};
 use anyhow::Result;
 use rff_codec::{CodecParams, CodecRegistry, Decoder};
-use rff_core::{ColorRange, Frame, PixelFormat, VideoFrame as RawFrame};
+use rff_core::{CodecId, ColorRange, Frame, PixelFormat, VideoFrame as RawFrame};
 use rff_format::Stream;
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -37,7 +37,7 @@ impl FrameQueue {
         self.q.lock().map(|q| q.len()).unwrap_or(0)
     }
 
-    fn push(&self, pts_s: f64, frame: RawFrame) {
+    pub(super) fn push(&self, pts_s: f64, frame: RawFrame) {
         if let Ok(mut q) = self.q.lock() {
             q.push_back(Queued { pts_s, frame });
         }
@@ -185,18 +185,31 @@ pub(super) fn video_loop(
 ///
 /// Rows are computed in parallel (rayon): 2520×1080 is 2.7 million pixels, one thread
 /// cannot do them within a frame. Integer arithmetic in 8.8, no floats.
-/// Formats beyond 4:2:0 8/10 bit are not promised: the caller will yield to an external
-/// player (ADR 0030).
+///
+/// The planar layouts a camera of 2008–2015 actually wrote are promised: 4:2:0, 4:2:2 and 4:4:4
+/// in 8 bits (the 4:2:0 10-bit case predates them), plus the packed `Rgb24` a JPEG decoder
+/// falls back to. MJPEG in a `.MOV` from a phone is 4:2:2 — until M37.2 that returned `None`,
+/// every frame of the file was dropped and the window stayed empty.
 pub(super) fn to_rgba(f: &RawFrame, s: &Stream, max_width: usize) -> Option<VideoFrame> {
     use rayon::prelude::*;
 
     let (w, h) = (f.width as usize, f.height as usize);
-    if w == 0 || h == 0 || f.planes.len() < 3 || f.strides.len() < 3 {
+    if w == 0 || h == 0 || f.strides.is_empty() {
         return None;
     }
-    let depth = match f.format {
-        PixelFormat::Yuv420p => 8u32,
-        PixelFormat::Yuv420p10 => 10,
+    // `Rgb24` carries its three channels interleaved in one plane, so it takes its own path.
+    if f.format == PixelFormat::Rgb24 {
+        return rgb_to_rgba(f, s, max_width);
+    }
+    if f.planes.len() < 3 || f.strides.len() < 3 {
+        return None;
+    }
+    // (bits per sample, vertical chroma divisor, horizontal chroma divisor).
+    let (depth, cy, cx) = match f.format {
+        PixelFormat::Yuv420p => (8u32, 2usize, 2usize),
+        PixelFormat::Yuv420p10 => (10, 2, 2),
+        PixelFormat::Yuv422p => (8, 1, 2),
+        PixelFormat::Yuv444p => (8, 1, 1),
         _ => return None,
     };
     // 10-bit planes are brought down to 8 bits once: a rare case, and the loop after
@@ -212,14 +225,14 @@ pub(super) fn to_rgba(f: &RawFrame, s: &Stream, max_width: usize) -> Option<Vide
             vs: f.strides[2],
         }
     } else {
-        packed = pack8(f);
+        packed = pack8(f, cy, cx);
         Planes {
             y: &packed.0,
             u: &packed.1,
             v: &packed.2,
             ys: w,
-            us: w / 2,
-            vs: w / 2,
+            us: w.div_ceil(cx),
+            vs: w.div_ceil(cx),
         }
     };
     let c = coefficients(s);
@@ -237,7 +250,7 @@ pub(super) fn to_rgba(f: &RawFrame, s: &Stream, max_width: usize) -> Option<Vide
     } else {
         (sw, sh)
     };
-    let cw = w / 2;
+    let cw = w.div_ceil(cx);
     let mut rgba = vec![0u8; dw * dh * 4];
 
     if rot == 0 {
@@ -246,11 +259,11 @@ pub(super) fn to_rgba(f: &RawFrame, s: &Stream, max_width: usize) -> Option<Vide
             .for_each(|(y, orow)| {
                 let sy = y * step;
                 let yrow = &planes.y[sy * planes.ys..sy * planes.ys + w];
-                let urow = &planes.u[(sy / 2) * planes.us..(sy / 2) * planes.us + cw];
-                let vrow = &planes.v[(sy / 2) * planes.vs..(sy / 2) * planes.vs + cw];
+                let urow = &planes.u[(sy / cy) * planes.us..(sy / cy) * planes.us + cw];
+                let vrow = &planes.v[(sy / cy) * planes.vs..(sy / cy) * planes.vs + cw];
                 for (x, px) in orow.as_chunks_mut::<4>().0.iter_mut().enumerate() {
                     let sx = x * step;
-                    let (r, g, b) = pixel(c, yrow[sx], urow[sx / 2], vrow[sx / 2]);
+                    let (r, g, b) = pixel(c, yrow[sx], urow[sx / cx], vrow[sx / cx]);
                     px[0] = r;
                     px[1] = g;
                     px[2] = b;
@@ -267,8 +280,8 @@ pub(super) fn to_rgba(f: &RawFrame, s: &Stream, max_width: usize) -> Option<Vide
                     let (r, g, b) = pixel(
                         c,
                         planes.y[sy * planes.ys + sx],
-                        planes.u[(sy / 2) * planes.us + sx / 2],
-                        planes.v[(sy / 2) * planes.vs + sx / 2],
+                        planes.u[(sy / cy) * planes.us + sx / cx],
+                        planes.v[(sy / cy) * planes.vs + sx / cx],
                     );
                     px[0] = r;
                     px[1] = g;
@@ -296,10 +309,11 @@ struct Planes<'a> {
     vs: usize,
 }
 
-/// 10-bit planes → 8 bits, with packed rows.
-fn pack8(f: &RawFrame) -> (Vec<u8>, Vec<u8>, Vec<u8>) {
+/// 10-bit planes → 8 bits, with packed rows. `cy`/`cx` are the chroma divisors of the
+/// format: 4:2:0 halves both sides, 4:2:2 only the width.
+fn pack8(f: &RawFrame, cy: usize, cx: usize) -> (Vec<u8>, Vec<u8>, Vec<u8>) {
     let (w, h) = (f.width as usize, f.height as usize);
-    let (cw, ch) = (w / 2, h / 2);
+    let (cw, ch) = (w.div_ceil(cx), h.div_ceil(cy));
     let mut out = (
         Vec::with_capacity(w * h),
         Vec::with_capacity(cw * ch),
@@ -315,6 +329,57 @@ fn pack8(f: &RawFrame) -> (Vec<u8>, Vec<u8>, Vec<u8>) {
     pack(&f.planes[1], f.strides[1], cw, ch, &mut out.1);
     pack(&f.planes[2], f.strides[2], cw, ch, &mut out.2);
     out
+}
+
+/// Why a frame never reaches the screen (M37.3). The format's own name is what the owner can
+/// quote, and it is the one a bug report needs.
+pub(super) fn frame_error(f: &RawFrame) -> String {
+    format!("the frame format {} is not supported", f.format.name())
+}
+
+/// A packed `Rgb24` frame → RGBA: the channels are already what the screen wants, so only
+/// the stride, the shrink and the rotation are left to do.
+fn rgb_to_rgba(f: &RawFrame, s: &Stream, max_width: usize) -> Option<VideoFrame> {
+    use rayon::prelude::*;
+
+    let (w, h) = (f.width as usize, f.height as usize);
+    let stride = *f.strides.first()?;
+    let plane = f.planes.first()?;
+    if stride < w * 3 || plane.len() < stride * h {
+        return None;
+    }
+    let rot = rotation_deg(s);
+    let step = if max_width > 0 && w > max_width {
+        w.div_ceil(max_width)
+    } else {
+        1
+    };
+    let (sw, sh) = (w.div_ceil(step), h.div_ceil(step));
+    let (dw, dh) = if rot == 90 || rot == 270 { (sh, sw) } else { (sw, sh) };
+    let mut rgba = vec![0u8; dw * dh * 4];
+    rgba.par_chunks_mut(dw * 4)
+        .enumerate()
+        .for_each(|(dy, orow)| {
+            for (dx, px) in orow.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+                let (sx, sy) = if rot == 0 {
+                    (dx * step, dy * step)
+                } else {
+                    let (ux, uy) = map_rot(rot, sw, sh, dx, dy);
+                    (ux * step, uy * step)
+                };
+                let at = sy * stride + sx * 3;
+                px[0] = plane[at];
+                px[1] = plane[at + 1];
+                px[2] = plane[at + 2];
+                px[3] = 255;
+            }
+        });
+    Some(VideoFrame {
+        width: dw,
+        height: dh,
+        rgba,
+        pts_s: f.pts.map(|p| p as f64 * s.time_base.as_f64()).unwrap_or(0.0),
+    })
 }
 
 /// One YUV→RGB pixel in integers (8.8).
@@ -348,14 +413,22 @@ pub(super) struct Coef {
 }
 
 pub(super) fn coefficients(s: &Stream) -> Coef {
-    let full = matches!(s.color_range, ColorRange::Full);
+    // JPEG carries two facts about itself that a container often does not: the picture is full
+    // range and its matrix is BT.601, whatever the frame size. M37.2 measured it — the limited
+    // default drew the owner's 2009 clips at half the brightness ffmpeg gave the same frame.
+    let jpeg = s.codec_id == CodecId::Jpeg;
+    let full = match s.color_range {
+        ColorRange::Full => true,
+        ColorRange::Limited => false,
+        ColorRange::Unspecified => jpeg,
+    };
     // (Rv, Gu, Gv, Bu) for the limited range, in 8.8.
     let (rv, gu, gv, bu) = match s.color.matrix {
         1 => (459, 55, 136, 541),         // BT.709
         5 | 6 => (409, 100, 208, 516),    // BT.601
         9 | 10 => (377, 42, 146, 481),    // BT.2020 NCL
         _ => {
-            if s.width >= 1280 || s.height >= 720 {
+            if !jpeg && (s.width >= 1280 || s.height >= 720) {
                 (459, 55, 136, 541)
             } else {
                 (409, 100, 208, 516)

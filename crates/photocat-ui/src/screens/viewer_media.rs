@@ -268,10 +268,7 @@ impl App {
             .into();
         }
         if let Some(e) = p.error() {
-            self.fail(format!("{}: {e}", t(lang, "the video stopped")));
-            self.video = None;
-            self.video_id = None;
-            self.video_tex = None;
+            self.playback_failed(e);
             return;
         }
         if p.is_finished() {
@@ -292,6 +289,34 @@ impl App {
     }
 
 
+
+    /// The player refused while playing — a frame format it cannot draw, a broken packet. The
+    /// answer is the one a refused file gets at the start (M26.12/M37.3): the reason on screen
+    /// and the external player only by an explicit press. A black window is never the outcome.
+    pub(crate) fn playback_failed(&mut self, reason: String) {
+        let lang = self.settings.lang;
+        self.fail(format!("{}: {reason}", t(lang, "the video stopped")));
+        let path = self
+            .video_id
+            .and_then(|id| {
+                self.items
+                    .iter()
+                    .chain(self.trash_items.iter())
+                    .find(|r| r.id == id)
+                    .map(|r| r.path.clone())
+            });
+        if let (Some(file_id), Some(path)) = (self.video_id, path) {
+            self.video_error = Some(VideoError {
+                file_id,
+                path,
+                reason,
+            });
+        }
+        self.video = None;
+        self.video_id = None;
+        self.video_tex = None;
+        self.video_ended = false;
+    }
 
     /// The textures of the full screen for this frame (M27.6): the current frame, the previous
     /// sharp one, the thumbnail, the player frame, the faces and the series thumbnails.

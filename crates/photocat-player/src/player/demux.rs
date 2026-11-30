@@ -20,9 +20,7 @@ impl Media {
             .and_then(|e| e.to_str())
             .unwrap_or_default()
             .to_ascii_lowercase();
-        let name = reg
-            .by_extension(&ext)
-            .map(|f| f.name)
+        let name = format_name(&reg, &ext)
             .or_else(|| {
                 // An unfamiliar extension: try by the content.
                 let mut head = [0u8; 64];
@@ -74,9 +72,27 @@ impl Media {
 
 pub(super) fn format_registry() -> FormatRegistry {
     let mut reg = FormatRegistry::new();
+    // Every extension `derive::VID_EXT` accepts has a demuxer here: the index promises a video
+    // and the player opens it (M37.1). AVI is what the cameras of 2009 wrote, `.ts` is the phone
+    // recorder of 2015, and an unregistered container was an “unknown video format” refusal.
+    rff_format_avi::register(&mut reg);
     rff_format_mp4::register(&mut reg);
     rff_format_mkv::register(&mut reg);
+    rff_format_ts::register(&mut reg);
     reg
+}
+
+/// The extensions the container crates do not claim but the same demuxer reads. `3gp`/`3g2` are
+/// ISO base media files like `mp4` — the format the phones of 2006–2012 wrote, and the indexer
+/// accepts them (`derive::VID_EXT`), so the player opens them instead of refusing (M37.1).
+const ALIASES: &[(&str, &str)] = &[("3gp", "mp4"), ("3g2", "mp4")];
+
+/// The format that reads this extension: the crates' own tables first, then the aliases, so a
+/// name is resolved in exactly one place for both the player and its test.
+pub(super) fn format_name(reg: &FormatRegistry, ext: &str) -> Option<&'static str> {
+    reg.by_extension(ext)
+        .map(|f| f.name)
+        .or_else(|| ALIASES.iter().find(|(e, _)| *e == ext).map(|(_, name)| *name))
 }
 
 /// Which stream is wanted: video or audio.

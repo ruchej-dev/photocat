@@ -3380,7 +3380,9 @@ version, the update check at GitHub, the Windows file identity) → M35 (one pla
 controls). **M36** (a path reads the same on every system, and the export folder is picked) is the
 owner's report of 2026-11-30 and does not wait for this order: M36.2 touches only the export dialog
 and M36.1 only the path a walk produces and a string is compared with, so either can be taken
-between two tasks above when the Windows build is being used. The order is the dependency order: M29 makes writes possible during a pass, M30 measures
+between two tasks above when the Windows build is being used. **M37** (video the archive holds but
+the player does not play) comes from the same day's report, lives entirely in
+`photocat-player` and `viewer_media`, and does not wait either. The order is the dependency order: M29 makes writes possible during a pass, M30 measures
 what a pass may take, M31 records what a pass took, M32 spends that budget on the right work, M33
 removes what was written twice; M34 and M35 wait for the end because both touch the packaging and
 the settings that M29–M33 rewrite.
@@ -4393,3 +4395,79 @@ folders only); touching originals — §1 of `AGENTS.md` stands.
 **Files.** `crates/photocat-core/src/**`, `crates/photocat-data/src/db/**`, `crates/photocat-engine/src/**`,
 `crates/photocat-ui/src/**`, `docs/UI.md`, `docs/ARCHITECTURE.md`, `plan/STATUS.md`.
 
+---
+
+## M37 — video the archive holds but the player does not play (M37.1–M37.3 done 2026-11-30, M37.4 planned)
+
+**Goal.** Every video the indexer accepts either plays in the built-in player or is refused with a
+reason the owner can read; a black window is never one of the outcomes.
+
+**Source.** The owner, 2026-11-30, on three files of `~/video`: “2 156.MOV видео на windows
+тормозит, остальные даже не воспроизводятся.”
+
+**What the measurements say** (this machine, 16 cores, `cargo build --release`, the three files):
+`2 156.MOV` H.264 High L4.1 1920×1080 24 fps 17.1 Mbit/s + AAC, 2887 frames — decode **52.2 fps**
+(Linux) and **42.0 fps** (the Windows `photocat.exe` of 2026-11-27 under Wine), playback with the
+clock 23.9 fps for a 24 fps source, so the player holds real time here; `ffmpeg` does the same file in
+3.0 s of wall time (40×). `Лиза поёт бяки -буки.MOV` MJPEG baseline 160×120 **`yuvj422p`** + `pcm_mulaw`
+— 588 frames decoded, **0 frames converted to RGBA**, that is why nothing is on screen; `to_rgba`
+(`crates/photocat-player/src/player/decode.rs:196`) accepts `Yuv420p` and `Yuv420p10` only.
+`P1300517.AVI` MJPG 640×480 30 fps + `pcm_u8` — **“unknown video format”**: `format_registry()`
+(`demux.rs:76`) registers `rff-format-mp4` and `rff-format-mkv` only, while `derive::VID_EXT` promises
+`mp4 mov avi mkv m4v 3gp webm mts`. A throwaway patch (`rff-format-avi` 0.8.3 registered, 4:2:2 branch
+in `to_rgba`) gave 588/588 and 300/300 converted frames and a correct picture; it was reverted.
+
+**M37.1 — the container the index promises. ✅ (done 2026-11-30)**
+**Goal.** A video the indexer accepts is opened or refused by name, never by extension accident.
+**Acceptance criteria.**
+1. `format_registry()` covers every extension of `derive::VID_EXT`; AVI joins through
+   `rff-format-avi = "0.8"` (Apache-2.0, the same family as ADR 0030/0031), registered beside mp4 and
+   mkv in `crates/photocat-player/Cargo.toml` and `demux.rs`.
+2. A test walks `VID_EXT` and asserts a demuxer answers `by_extension` for each (m4v/3gp through mp4,
+   webm through mkv, mts through `rff-format-ts` or an explicit “refused by name”).
+3. `P1300517.AVI` opens: 300 frames, 640×480, 30 fps, the sound `pcm_u8` at 8 kHz.
+4. `check.sh` green; the new dependency recorded in `docs/DECISIONS.md` (an amendment of ADR 0031).
+
+**M37.2 — the frame formats a camera wrote in 2008. ✅ (done 2026-11-30)**
+**Goal.** 4:2:2 and 4:4:4 pictures reach the screen, not a black window.
+**Acceptance criteria.**
+1. `to_rgba` handles `Yuv422p` and `Yuv444p` (chroma sampled by the right divisors on both axes, the
+   rotated branch included) and `Rgb24` (a JPEG decoder that cannot go planar), with the colour matrix
+   and range the stream names.
+2. A numeric test: a 4×2 4:2:2 frame with known Y/C values gives the expected RGBA (the chroma of a
+   row is not read from the row above or below it).
+3. Measured: `Лиза поёт бяки -буки.MOV` 588/588 converted frames (was 0/588), `P1300517.AVI`
+   300/300, the dumped frame a real picture; the numbers go to `docs/ARCHITECTURE.md`.
+
+**M37.3 — a refusal, not a black screen. ✅ (done 2026-11-30)**
+**Goal.** A stream the converter cannot draw says so on the first frame.
+**Acceptance criteria.**
+1. A player whose first frames do not convert fails with “the frame format {:?} is not supported” and
+   names the file; the viewer shows that line and offers `ffplay`/the system player, exactly as for a
+   codec out of scope (M26.12).
+2. The counter of converted frames is visible in `play --decode-only` (it already is) and a test
+   asserts a refusal rather than a silent run of the whole file.
+3. `docs/ARCHITECTURE.md` § codecs says which formats are promised and what happens to the rest.
+
+**M37.4 — the numbers on the owner's Windows, and the frame path they judge.**
+**Goal.** “Slow” becomes a number with a side: decoding, conversion or drawing.
+**Acceptance criteria.**
+1. `photocat doctor` prints the window's renderer and backend (`wgpu` adapter name, or `gl`), so a
+   remote session falling back to WARP is visible without a profiler.
+2. `play` prints both the decode rate and the presented rate next to each other (they differ exactly
+   when the presentation is the limit), and `--decode-only` keeps the conversion cost.
+3. The owner runs `photocat.exe play "2 156.MOV" --decode-only` and `--frames 600` on the Windows
+   machine; both lines go to `docs/ARCHITECTURE.md` with the date and the machine.
+4. The two artificial ceilings in `poll_video` are lifted or justified: a frame texture is taken at
+   most every 25 ms and the window repaints every 33 ms (`viewer_media.rs`), so a 50/60 fps phone clip
+   is drawn at 30 at best.
+5. The decision follows the numbers: a faster frame path (a reused texture, a smaller `max_width`,
+   the renderer named in the settings) or slice-parallel decoding — written down before it is coded.
+
+**Not doing.** An FFmpeg binary as a dependency (`ffmpeg-next`/`ffplay` as the default is refused by
+ADR 0030); a hardware decoder (`VideoToolbox`/`D3D11VA`/`VAAPI`) in this milestone; VP9/Opus; a
+transcode cache of the archive's videos (it would write hundreds of gigabytes).
+
+**Files.** `crates/photocat-player/src/player/{demux,decode,present,mod}.rs`,
+`crates/photocat-player/Cargo.toml`, `Cargo.toml`, `crates/photocat-ui/src/screens/{viewer_media,viewer}.rs`,
+`crates/photocat-cli/src/doctor.rs`, `docs/ARCHITECTURE.md`, `docs/DECISIONS.md`, `plan/STATUS.md`.

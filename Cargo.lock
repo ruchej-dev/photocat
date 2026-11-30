@@ -3558,6 +3558,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "cpal",
+ "photocat-core",
  "rayon",
  "rff-codec",
  "rff-codec-aac",
@@ -3567,8 +3568,10 @@ dependencies = [
  "rff-codec-pcm",
  "rff-core",
  "rff-format",
+ "rff-format-avi",
  "rff-format-mkv",
  "rff-format-mp4",
+ "rff-format-ts",
 ]
 
 [[package]]
@@ -4120,6 +4123,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "rff-format-avi"
+version = "0.8.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4df9df1214a08763c101c0b9a5415ca79f3610dc20442fb4509b2f7b12ad0944"
+dependencies = [
+ "rff-core",
+ "rff-format",
+]
+
+[[package]]
 name = "rff-format-mkv"
 version = "0.8.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4136,6 +4149,16 @@ name = "rff-format-mp4"
 version = "0.8.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "298ce46cd8ae9379089d3877ee5978fdcb4068226cd3a95df615e53eef8d8cb7"
+dependencies = [
+ "rff-core",
+ "rff-format",
+]
+
+[[package]]
+name = "rff-format-ts"
+version = "0.8.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6813b02c8d1ed42adcea776b66948fc803c34cf0783e7d19bf779d5b4b6aa000"
 dependencies = [
  "rff-core",
  "rff-format",

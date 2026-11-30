@@ -209,6 +209,41 @@ fn a_refused_video_explains_itself_and_starts_nothing() {
     assert!(app.video_error.is_none(), "the refusal outlives the file");
 }
 
+/// M37.3: a refusal in the middle of a file is the same refusal as at its start — the viewer
+/// shows the reason and offers the way out instead of an empty frame.
+#[test]
+fn a_refusal_while_playing_offers_the_same_way_out() {
+    let mut app = App::new(std::path::PathBuf::from(
+        "/tmp/photocat-test-refused-frame.db",
+    ));
+    let row = file_row(4, "video", "old.mov");
+    app.items = vec![row.clone()];
+    app.settings.lang = i18n::Lang::En;
+    app.open_viewer(4);
+    app.video_id = Some(4);
+    app.playback_failed("the frame format yuv422p10le is not supported".into());
+    assert_eq!(app.video_id, None, "the player is gone");
+    let err = app.video_error.as_ref().expect("the refusal is remembered");
+    assert_eq!(err.file_id, 4);
+    assert_eq!(err.path, row.path);
+    let ctx = egui::Context::default();
+    let texts = viewer_frame(&mut app, &ctx, None);
+    for want in [
+        "The built-in player cannot open this video",
+        "Copy the reason",
+        "Open in the system player",
+    ] {
+        assert!(
+            texts.iter().any(|t| t == want),
+            "missing “{want}” in the refusal card: {texts:?}"
+        );
+    }
+    assert!(
+        texts.iter().any(|t| t.contains("yuv422p10le")),
+        "the viewer does not show the reason: {texts:?}"
+    );
+}
+
 #[test]
 fn paging_wraps_around_and_resets_the_slideshow_timer() {
     let mut app = App::new(std::path::PathBuf::from("/tmp/photocat-test.db"));

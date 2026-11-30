@@ -1799,3 +1799,49 @@ across processes; today every pass owns its own.
 **Forbids:** a second thread pool that ignores the budget; a pass that reserves nothing and hopes;
 a setting that raises the 80 % ceiling; a `sysinfo`-style sampler inside this module (M30.4 adds the
 one sampler the status bar needs, and only then).
+
+## 0059. The player reads the containers and the frame formats the archive actually holds: AVI, TS, 4:2:2 and a JPEG's own colour (accepted)
+
+The owner's report of 2026-11-30 on three files of `~/video` — “2 156.MOV видео на windows тормозит,
+остальные даже не воспроизводятся” — turned out to be two holes in the player, not in the machine:
+`P1300517.AVI` (the camera of 2009) was refused as an unknown container, and `Лиза поёт бяки
+-буки.MOV` (a phone of 2008) decoded 588 frames of which **zero** reached the screen, because
+`to_rgba` accepted `Yuv420p`/`Yuv420p10` only while the file is MJPEG 4:2:2.
+
+**Decision.** The player opens every extension the indexer accepts (`derive::VID_EXT`), and the
+frame converter draws the planar layouts such a camera wrote.
+
+| What | How | Without it |
+|---|---|---|
+| `.avi` | `rff-format-avi` 0.8.3 (Apache-2.0), registered beside mp4 and mkv | 30 % of a family archive of the 2000s is refused |
+| `.ts`, `.mts`, `.m2ts` | `rff-format-ts` 0.8.3 (Apache-2.0) | the AVCHD/phone recorder output is refused |
+| `.3gp`, `.3g2` | an alias to the mp4 demuxer — the same ISO base media file | the phones of 2006–2012 are refused |
+| 4:2:2, 4:4:4 8-bit | `to_rgba` with the chroma divisors of the format (4:2:2 halves the width only) | a black window on MJPEG from every pocket camera |
+| packed `Rgb24` | its own path in `to_rgba` | a JPEG that cannot go planar is refused |
+
+Both crates are Apache-2.0, belong to the same `rff` family already recorded in ADR 0031, live only
+in `photocat-player`, and are pure Rust (`cc` is not in their tree).
+
+**A JPEG says two things about itself** that a 2008 container does not: the picture is **full range**
+and its matrix is **BT.601**, whatever the frame size. Before, an untagged stream fell back to the
+limited range and to BT.709 above 720 px, and the same frame came out at half the brightness of
+ffmpeg's decode. Now `coefficients` reads the codec id: `CodecId::Jpeg` with an untagged range is
+full, and its matrix is 601.
+
+**A refusal instead of a black window.** `to_rgba` returning `None` used to drop frames one by one
+until the file ended — a video that “does not play”, with nothing said. Now the presentation stops
+with `the frame format … is not supported`, and the viewer shows the reason and offers `ffplay`/the
+system player exactly as for a codec out of scope (M26.12). This is where ADR 0030's “frame formats
+other than 4:2:0 are rejected by name” stays true: the ones we cannot draw are still named.
+
+**Measured (2026-11-30, this machine, release).** `P1300517.AVI` (MJPG 640×480 30 fps, `pcm_u8`):
+opens, 300/300 frames converted, 862 fps decode, 0.3 ms per conversion; the first frame differs from
+ffmpeg's decode by at most 4 of 255 per channel (the mean R/G/B matches). `Лиза поёт бяки -буки.MOV`
+(MJPEG 160×120, `pcm_mulaw`): 588/588 (was 0/588), 0.1 ms per frame. `2 156.MOV` (H.264 High 1080p,
+24 fps) is unchanged at 52.2 fps decode and 23.9 fps presented on Linux, 42.0 fps in the Windows
+executable under Wine: the stutter reported there is the decode/presentation headroom, not these
+containers, and M37.4 collects the numbers on the owner's machine before anything is changed for it.
+
+**Forbids:** a frame format silently dropped; a container the indexer accepts that the player cannot
+open; pulling an ffmpeg binary in as the default player (ADR 0030 stands); guessing the range of an
+untagged stream by luma statistics instead of the codec's own convention.

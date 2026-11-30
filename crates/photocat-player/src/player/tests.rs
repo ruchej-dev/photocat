@@ -1,12 +1,14 @@
 //! The tests of the frame conversion, the sound formats, the resampler and the clock.
 
-use super::audio::{audio_to_f32, map_channels, Resampler};
-use super::decode::{codec_registry, coefficients, map_rot, to_rgba};
-use super::demux::{format_registry, Media};
-use super::present::WallClock;
+use super::audio::{audio_to_f32, map_channels, AudioClock, Resampler, Ring};
+use super::decode::{codec_registry, coefficients, frame_error, map_rot, to_rgba, FrameQueue};
+use super::demux::{format_name, format_registry, Media};
+use super::present::{present_loop, Control, Shared, WallClock};
 use rff_core::{CodecId, ColorInfo, ColorRange, MediaType, PixelFormat, Rational,
     VideoFrame as RawFrame};
 use rff_format::Stream;
+use std::sync::atomic::Ordering;
+use std::sync::Arc;
 use std::time::Duration;
 
 
@@ -111,8 +113,86 @@ fn the_rotation_map_agrees_with_the_sizes() {
 #[test]
 fn an_unknown_frame_format_is_not_promised() {
     let mut f = yuv420(2, 2, 128, 128, 128);
-    f.format = PixelFormat::Yuv444p;
+    // 4:2:0, 4:2:2 and 4:4:4 are promised since M37.2; 12-bit and the packed layouts are not.
+    f.format = PixelFormat::Yuv420p12;
     assert!(to_rgba(&f, &stream(2, 2, 1, ColorRange::Limited), 0).is_none());
+}
+
+/// A 4:2:2 frame: the chroma is half as wide as the picture but exactly as tall.
+fn yuv422(w: usize, h: usize, y: u8, u_rows: &[u8], v: u8) -> RawFrame {
+    let cw = w.div_ceil(2);
+    RawFrame {
+        width: w as u32,
+        height: h as u32,
+        format: PixelFormat::Yuv422p,
+        planes: vec![vec![y; w * h], u_rows.to_vec(), vec![v; cw * h]],
+        strides: vec![w, cw, cw],
+        pts: Some(0),
+    }
+}
+
+#[test]
+fn a_422_frame_reads_its_own_chroma_row() {
+    // The first chroma row is negative, the second one positive: a converter that halves the
+    // row index (the 4:2:0 arithmetic) would give both picture rows the first one's colour.
+    let f = yuv422(4, 2, 128, &[90, 90, 200, 200], 128);
+    let out = to_rgba(&f, &stream(4, 2, 6, ColorRange::Limited), 0).unwrap();
+    assert_eq!((out.width, out.height), (4, 2));
+    let px = |x: usize, y: usize| {
+        let at = (y * 4 + x) * 4;
+        (out.rgba[at], out.rgba[at + 1], out.rgba[at + 2])
+    };
+    assert!(px(0, 0).2 < 60, "row 0 must keep the first chroma row: {:?}", px(0, 0));
+    assert_eq!(px(0, 1).2, 255, "row 1 must keep the second chroma row");
+    assert_eq!(px(3, 1).2, 255, "the whole row, not only its first pixel");
+}
+
+#[test]
+fn a_444_frame_has_chroma_per_pixel() {
+    let f = RawFrame {
+        width: 2,
+        height: 1,
+        format: PixelFormat::Yuv444p,
+        planes: vec![vec![128, 128], vec![90, 200], vec![128, 128]],
+        strides: vec![2, 2, 2],
+        pts: Some(0),
+    };
+    let out = to_rgba(&f, &stream(2, 1, 6, ColorRange::Limited), 0).unwrap();
+    assert!(out.rgba[2] < 60, "the first pixel keeps U=90: {:?}", out.rgba);
+    assert_eq!(out.rgba[6], 255, "the second pixel keeps U=200");
+}
+
+#[test]
+fn an_rgb24_frame_keeps_its_channels() {
+    // A JPEG decoder that cannot go planar hands over packed RGB (M37.2).
+    let f = RawFrame {
+        width: 2,
+        height: 1,
+        format: PixelFormat::Rgb24,
+        planes: vec![vec![10, 20, 30, 40, 50, 60]],
+        strides: vec![6],
+        pts: Some(0),
+    };
+    let out = to_rgba(&f, &stream(2, 1, 6, ColorRange::Full), 0).unwrap();
+    assert_eq!(out.rgba, vec![10, 20, 30, 255, 40, 50, 60, 255]);
+}
+
+#[test]
+fn a_jpeg_is_full_range_and_bt601_without_a_tag() {
+    // The container of a 2009 camera carries no colour tag at all; a JPEG is full range and
+    // BT.601 by definition, whatever the frame size (M37.2).
+    let mut s = stream(1920, 1080, 0, ColorRange::Unspecified);
+    s.codec_id = CodecId::Jpeg;
+    let c = coefficients(&s);
+    assert_eq!((c.ys, c.yoff), (256, 0), "a JPEG is full range");
+    // BT.601's 409 scaled by 224/255 for the full range: BT.709 would be 403.
+    assert_eq!(c.rv, 409 * 224 / 255, "a JPEG is BT.601 even at 1920 px");
+    // The same stream as H.264 keeps the size rule and the limited default.
+    let mut h = s.clone();
+    h.codec_id = CodecId::H264;
+    let c = coefficients(&h);
+    assert_eq!((c.ys, c.yoff), (298, 16));
+    assert_eq!(c.rv, 459, "HD without a tag is BT.709");
 }
 
 #[test]
@@ -216,4 +296,61 @@ fn the_duration_comes_from_the_container() {
         audio: None,
     };
     assert!((media.duration_s() - 3.0).abs() < 1e-9);
+}
+
+/// The indexer accepts `.avi`, `.ts` and `.webm` as video (`derive::VID_EXT`); the player has to
+/// open each of them, or the file is promised and refused (M37.1). The list of extensions has
+/// one owner — the indexer's — so this test reads it instead of copying it.
+#[test]
+fn every_video_extension_of_the_indexer_opens() {
+    let reg = format_registry();
+    for ext in photocat_core::derive::VID_EXT {
+        let name = format_name(&reg, ext).unwrap_or_else(|| panic!("no demuxer for .{ext}"));
+        assert!(
+            reg.open_demuxer(name, Box::new(std::io::empty())).is_ok(),
+            ".{ext} ({name}) has no working demuxer"
+        );
+    }
+}
+
+/// A format the converter cannot draw stops the player with the name of that format (M37.3):
+/// before this, every frame of the file was dropped and the window stayed empty.
+#[test]
+fn a_frame_the_converter_cannot_draw_is_a_refusal() {
+    let frames = Arc::new(FrameQueue::new(4));
+    let shared = Arc::new(Shared::new());
+    let clock = Arc::new(AudioClock::new());
+    let ring = Arc::new(Ring::new());
+    let control = Arc::new(Control::new());
+    // No sound: the presentation follows the decoder.
+    clock.state.store(2, Ordering::Relaxed);
+    let mut f = yuv420(4, 2, 128, 128, 128);
+    f.format = PixelFormat::Yuv420p12;
+    frames.push(0.0, f);
+    let (fr, sh, cl, ri, co) = (
+        frames.clone(),
+        shared.clone(),
+        clock.clone(),
+        ring.clone(),
+        control.clone(),
+    );
+    std::thread::spawn(move || present_loop(fr, sh, cl, ri, co, stream(4, 2, 1, ColorRange::Limited), 0));
+    let mut error = None;
+    for _ in 0..200 {
+        std::thread::sleep(Duration::from_millis(10));
+        if let Some(e) = shared.error.lock().ok().and_then(|e| e.clone()) {
+            error = Some(e);
+            break;
+        }
+    }
+    let error = error.expect("the player must refuse a frame it cannot draw");
+    assert!(error.contains("yuv420p12le"), "the reason names the format: {error}");
+    assert!(!shared.playing.load(Ordering::Relaxed), "a refusal is not playback");
+}
+
+#[test]
+fn the_reason_names_the_frame_format() {
+    let mut f = yuv420(2, 2, 128, 128, 128);
+    f.format = PixelFormat::Yuv422p10;
+    assert_eq!(frame_error(&f), "the frame format yuv422p10le is not supported");
 }

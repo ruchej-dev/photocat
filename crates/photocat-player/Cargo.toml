@@ -19,5 +19,11 @@ rff-codec-jpeg.workspace = true
 rff-codec-pcm.workspace = true
 rff-core.workspace = true
 rff-format.workspace = true
+rff-format-avi.workspace = true
 rff-format-mkv.workspace = true
 rff-format-mp4.workspace = true
+rff-format-ts.workspace = true
+# The test that every extension the indexer accepts has a demuxer reads `derive::VID_EXT`:
+# the list of extensions has one owner, not two.
+[dev-dependencies]
+photocat-core.workspace = true

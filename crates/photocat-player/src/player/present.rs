@@ -1,7 +1,7 @@
 //! The clock and the presentation: the frame that is ready, its time and the drop rule.
 
 use super::audio::{AudioClock, Ring};
-use super::decode::{to_rgba, FrameQueue};
+use super::decode::{frame_error, to_rgba, FrameQueue};
 use super::{VideoFrame, TICK};
 use rff_format::Stream;
 use std::collections::VecDeque;
@@ -195,9 +195,17 @@ pub(super) fn present_loop(
         // The conversion is done as soon as a frame appears: not at the moment of presentation.
         if ready.is_none()
             && let Some(q) = frames.pop()
-            && let Some(vf) = to_rgba(&q.frame, &video, max_width)
         {
-            ready = Some((q.pts_s, vf));
+            match to_rgba(&q.frame, &video, max_width) {
+                Some(vf) => ready = Some((q.pts_s, vf)),
+                // A format the converter does not know is a refusal, not a black window: the
+                // owner sees the reason and the way out (M37.3). A whole file silently dropped
+                // frame by frame used to look like a video that “does not play”.
+                None => {
+                    shared.fail(frame_error(&q.frame));
+                    break;
+                }
+            }
         }
         let Some((pts, _)) = ready.as_ref() else {
             if frames.closed.load(Ordering::Relaxed) {
