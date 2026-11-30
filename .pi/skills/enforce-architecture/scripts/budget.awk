@@ -80,7 +80,9 @@ END {
     if (L[i] ~ /^#\[cfg\(test\)\]$/ && L[i + 1] ~ /^mod [A-Za-z0-9_]*tests?[A-Za-z0-9_]* \{$/)
       prod = i - 1
   # A `tests.rs` module is test code from the first line: the parent module carries the marker.
-  if (file ~ /(^|\/)tests\.rs$/) prod = 0
+  # The same holds for every file under a `tests/` folder (M27.6: one file per screen next to the
+  # harness in `ui/tests/`).
+  if (file ~ /(^|\/)tests\.rs$/ || file ~ /(^|\/)tests\//) prod = 0
 
   printf "%s\tfile\t-\t%d\n", file, prod
 

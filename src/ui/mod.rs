@@ -16,5 +16,7 @@ pub mod screens;
 pub mod shell;
 pub mod text;
 pub mod theme;
+#[cfg(test)]
+mod tests;
 pub mod widgets;
 pub mod window;

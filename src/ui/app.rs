@@ -12,10 +12,6 @@ use crate::storage;
 use crate::tools::{self};
 use crate::ui::frame::*;
 pub(crate) use crate::ui::screens::cards::caption_name;
-#[cfg(test)]
-pub(crate) use crate::ui::screens::viewer_frame::{
-    clamp_pan, one_to_one_zoom, rotate_rect, rotated_size,
-};
 pub(super) use crate::ui::screens::albums::{AlbumAction, AlbumDialog};
 pub(crate) use crate::ui::screens::calendar::CalScale;
 pub(super) use crate::ui::screens::integrity::{
@@ -24,32 +20,6 @@ pub(super) use crate::ui::screens::integrity::{
 #[cfg(test)]
 pub(super) use crate::ui::screens::integrity::IntegrityPlan;
 use crate::ui::theme::*;
-#[cfg(test)]
-use crate::ui::screens::album_cards::{
-    album_card_size, album_cards_of, album_date, album_row_height, cover_cells, draw_album_cell,
-    paint_cover_mosaic,
-};
-#[cfg(test)]
-use crate::ui::shell::chips::shorten;
-#[cfg(test)]
-use crate::ui::screens::calendar::{
-    days_in_month, first_weekday_monday, monday_of, nearest_file_month, parse_date, shift_month,
-    shift_to_file_month, weeks_of_month,
-};
-#[cfg(test)]
-use crate::ui::widgets::{card_chip, ChipClick};
-#[cfg(test)]
-pub(super) use crate::ui::screens::folders::REFRESH_HINT;
-#[cfg(test)]
-use crate::ui::image::{cover_rect, fit_rect, ThumbFit};
-#[cfg(test)]
-use crate::ui::screens::cards::draw_cell;
-#[cfg(test)]
-use crate::ui::screens::grid::{
-    draw_list, frame_aspect, list_meta_px, list_name_px, list_row_height, row_fit,
-};
-#[cfg(test)]
-use crate::ui::shell::catalog::catalog_name;
 use anyhow::Result;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
@@ -94,16 +64,11 @@ pub(super) fn dialog_height(ctx: &egui::Context, want: f32) -> f32 {
     (ctx.content_rect().height() - DIALOG_MARGIN - DIALOG_FRAME_PAD).min(want)
 }
 
-#[cfg(test)]
-use crate::ui::buttons::WordButton;
-#[cfg(test)]
-use crate::ui::icon::{Icon, paint_icon};
-
 /// The language of a window that is about to open. On the very first launch it comes from the system
 /// locale and is stored once (`db::ensure_lang`), so the window, the CLI reports and the owner's
 /// later choice always agree — before M24.2 the GUI read the default English and stored nothing,
 /// while the CLI detected the locale, so a fresh install showed two languages at once.
-fn first_lang(db_path: &Path) -> i18n::Lang {
+pub(super) fn first_lang(db_path: &Path) -> i18n::Lang {
     db::open(db_path)
         .map(|c| {
             let _ = db::ensure_lang(&c);
@@ -117,7 +82,7 @@ fn first_lang(db_path: &Path) -> i18n::Lang {
 /// desktop sees the mark and not a dark tile around it. A compositor asks for one size and stretches
 /// it, so one square is enough; a PNG decoder is already here for the previews, and a missing or
 /// broken asset costs the icon, not the window.
-fn window_icon() -> Option<egui::IconData> {
+pub(super) fn window_icon() -> Option<egui::IconData> {
     const PNG: &[u8] = include_bytes!("../../assets/photocat-icon-256.png");
     let img = image::load_from_memory_with_format(PNG, image::ImageFormat::Png)
         .ok()?
@@ -487,8 +452,5 @@ impl eframe::App for App {
 /// `ui::icon` or `ui::widgets` still reports through this one door.
 #[cfg(test)]
 pub(crate) fn note_target(text: &str, rect: egui::Rect) {
-    tests::note_target(text, rect);
+    super::tests::note_target(text, rect);
 }
-
-#[cfg(test)]
-mod tests;

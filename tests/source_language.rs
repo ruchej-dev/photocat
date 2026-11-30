@@ -463,10 +463,15 @@ fn words(code: &str) -> Vec<&str> {
     out
 }
 
+/// Test code without the marker of its own: a `tests.rs` module, or any file under a `tests/`
+/// folder (M27.6: one file per screen next to the harness in `ui/tests/`). The parent module
+/// carries `#[cfg(test)]`, so the file is test code from the first line.
+fn is_test_source(name: &str) -> bool {
+    name.ends_with("tests.rs") || name.contains("/tests/")
+}
+
 fn test_part<'a>(name: &str, src: &'a str) -> &'a str {
-    // A `tests.rs` module is test code from the first line: it has no `#[cfg(test)]` marker of
-    // its own, the parent module carries it.
-    if name.ends_with("tests.rs") {
+    if is_test_source(name) {
         return src;
     }
     match src.split_once("#[cfg(test)]") {
@@ -530,7 +535,7 @@ fn converted_modules_hold_no_russian() {
         // A test may quote the Russian translation or the owner's words: those literals are
         // expected values and fixtures, not interface text. Only the code before `#[cfg(test)]`
         // is held to the rule; comments are checked in the tests too.
-        let production = if name.ends_with("tests.rs") {
+        let production = if is_test_source(&name) {
             ""
         } else {
             match src.split_once("#[cfg(test)]") {

@@ -20,9 +20,9 @@ done:M27.3 (`db.rs` is a folder by subject; the schema, `SCHEMA_VERSION`, `open`
 `db/schema.rs`) → done:M27.4 (`i18n.rs` is a folder: `lang.rs`, `table.rs` and `terms/` by screen
 area) → done:M27.5 (`organize/`, `verify/`, `player/`, `embed/` and `faces/` are folders; no call
 site changed) →
-doing:M27.6 (step 6 of 6: the screens — `dupes`, `faces`, `people`, `albums`, `album_tree`,
+done:M27.6 (the screens — `dupes`, `faces`, `people`, `albums`, `album_tree`,
 `album_dialogs`, `calendar`, `calendar_layers`, `trash`, `integrity` and `integrity_report` — and
-then the settings dialog (`ui/screens/settings/`, step 6b) have left `app.rs` for `ui/screens/`; the
+then the settings dialog (`ui/screens/settings/`, step 6b) left `app.rs` for `ui/screens/`; the
 window is identical; steps 1–4 moved the theme, the text, the icons, the buttons, the image
 helpers, the widgets and the frame metrics, then the shell, then the grid and the cells, then the
 inspector and the viewer; step 6c moved the folder list (`ui/screens/folders.rs`); step 6d moved
@@ -30,9 +30,9 @@ the pass pumps to `ui/actions/` and the chrome to `ui/window.rs`; step 6e moved 
 frame to `ui/content/`, so `impl eframe::App` is a 16-line router; step 6f moved the rest of
 `impl App` — the rows, the albums, the selection, the passes, the faces and `new` — to
 `ui/actions/`; step 6g moved the vocabulary of the window to `ui/model.rs`, the month heading to
-`ui/screens/month_heading.rs` and the `WordButton` widget to `ui/buttons.rs`, so `app.rs` is 492
-production lines and under the budget; step 6h moved the whole test module to
-`ui/app/tests.rs`, so `app.rs` is 494 lines and holds no test body) → planned:M27.7–M27.8 (modules first, then seven crates); the product builds the 2026-11-27 plan asked
+`ui/screens/month_heading.rs` and the `WordButton` widget to `ui/buttons.rs`; step 6h moved the
+whole test module out of `app.rs`; step 6i split it into `ui/tests/` — the harness in `mod.rs` and
+one file per screen — so `app.rs` is 456 lines and every test is found by the screen it checks) → planned:M27.7–M27.8 (modules first, then seven crates); the product builds the 2026-11-27 plan asked
 for (ADR 0056) shipped as the release pipeline of 2026-11-29 — ADR 0053 and 0054 — with one
 difference: the man page is still missing.
 → done:M28.3 (AUR: the PKGBUILD AUR carries is built from the release tarball with a real checksum, `push-to-aur.sh` commits the PKGBUILD and its `.SRCINFO`, and the name `photocat` was free; the channel: an `announce` job posts a plain-text message with the version and the release link, guarded by two secrets) → released:0.1.0 (2026-11-29 — the tag `v0.1.0` published a `.deb` 19 616 072 B, an Arch package
@@ -45,16 +45,35 @@ binary 69.1 MiB, the `.deb` 18.7 MiB, and `ort` no longer drags OpenSSL into the
 
 ## Where we are
 
-**M27.6 — `app.rs` becomes `ui/`, step 6 (in progress).** Step 4 moved the inspector, the file
-card and the viewer; step 5 moved every screen — "Integrity", "Trash", "Duplicates & series",
-"People", "Albums" and "Calendar" — one by one; the window stayed identical at every move. Step 6a
-moved the album dialogs, step 6b the settings dialog with its seven panes, the storage
-confirmations and the limited-feature info, and step 6c the folder list with the built-in picker.
-Step 6d moved the prologue and the fourteen pumps to `ui/actions/` and the chrome to `ui/window.rs`;
-step 6e moved the frame's content — the taken rows, the title, the per-view bodies and the presses —
-to `ui/content/`, so `impl eframe::App` is a 16-line router. What is left in `app.rs` is `impl App`
-with its helper methods — 1 811 production lines — and the file itself is 2 816, still over the
-700-line budget; moving those helpers by subject into `ui/actions/` is what remains of the step.
+**M27.6, step 6i (done) — M27.6 is closed.** The 10 548-line test module became `src/ui/tests/`:
+`mod.rs` (1 820) is the harness — `window_frame`, `window_layout`, `dialog_parts`,
+`strict_overlap`, the shape collectors, the event builders and the builders of rows, albums,
+settings and calendars — and one file per screen lies next to it: `shell.rs` (1 262), `grid.rs`
+(1 035), `albums.rs` (954), `faces.rs` (753), `inspector.rs` (669), `viewer.rs` (594),
+`calendar.rs` (592), `settings.rs` (550), `integrity.rs` (474), `folders.rs` (467), `library.rs`
+(428), `layout.rs` (357), `dialogs.rs` (311), `dupes.rs` (282), `icons.rs` (261), `theme.rs` (216)
+and `trash.rs` (101). `app.rs` is **456** production lines; `#[cfg(test)] mod tests;` sits in
+`ui/mod.rs` and every test path is `ui::tests::<screen>::*`. The 192 `#[test]` functions and the 9
+`#[ignore]` measurements are the same; the only edits inside a test body are three `super::faces`
+names, now `super::face_pass` (the harness owns the name `faces` for the screen's test module), and
+the `include_str!` paths stayed valid at the same folder depth. `budget.awk` and
+`tests/source_language.rs` now treat a file under a `tests/` folder like `tests.rs` — test code from
+the first line, outside the production budget, free to compare Russian data. `cargo test` 367 + 3,
+clippy clean, `check.sh` 261 / 0, `rust-analyzer diagnostics` 0 errors.
+
+**M27.6 is closed (2026-11-30).** `app.rs` is **456** lines: the struct `App`, `run`,
+`first_lang`, `window_icon`, `date_source`, `file_name`, `dialog_width`, `dialog_height`,
+`score_percentile`, the `note_target` door of the tests and the 16-line `impl eframe::App` router.
+Step 4 moved the inspector, the file card and the viewer; step 5 moved every screen — "Integrity",
+"Trash", "Duplicates & series", "People", "Albums" and "Calendar" — one by one; the window stayed
+identical at every move. Step 6a moved the album dialogs, step 6b the settings dialog with its seven
+panes, the storage confirmations and the limited-feature info, step 6c the folder list with the
+built-in picker, step 6d the prologue and the fourteen pumps to `ui/actions/` and the chrome to
+`ui/window.rs`, step 6e the frame's content to `ui/content/`, step 6f the rest of `impl App` to
+`ui/actions/`, step 6g the vocabulary to `ui/model.rs`, the month heading to `ui/screens/` and the
+`WordButton` to `ui/buttons.rs`, and step 6h the whole test module out of the file. Step 6i closed
+the last acceptance criterion — the tests live next to what they check (see below). M27.7 (the
+seven crates) is next.
 
 **The queue after M27.8 (planned 2026-11-30).** `plan/BACKLOG.md` § "The queue after the
 refactoring" holds seven milestones, in dependency order: M29 (a pass stops owning the window —

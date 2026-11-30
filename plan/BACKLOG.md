@@ -3032,6 +3032,21 @@ falls 14 → 13. `app.rs`: 12 007 → 10 159 production lines, 22 560 → 20 712
 `Clone` and the viewer structs and methods are `pub(crate)`; the frame tests pass unchanged;
 `cargo test` 367 + 3, clippy clean, `check.sh` 175 / 0, `rust-analyzer diagnostics` 0 errors.
 
+**Step 6i (2026-11-30) — the last acceptance criterion.** The test module left `src/ui/app/` for
+`src/ui/tests/`: `mod.rs` (1 820: `window_frame`, `window_layout`, `dialog_parts`, `strict_overlap`,
+the shape collectors, the event builders and the builders of rows, albums, settings and calendars)
+and one file per screen next to it — `shell` (1 262), `grid` (1 035), `albums` (954), `faces` (753),
+`inspector` (669), `viewer` (594), `calendar` (592), `settings` (550), `integrity` (474),
+`folders` (467), `library` (428), `layout` (357), `dialogs` (311), `dupes` (282), `icons` (261),
+`theme` (216) and `trash` (101). `app.rs` is **456** production lines; `#[cfg(test)] mod tests;` is
+in `ui/mod.rs`, so every test path is `ui::tests::<screen>::*`. All 192 `#[test]` functions and 9
+`#[ignore]` measurements are unchanged; only three `super::faces` names became `super::face_pass`,
+because the harness imports `crate::faces` under that name (the module `faces` is the screen's test
+file). `budget.awk` and `tests/source_language.rs` treat every file under a `tests/` folder like
+`tests.rs`: test code from the first line, outside the budget and free to compare Russian data.
+`cargo test` 367 + 3, clippy clean, `check.sh` 261 / 0, `rust-analyzer diagnostics` 0 errors. M27.6
+is closed; the seven crates (M27.7) are next.
+
 **M27.7 — the workspace: seven crates that make the layer map a compile error.**
 **Goal.** The rules of `AGENTS.md` §3 stop being conventions: a crate cannot see what it must not.
 **Acceptance criteria.**

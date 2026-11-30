@@ -1,0 +1,550 @@
+//! The tests of the settings dialog and its panes (M27.6).
+
+use super::*;
+
+/// M21.4f: the sections of the "Settings" dialog are translated completely: the model, the
+/// indexing, the tags with the dictionary, the storage and the external programs. The face
+/// model left the dialog in M26.5 — it is checked on the People screen itself.
+#[test]
+fn english_translates_the_settings_panes() {
+    let mut app = App::new(std::path::PathBuf::from(
+        "/tmp/photocat-test-settings-i18n.db",
+    ));
+    app.settings.models_dir = std::env::temp_dir().join("photocat-test-models-never-downloaded");
+    app.settings.lang = i18n::Lang::En;
+    app.refresh_tool_states();
+    let ctx = egui::Context::default();
+    let model = settings_frame(&mut app, &ctx, SettingsTab::Model);
+    for want in [
+        "Model",
+        "Model state",
+        "Not downloaded",
+        "Check the model",
+        "Model folder",
+        "Apply the path",
+        "Download limit",
+        "Network consent",
+        "Download the model",
+        "Compute tags",
+    ] {
+        assert!(
+            model.iter().any(|t| t == want),
+            "missing “{want}” in the model section: {model:?}"
+        );
+    }
+    assert!(
+        model.iter().any(|t| t.contains("dims")),
+        "the size units are not translated: {model:?}"
+    );
+    let index = settings_frame(&mut app, &ctx, SettingsTab::Index);
+    for want in ["Indexing threads", "Duplicate threshold", "bits out of 64"] {
+        assert!(
+            index.iter().any(|t| t == want),
+            "missing “{want}” in the indexing section: {index:?}"
+        );
+    }
+    // An empty dictionary: otherwise the row of buttons under 14 labels goes beyond the tall frame.
+    app.tag_defs.clear();
+    let tags = settings_frame(&mut app, &ctx, SettingsTab::Tags);
+    for want in [
+        "Tag filter threshold",
+        "Confident tag threshold (cosine)",
+        "Margin over the second tag",
+        "Tag dictionary",
+        "the dictionary is not seeded yet — it appears after the first “Compute tags”",
+        "Recompute tags",
+        "Add to the dictionary",
+        "Export JSON",
+        "Import JSON",
+        "Restore the defaults",
+    ] {
+        assert!(
+            tags.iter().any(|t| t == want),
+            "missing “{want}” in the tags section: {tags:?}"
+        );
+    }
+    let storage = settings_frame(&mut app, &ctx, SettingsTab::Storage);
+    for want in [
+        "Index",
+        "DB",
+        "Cache",
+        "Models",
+        "People",
+        "Compute the used space",
+        "Cleaning the cache and the index",
+        "Clear the previews…",
+        "Database file:",
+        "Compact the database…",
+    ] {
+        assert!(
+            storage.iter().any(|t| t == want),
+            "missing “{want}” in the storage section: {storage:?}"
+        );
+    }
+    // The "Text on photos" pane (M25.13): the tesseract program, the state and the pass, and
+    // the honest line when the program does not start.
+    app.tesseract = None;
+    let text = settings_frame(&mut app, &ctx, SettingsTab::Text);
+    for want in [
+        "Text on photos",
+        "tesseract",
+        "with text: 0 of 0 photos",
+        "0 candidates, 0 left",
+        "Recognize documents (0)",
+    ] {
+        assert!(
+            text.iter().any(|t| t == want),
+            "missing “{want}” in the text pane: {text:?}"
+        );
+    }
+    assert!(
+        text.iter()
+            .any(|t| t == "tesseract does not start — set its path above"),
+        "the text pane does not say why the pass is disabled: {text:?}"
+    );
+    assert!(
+        text.iter().any(|t| t.starts_with("The pass walks over")),
+        "the candidate rule is not explained: {text:?}"
+    );
+    let tools = settings_frame(&mut app, &ctx, SettingsTab::Tools);
+    assert!(
+        tools.iter().any(|t| t == "Check and save the programs"),
+        "the save-programs button is missing: {tools:?}"
+    );
+    assert!(
+        !tools.iter().any(|t| t == "tesseract"),
+        "tesseract is still in the external tools: {tools:?}"
+    );
+    assert!(
+        tools.iter().any(|t| t.starts_with("without it: ")),
+        "the “without it” label is not translated: {tools:?}"
+    );
+    assert!(
+        tools
+            .iter()
+            .any(|t| t.contains("videos without duration or resolution")),
+        "the ffprobe description is not translated: {tools:?}"
+    );
+    for (name, texts) in [
+        ("model", &model),
+        ("index", &index),
+        ("tags", &tags),
+        ("storage", &storage),
+        ("tools", &tools),
+    ] {
+        for ru in [
+            "Модель",
+            "Состояние модели",
+            "Порог дублей",
+            "Словарь тегов",
+            "Хранилище",
+        ] {
+            assert!(
+                !texts.iter().any(|t| t == ru),
+                "the Russian label “{ru}” is left in the {name} section: {texts:?}"
+            );
+        }
+    }
+}
+
+/// M21.5: the confirmation of cleaning the cache and the index is translated — all four
+/// variants, the compaction of the database file included (M26.8).
+#[test]
+fn english_translates_the_emptying_confirmation() {
+    let mut app = App::new(std::path::PathBuf::from(
+        "/tmp/photocat-test-storage-i18n.db",
+    ));
+    app.settings.lang = i18n::Lang::En;
+    let ctx = egui::Context::default();
+    for (action, title, button) in [
+        (
+            StorageAction::Thumbs,
+            "Clear the previews?",
+            "Clear the previews",
+        ),
+        (
+            StorageAction::Faces,
+            "Clear the face crops?",
+            "Clear the faces",
+        ),
+        (StorageAction::Index, "Reset the index?", "Reset the index"),
+        (
+            StorageAction::Compact,
+            "Compact the database?",
+            "Compact the database",
+        ),
+    ] {
+        app.storage_confirm = Some(action);
+        let texts = modal_frame(&mut app, &ctx, App::storage_modal);
+        for want in [title, button, "Cancel"] {
+            assert!(
+                texts.iter().any(|t| t == want),
+                "missing “{want}” in the cleanup confirmation: {texts:?}"
+            );
+        }
+        for ru in [
+            "Очистить превью?",
+            "Очистить кропы лиц?",
+            "Сбросить индекс?",
+            "Сжать базу данных?",
+            "Отмена",
+        ] {
+            assert!(
+                !texts.iter().any(|t| t == ru),
+                "the Russian label “{ru}” is left in the confirmation: {texts:?}"
+            );
+        }
+        // The frame is read only: the confirmation is cleared, nothing is deleted.
+        app.storage_confirm = None;
+    }
+}
+
+/// M26.8: the storage pane shows the size of the database file and the free share before the
+/// press; the button is live only when there is something to reclaim, and the confirmation
+/// says what is rebuilt and what is untouched.
+#[test]
+fn the_storage_pane_offers_the_compaction_with_its_facts() {
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let path = std::env::temp_dir().join(format!(
+        "photocat-compact-pane-{}-{stamp}.db",
+        std::process::id()
+    ));
+    {
+        let c = db::open(&path).unwrap();
+        c.execute_batch("CREATE TABLE junk(id INTEGER PRIMARY KEY, data BLOB)")
+            .unwrap();
+        for i in 0..64u8 {
+            c.execute(
+                "INSERT INTO junk(id, data) VALUES (?1, ?2)",
+                rusqlite::params![i as i64, vec![i; 64 * 1024]],
+            )
+            .unwrap();
+        }
+        c.execute("DELETE FROM junk WHERE id % 2 = 0", []).unwrap();
+        c.execute_batch("PRAGMA wal_checkpoint(TRUNCATE)").unwrap();
+    }
+    let mut app = App::new(path.clone());
+    app.settings.lang = i18n::Lang::En;
+    app.db_space = None;
+    let ctx = egui::Context::default();
+    let texts = settings_frame(&mut app, &ctx, SettingsTab::Storage);
+    for want in ["Database file:", "Compact the database…"] {
+        assert!(
+            texts.iter().any(|t| t == want),
+            "missing “{want}” in the storage pane: {texts:?}"
+        );
+    }
+    assert!(
+        texts
+            .iter()
+            .any(|t| t.contains("of which") && t.contains("is free")),
+        "the pane does not name the free share: {texts:?}"
+    );
+    let space = app.db_space.expect("the pane read the file's facts");
+    assert!(
+        space.worth_compacting(),
+        "the compaction is offered with nothing to reclaim: {space:?}"
+    );
+
+    // The confirmation says what is rebuilt, what is untouched and that it cannot be stopped.
+    app.storage_confirm = Some(StorageAction::Compact);
+    let modal = modal_frame(&mut app, &ctx, App::storage_modal);
+    assert!(
+        modal.iter().any(|t| t.contains("cannot be stopped")),
+        "the confirmation does not promise a stoppable pass: {modal:?}"
+    );
+    app.storage_confirm = None;
+
+    // After the pass the button has nothing to do: a second press is a no-op.
+    db::vacuum(&path).unwrap();
+    app.db_space = None;
+    settings_frame(&mut app, &ctx, SettingsTab::Storage);
+    let space = app.db_space.expect("the pane read the file's facts again");
+    assert!(
+        !space.worth_compacting(),
+        "the compaction is still offered after the pass: {space:?}"
+    );
+}
+
+/// M22.8: the section list of the settings dialog is a caps line over the sections, each with
+/// its icon, and the active row carries the 2 px accent edge of the mock-up.
+#[test]
+fn the_settings_sections_are_caps_with_icons_and_an_accent_edge() {
+    let mut app = calendar_app();
+    app.settings_open = true;
+    app.settings_tab = SettingsTab::Interface;
+    let ctx = egui::Context::default();
+    // A modal does not know its size on the first frame, so the dialog is drawn twice.
+    let _ = window_frame(&mut app, &ctx);
+    let texts = window_frame(&mut app, &ctx);
+    assert!(
+        texts.iter().any(|t| t == "SETTINGS SECTIONS"),
+        "no caps heading over the section list: {texts:?}"
+    );
+    for section in ["Interface", "AI model", "Storage", "External tools"] {
+        assert!(
+            texts.iter().any(|t| t == section),
+            "section {section} is missing: {texts:?}"
+        );
+    }
+    let _ = window_fills(&mut app, &ctx);
+    let fills = window_fills(&mut app, &ctx);
+    // The modal fades in, so the edge arrives with a multiplied alpha: the hue is what the
+    // accent is, the alpha is the animation of the dialog.
+    let accent = super::DARK.accent.to_srgba_unmultiplied();
+    let same_hue = |c: egui::Color32| {
+        let u = c.to_srgba_unmultiplied();
+        (0..3).all(|i| (u[i] as i16 - accent[i] as i16).abs() <= 2)
+    };
+    // The left panel keeps an edge of its own on the active view (M22.11): it sits at the
+    // panel's padding, so the section list of the dialog is found to the right of x = 100.
+    let mut edges: Vec<egui::Rect> = fills
+        .iter()
+        .filter(|(r, c)| {
+            (r.width() - 2.0).abs() < 0.01
+                && (r.height() - super::NAV_H).abs() < 0.01
+                && r.left() > 100.0
+                && same_hue(*c)
+        })
+        .map(|(r, _)| *r)
+        .collect();
+    edges.dedup();
+    assert_eq!(
+        edges.len(),
+        1,
+        "the accent edge of the active section: {edges:?}"
+    );
+    assert!(
+        edges[0].left() > 200.0,
+        "the edge is outside the section list: {:?}",
+        edges[0]
+    );
+}
+
+/// The settings dialog on the real DB: sixteen 1240×840 frames with the section list, the
+/// icons and the mono values. The numbers go to `docs/ARCHITECTURE.md` § Measurements (M22.8).
+/// `PHOTOCAT_BENCH_DB=<db> cargo test --release -- --ignored settings_measurement --nocapture`.
+#[test]
+#[ignore]
+fn settings_measurement() {
+    use std::time::Instant;
+    let Ok(path) = std::env::var("PHOTOCAT_BENCH_DB") else {
+        eprintln!("PHOTOCAT_BENCH_DB is not set — the measurement is skipped");
+        return;
+    };
+    let mut app = App::new(std::path::PathBuf::from(path));
+    let n = app.items.len();
+    assert!(n > 100, "{n} files in the index — that is not the corpus");
+    app.settings_open = true;
+    for section in SettingsTab::ALL {
+        app.settings_tab = section;
+        let ctx = egui::Context::default();
+        super::style(&ctx);
+        let mut frame = eframe::Frame::_new_kittest();
+        let size = egui::vec2(1240.0, 840.0);
+        let mut drive = |app: &mut App, t: f64| -> f32 {
+            let raw = egui::RawInput {
+                time: Some(t),
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+                ..Default::default()
+            };
+            let start = Instant::now();
+            let out = ctx.run_ui(raw, |ui| eframe::App::ui(app, ui, &mut frame));
+            let ms = start.elapsed().as_secs_f32() * 1000.0;
+            out.drop_without_applying_deltas();
+            ms
+        };
+        let mut t = 0.0_f64;
+        // A modal knows its size on the second frame: three warm-up frames.
+        for _ in 0..3 {
+            drive(&mut app, t);
+            t += 1.0 / 60.0;
+        }
+        let mut times = Vec::new();
+        for _ in 0..16 {
+            times.push(drive(&mut app, t));
+            t += 1.0 / 60.0;
+        }
+        times.sort_by(|a, b| a.total_cmp(b));
+        let p = |q: f32| times[((times.len() - 1) as f32 * q) as usize];
+        println!(
+            "corpus {n} files, settings «{}»: p50 {:.2} ms ({:.0} fps), p95 {:.2} ms, p99 {:.2} ms",
+            section.label(app.settings.lang),
+            p(0.50),
+            1000.0 / p(0.50),
+            p(0.95),
+            p(0.99)
+        );
+    }
+    // The list keeps its width and the pane its 520 px: the dialog is 760×620 as the spec says.
+    app.settings_tab = SettingsTab::Interface;
+    let ctx = egui::Context::default();
+    // A modal knows its size only on the second frame.
+    let _ = window_layout(&mut app, &ctx, egui::vec2(1240.0, 840.0));
+    let _ = window_layout(&mut app, &ctx, egui::vec2(1240.0, 840.0));
+    let drawn = window_layout(&mut app, &ctx, egui::vec2(1240.0, 840.0));
+    let caps = i18n::t(app.settings.lang, "Settings sections").to_uppercase();
+    let heading = drawn
+        .iter()
+        .find(|(text, _)| *text == caps)
+        .map(|(_, pos)| *pos);
+    println!("section list heading at {heading:?}");
+}
+
+/// M26.13: the settings dialog keeps one size in every section. Seven sections × two languages
+/// × three window sizes give one rectangle per window size, and no word of a section reaches
+/// past its 520 px column — the row that did (the tag dictionary's five actions, 716 px) used
+/// to widen the whole dialog by 172 px and shift it 86 px to the left.
+#[test]
+fn the_settings_dialog_keeps_one_size_in_every_section() {
+    for size in [
+        egui::vec2(1240.0, 840.0),
+        egui::vec2(900.0, 700.0),
+        egui::vec2(700.0, 600.0),
+    ] {
+        for lang in i18n::Lang::ALL {
+            let mut frames = Vec::new();
+            for section in SettingsTab::ALL {
+                let mut app = calendar_app();
+                app.settings.lang = lang;
+                app.settings_open = true;
+                app.settings_tab = section;
+                let ctx = egui::Context::default();
+                let (card, words) = settings_card(&mut app, &ctx, size);
+                // The section list takes 200 px, the pane 520 at most: everything a section
+                // paints lies between the list and that right edge.
+                let pane_right = card.left() + 17.0 + 200.0 + 16.0 + 520.0;
+                for (text, r) in &words {
+                    assert!(
+                        r.right() <= pane_right + 0.5,
+                        "$section «{}» at {size:?} with {lang:?} paints “{text}” past the pane \
+                             (right {:.1} > {pane_right:.1})",
+                        section.label(lang),
+                        r.right()
+                    );
+                }
+                frames.push((section, card));
+            }
+            let (_, first) = frames[0];
+            for (section, card) in &frames[1..] {
+                assert!(
+                    (card.width() - first.width()).abs() <= 0.5
+                        && (card.height() - first.height()).abs() <= 0.5
+                        && (card.left() - first.left()).abs() <= 0.5,
+                    "«{}» at {size:?} with {lang:?} moves the dialog: {card:?} against {first:?}",
+                    section.label(lang)
+                );
+            }
+        }
+    }
+}
+
+/// M26.13: the state of a section is not the size of the dialog — a 40-character tag label and
+/// a 500-character prompt leave the frame where it was.
+#[test]
+fn a_long_tag_label_does_not_resize_the_settings_dialog() {
+    let size = egui::vec2(1240.0, 840.0);
+    let mut app = calendar_app();
+    app.settings.lang = i18n::Lang::En;
+    app.settings_open = true;
+    app.settings_tab = SettingsTab::Interface;
+    let ctx = egui::Context::default();
+    let (want, _) = settings_card(&mut app, &ctx, size);
+    app.tag_defs = (0..20).map(|i| many_tag_defs(&app.settings, i)).collect();
+    app.settings_tab = SettingsTab::Tags;
+    let (card, _) = settings_card(&mut app, &ctx, size);
+    assert!(
+        (card.width() - want.width()).abs() <= 0.5
+            && (card.height() - want.height()).abs() <= 0.5
+            && (card.left() - want.left()).abs() <= 0.5,
+        "long tag data moved the dialog: {card:?} against {want:?}"
+    );
+}
+
+/// M26.13: the scroll offset belongs to the section — a switch starts the new one at its top,
+/// instead of dropping the owner into the middle of the pane he never scrolled.
+#[test]
+fn a_section_switch_starts_the_pane_at_its_top() {
+    let size = egui::vec2(1240.0, 840.0);
+    let mut app = calendar_app();
+    app.settings.lang = i18n::Lang::En;
+    app.settings_open = true;
+    // Twenty dictionary rows make the Tags pane taller than its 520 px, so it really scrolls.
+    app.tag_defs = (0..20).map(|i| many_tag_defs(&app.settings, i)).collect();
+    app.settings_tab = SettingsTab::Tags;
+    let ctx = egui::Context::default();
+    // Two frames to learn the size, then a deep scroll of the Tags pane.
+    let _ = settings_card(&mut app, &ctx, size);
+    let _ = settings_card(&mut app, &ctx, size);
+    let over = egui::pos2(700.0, 400.0);
+    for _ in 0..30 {
+        window_frame_with(
+            &mut app,
+            &ctx,
+            vec![
+                egui::Event::PointerMoved(over),
+                egui::Event::MouseWheel {
+                    unit: egui::MouseWheelUnit::Point,
+                    delta: egui::vec2(0.0, -120.0),
+                    phase: egui::TouchPhase::Move,
+                    source: egui::MouseWheelSource::Unknown,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ],
+        );
+    }
+    // The pane really scrolled: the first row of the section left the view.
+    let (_, tags) = settings_card(&mut app, &ctx, size);
+    assert!(
+        !tags.iter().any(|(text, _)| text == "Tag filter threshold"),
+        "the wheel did not scroll the Tags pane, so the test proves nothing"
+    );
+    // The next section starts at its own top: the offset leaked before M26.13.
+    app.settings_tab = SettingsTab::Model;
+    let (_, words) = settings_card(&mut app, &ctx, size);
+    assert!(
+        words.iter().any(|(text, _)| text == "Model"),
+        "the next section does not start at its top — the offset leaked: {:?}",
+        words.iter().map(|(t, _)| t.as_str()).collect::<Vec<_>>()
+    );
+}
+
+/// M22.8: the section list of the settings dialog is translated in both languages, and the mono
+/// value of a section never touches its word: the widest label of the list makes the value be
+/// dropped when it does not fit.
+#[test]
+fn the_settings_section_list_holds_both_languages() {
+    let ctx = egui::Context::default();
+    for lang in i18n::Lang::ALL {
+        let mut app = calendar_app();
+        app.settings.lang = lang;
+        app.settings_open = true;
+        app.settings_tab = SettingsTab::Interface;
+        let _ = window_frame(&mut app, &ctx);
+        let drawn = window_layout(&mut app, &ctx, egui::vec2(1240.0, 840.0));
+        let words: Vec<&str> = drawn.iter().map(|(text, _)| text.as_str()).collect();
+        for section in SettingsTab::ALL {
+            let label = section.label(lang);
+            // The list starts at the left edge of the 760 px dialog and the icon takes 30 px,
+            // so a row's word lies past x 240; the same word in the left panel does not count.
+            let pos = drawn
+                .iter()
+                .find(|(text, pos)| text == label && pos.x > 240.0)
+                .map(|(_, pos)| *pos)
+                .unwrap_or_else(|| panic!("section {label} is missing from the list: {words:?}"));
+            assert!(
+                pos.x < 440.0,
+                "the word of {label} left the section list: {pos:?}"
+            );
+        }
+        assert!(
+            drawn
+                .iter()
+                .any(|(text, _)| *text == i18n::t(lang, "Settings sections").to_uppercase()),
+            "the caps heading is missing under {lang:?}"
+        );
+    }
+}

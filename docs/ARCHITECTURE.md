@@ -44,11 +44,12 @@ canonical path; it does not touch the archive or the models.
 
 ## Modules and crates
 
-The program is one crate today: `src/` is **52 104 lines in 17 files**, and `app.rs` alone is 28 895 —
-18 381 of production and 10 514 of tests. A reader looking for the duplicates screen scrolls the
-whole file, and the layer map above is a `grep` in `check.sh` rather than something the compiler
-knows. M27 walks to the target of ADR 0055 in two moves — modules first, crates second — and every
-step keeps the behaviour and the tests identical.
+The program is one crate today: `src/` is **55 581 lines in 159 files**. Before M27 it was 52 104
+lines in 17 files, and `app.rs` alone was 28 895 — 18 381 of production and 10 514 of tests. A
+reader looking for the duplicates screen scrolled the whole file, and the layer map above is a
+`grep` in `check.sh` rather than something the compiler knows. M27 walks to the target of ADR 0055
+in two moves — modules first, crates second — and every step keeps the behaviour and the tests
+identical.
 
 **The crates (M27.7).**
 
@@ -81,8 +82,8 @@ src/
   verify/        compare.rs, manifest.rs
   ui/            theme.rs, text.rs, icon.rs, buttons.rs, image.rs, widgets.rs, frame.rs,
                  model.rs (the views, the filters, the scope and the reply types, step 6g),
-                 app.rs (the struct `App`, `run` and the router) and app/tests.rs (the whole
-                 test module — the frame harness and every screen's tests, step 6h)
+                 app.rs (the struct `App`, `run` and the router) and tests/ (the frame harness
+                 in `mod.rs` and one file per screen, step 6i)
                  shell/    top_strip, left_panel, ribbon, status_bar, selection, catalog,
                            chips, years, tags, faces_block, model_block
                  screens/  grid, cards, album_cards (step 3); inspector, card_tags (step 4a);
@@ -107,7 +108,8 @@ src/
 **The module budget.** Production code holds at most **700 lines per file**, an **`impl` block 800**,
 a **function 200**; a module owns one screen or one pass, never two unrelated things. `check.sh`
 measures every file with `scripts/budget.awk` (comments and string literals are stripped before the
-braces are counted, the `#[cfg(test)] mod tests` block is excluded) and keeps today's offenders in
+braces are counted; the `#[cfg(test)] mod tests` block and every file under a `tests/` folder,
+`ui/tests/` included, are test code and count nothing) and keeps today's offenders in
 `BUDGET_EXEMPT` with the line count they had when they were written down. The list only shrinks: an
 item that grows past its number fails the check, and so does an entry that is now under the budget —
 the `PENDING` mechanism `tests/source_language.rs` uses. The rule is part of `AGENTS.md` §3.
@@ -263,6 +265,23 @@ writes the viewer back without a move. The window is identical — the frame tes
 edits and the 192 `#[test]` functions are untouched. `cargo test` 367 + 3, clippy clean, `check.sh`
 175 / 0, `rust-analyzer diagnostics` 0 errors. Step 4 of six is closed; the screens (step 5) are
 next.
+
+**After M27.6, step 6i (2026-11-30).** The test module left `ui/app/` for `ui/tests/`, one file per
+screen: `mod.rs` (1 820 lines) is the harness — `window_frame`, `window_layout`, `dialog_parts`,
+`strict_overlap`, the shape collectors, the event builders and the builders of rows, albums,
+settings and calendars — and next to it `shell.rs` (1 262), `grid.rs` (1 035), `albums.rs` (954),
+`faces.rs` (753), `inspector.rs` (669), `viewer.rs` (594), `calendar.rs` (592), `settings.rs` (550),
+`integrity.rs` (474), `folders.rs` (467), `library.rs` (428), `layout.rs` (357), `dialogs.rs` (311),
+`dupes.rs` (282), `icons.rs` (261), `theme.rs` (216) and `trash.rs` (101). `app.rs` lost the test
+module and is **456** lines; every test path became `ui::tests::<screen>::*`, all 192 `#[test]`
+functions and 9 `#[ignore]` measurements are unchanged, and the only edits inside a test body were
+three `super::faces` names, now `super::face_pass` because the harness imports `crate::faces` as
+`face_pass` — `mod faces` is the screen's test file. The `include_str!` paths stayed valid: the
+folder is at the same depth as `ui/app/` was. `budget.awk` and
+`tests/source_language.rs` now treat a file under a `tests/` folder like `tests.rs`: test code from
+the first line, outside the production budget and free to compare Russian data. The window is
+identical: `cargo test` 367 + 3, clippy clean, `check.sh` 261 / 0, `rust-analyzer diagnostics` 0
+errors. M27.6 is closed.
 
 ## Indexing flow
 
