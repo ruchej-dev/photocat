@@ -153,6 +153,9 @@ maintainer needs. A release takes the `[Unreleased]` section, gives it a version
   written beside its target as `<name>.part` and renamed into place, so a crash or a power cut leaves
   whole files instead of half-written ones; the next pass clears the leftovers and rebuilds a preview
   that is gone [M29.5].
+- The sizes in “Settings → Storage” are measured when the pane opens and thrown away by the end of a
+  pass: no press, and “Database” and “Database file” no longer name two different numbers for the
+  same file [M31.4].
 
 ### Fixed
 - The built-in player opens AVI and MPEG-TS videos, draws 4:2:2 and RGB frames (MJPEG from pocket

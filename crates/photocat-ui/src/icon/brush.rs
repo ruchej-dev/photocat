@@ -173,7 +173,6 @@ impl<'a> Brush<'a> {
             Icon::Inventory => self.icon_inventory(),
             Icon::Terminal => self.icon_terminal(),
             Icon::AutoAwesome => self.icon_auto_awesome(),
-            Icon::Calculate => self.icon_calculate(),
             Icon::Cleaning => self.icon_cleaning(),
             Icon::Play => self.icon_play(),
             Icon::Pause => self.icon_pause(),

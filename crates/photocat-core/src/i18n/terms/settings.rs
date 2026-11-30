@@ -209,7 +209,6 @@ pub const TERMS: &[(&str, &str)] = &[
     ("DB", "БД"),
     ("Cache", "Кэш"),
     ("Models", "Модели"),
-    ("Compute the used space", "Посчитать занятое место"),
     ("Database:", "База данных:"),
     ("Previews:", "Превью:"),
     ("Face crops:", "Кропы лиц:"),

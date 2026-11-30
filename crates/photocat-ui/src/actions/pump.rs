@@ -148,16 +148,19 @@ impl App {
                     self.compact_progress = None;
                     match res {
                         Ok(c) => {
-                            self.db_space = Some(c.after);
+                            let after = c.after;
                             self.status = i18n::fill(
                                 lang,
                                 "database compacted: {} → {}",
                                 &[
                                     db::human_in(lang, c.before.file_bytes as i64),
-                                    db::human_in(lang, c.after.file_bytes as i64),
+                                    db::human_in(lang, after.file_bytes as i64),
                                 ],
                             );
                             self.reload();
+                            // The reload drops the facts of the file (M31.4); the pass that just
+                            // measured them puts its own answer back, so the pane needs no read.
+                            self.db_space = Some(after);
                         }
                         Err(e) => {
                             self.fail(i18n::fill(

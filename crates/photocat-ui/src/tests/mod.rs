@@ -1550,7 +1550,6 @@ fn all_icons() -> Vec<Icon> {
         Inventory,
         Terminal,
         AutoAwesome,
-        Calculate,
         Cleaning,
         Prev,
         Next,

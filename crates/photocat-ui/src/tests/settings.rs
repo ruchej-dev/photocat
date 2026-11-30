@@ -70,7 +70,6 @@ fn english_translates_the_settings_panes() {
         "Cache",
         "Models",
         "People",
-        "Compute the used space",
         "Cleaning the cache and the index",
         "Clear the previews…",
         "Database file:",
@@ -197,6 +196,84 @@ fn english_translates_the_emptying_confirmation() {
         // The frame is read only: the confirmation is cleared, nothing is deleted.
         app.storage_confirm = None;
     }
+}
+
+/// M31.4: the used space is measured when the pane opens, by no press of the owner, and the end
+/// of a pass throws the numbers away — a size is never shown as the current one while it is not.
+/// The two rows of the database carry one measurement, so “Database” and “Database file” cannot
+/// disagree about the same file.
+#[test]
+fn the_storage_pane_measures_when_it_opens_and_forgets_at_the_end_of_a_pass() {
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let path = std::env::temp_dir().join(format!(
+        "photocat-storage-sizes-{}-{stamp}.db",
+        std::process::id()
+    ));
+    {
+        let c = db::open(&path).unwrap();
+        c.execute_batch("CREATE TABLE junk(id INTEGER PRIMARY KEY, data BLOB)")
+            .unwrap();
+        c.execute(
+            "INSERT INTO junk(id, data) VALUES (1, ?1)",
+            rusqlite::params![vec![7u8; 64 * 1024]],
+        )
+        .unwrap();
+        c.execute_batch("PRAGMA wal_checkpoint(TRUNCATE)").unwrap();
+    }
+    let mut app = App::new(path.clone());
+    app.settings.lang = i18n::Lang::En;
+    app.settings.models_dir = std::env::temp_dir().join("photocat-test-models-never-downloaded");
+    let ctx = egui::Context::default();
+    let texts = settings_frame(&mut app, &ctx, SettingsTab::Storage);
+    assert!(
+        !texts.iter().any(|t| t == "Compute the used space"),
+        "the pane still waits for a press: {texts:?}"
+    );
+    let usage = app
+        .storage_usage
+        .clone()
+        .expect("the pane did not measure the used space on open");
+    let space = app.db_space.expect("the pane did not read the file's facts");
+    assert_eq!(
+        usage.db_bytes, space.file_bytes,
+        "the two rows of the database read two measurements: {usage:?} against {space:?}"
+    );
+    for want in ["Database:", "Previews:", "Face crops:", "Models:", "Whole cache:"] {
+        assert!(
+            texts.iter().any(|t| t == want),
+            "missing “{want}” in the storage pane: {texts:?}"
+        );
+    }
+
+    // A pass that ends invalidates what was measured — here the compaction, which reports its own
+    // `after` so the pane needs no second read.
+    let (tx, rx) = std::sync::mpsc::channel();
+    app.compact_rx = Some(rx);
+    app.compact_progress = Some(std::sync::Arc::new(db::Progress::default()));
+    let after = db::DbSpace {
+        file_bytes: space.file_bytes + 4096,
+        free_bytes: 0,
+    };
+    tx.send(Ok(db::Compaction {
+        before: space,
+        after,
+    }))
+    .unwrap();
+    app.pump_passes(&ctx);
+    assert!(app.compact_rx.is_none(), "the compaction did not end");
+    assert!(
+        app.storage_usage.is_none(),
+        "the end of a pass kept the measured sizes: {:?}",
+        app.storage_usage
+    );
+    assert_eq!(
+        app.db_space.map(|s| s.file_bytes),
+        Some(after.file_bytes),
+        "the pane would read the file again although the pass measured it"
+    );
 }
 
 /// M26.8: the storage pane shows the size of the database file and the free share before the
@@ -338,6 +415,14 @@ fn settings_measurement() {
     let mut app = App::new(std::path::PathBuf::from(path));
     let n = app.items.len();
     assert!(n > 100, "{n} files in the index — that is not the corpus");
+    // M31.4: what the pane pays for measuring the used space when it opens, once per visit.
+    let facts = Instant::now();
+    let space = db::db_space(&app.db_path).unwrap_or_default();
+    let used = photocat_data::storage::usage(space.file_bytes, &app.settings.models_dir);
+    println!(
+        "used space on open: {:.1} ms — {used:?}, the file {space:?}",
+        facts.elapsed().as_secs_f32() * 1000.0
+    );
     app.settings_open = true;
     for section in SettingsTab::ALL {
         app.settings_tab = section;

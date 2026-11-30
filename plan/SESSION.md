@@ -72,9 +72,37 @@ counting 384; the next run finished with 1 846 indexed + 384 unchanged and no ma
 stayed at 61.8–67.7 s (59.6–65.7 s before). A second window on the same DB while a run goes sees the
 mark of that run — only the run itself knows it is alive.
 
-## Next: M29.7 — the guard test: the archive is only read
+## M31.4 — the sizes in “Storage” stop being stale (done 2026-11-30)
 
-A test indexes a tree, records every path, size, mtime and sha256, then runs the whole app pass set
-(index, embed with a stub, ocr with a stub, faces with a stub) and asserts the tree is identical; the
-same with `SIGKILL` at a random point, which asserts the same and leaves no `.tmp`/`.part` behind.
-`check.sh` keeps the static rule and names this test as its dynamic half.
+Taken first from § M31 because it is the one task of the milestone that touches no schema: § M31.1
+needs `runs` and a schema bump, this one is a cache with a wrong lifetime.
+
+**The defect.** “Settings → Storage” kept the used space in `App::storage_usage` until the owner
+pressed “Compute the used space” again, so after a pass it showed sizes of an earlier minute — and
+“Database:” (a number from that press) sat over “Database file:” (a number of this frame), which is
+why the two rows of the same file could name 63.7 and 380.5 MiB.
+
+**What was done.** `storage::usage` takes `db_bytes` — the number `db::db_space` gave — instead of
+reading the file a second time, so the two rows cannot disagree by construction. `settings_storage`
+measures the file's facts and the four folder walks on the frame that opens the section; the button
+and the `Calculate` icon it used left the pane, the table and the icon set. `App::reload()` — the end
+of every pass, a cleaning, another catalogue — drops both cached values, and the compaction pump
+restores its own `after` after the reload, so the pane needs no second read.
+
+**Measured** (this machine's corpus cache, 5 111 files: 2 556 previews, 2 506 face crops, 24 model
+files; release, `settings_measurement`): **13.0 ms** a visit and **2.5 µs a file**, both database rows
+**30 793 728 B**, 2.6 MiB of free pages. On the owner's archive ≈46 000 previews and ~50 000 face
+crops resolve to 0.2–0.3 s once per opening.
+
+**Checks.** `cargo test` **424 passed, 0 failed, 23 ignored** (+1: the pane measures with no press,
+the two rows are equal, the end of a compaction empties `storage_usage` and keeps its own `after`);
+clippy clean; `source_language` 3; `check.sh` 47 checks / 0 violations — the first run failed §3
+because the new test deleted its temporary database, and the test now leaves it like its neighbours;
+`rust-analyzer diagnostics .` 0 errors.
+
+## Next: M31.1 — the `runs` table
+
+A finished pass writes one row (`kind`, `root`, totals, `errors`, `bytes`, `seconds`, the phases as
+JSON, the outcome and the language) in the same transaction as its last batch, and the table keeps
+the last 200 rows. This is the only task of § M31 that bumps the schema — 11 is taken by M36.1, so it goes
+to 12 — and the one that touches every pass.

@@ -87,7 +87,6 @@ pub(crate) enum Icon {
     Inventory,
     Terminal,
     AutoAwesome,
-    Calculate,
     Cleaning,
     // The player.
     Prev,

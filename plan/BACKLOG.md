@@ -3808,7 +3808,7 @@ which is M32.3.
 
 ---
 
-## M31 — the pass report: what was done, how long it took, how fast (planned 2026-11-30)
+## M31 — the pass report: what was done, how long it took, how fast (planned 2026-11-30; M31.4 done 2026-11-30, the one task here that needs no schema)
 
 **Goal.** Every pass leaves one row and one screen: what ran, over what, how many files, how many
 bytes, how many seconds, what failed, and where the time went. “Very long” becomes a number the owner
@@ -3820,7 +3820,7 @@ can compare between two runs.
 **M31.1 — the `runs` table.**
 **Goal.** A finished pass is written down once, by the pass itself.
 **Acceptance criteria.**
-1. Schema 11: `runs(id, kind, root, media, threads, total, done, skipped, errors, bytes, seconds,
+1. Schema 12 (11 is taken by M36.1's rewrite of the prefixed paths): `runs(id, kind, root, media, threads, total, done, skipped, errors, bytes, seconds,
 phases, outcome, started_at, finished_at, detail, lang)`, `outcome ∈ done|stopped|interrupted|failed`.
 2. `phases` holds the per-step time of the pass (the walk, photos, videos, the writer) as JSON.
 3. Every pass writes its row: `index`, `embed`, `retag`, `ocr`, `faces`, `recluster`, `trash`,
@@ -3853,13 +3853,19 @@ a 200-character path.
 3. Measured on the corpus: the same sentence as the CLI prints, byte for byte.
 **Files.** `crates/photocat-ui/src/shell/status_bar.rs`, `crates/photocat-ui/src/app.rs`.
 
-**M31.4 — the sizes in “Storage” stop being stale.**
+**M31.4 — the sizes in “Storage” stop being stale. ✅ (done 2026-11-30)**
 **Goal.** A cached number is never shown as the current one.
 **Acceptance criteria.**
-1. `storage_usage` is dropped on `reload()` and after every pass ends; the pane recomputes on open.
-2. The pane's database size comes from the same measurement as “Database file”, so the two rows
+1. ✅ `storage_usage` is dropped on `reload()` and after every pass ends; the pane recomputes on open.
+2. ✅ The pane's database size comes from the same measurement as “Database file”, so the two rows
 cannot disagree (today “Database: 63.7 MiB” and “Database file: 380.5 MiB” were the same file).
-3. A frame test asserts that a pass's end invalidates the cached usage.
+3. ✅ A frame test asserts that a pass's end invalidates the cached usage.
+**Done.** `settings_storage` measures the file's facts and the four folder walks on the frame that
+opens the section (`storage::usage(db_bytes, models_dir)` takes the one number `db::db_space` gave,
+so “Database” and “Database file” are the same bytes), the “Compute the used space” button and its
+icon leave the pane, and `reload()` — the end of a pass, a cleaning, another catalogue — throws the
+numbers away; the compaction pass puts its own `after` back, so the pane needs no read. Measured on
+the corpus cache (5 111 files): **13.0 ms** a visit, 2.5 µs a file.
 **Files.** `crates/photocat-ui/src/app.rs`, `crates/photocat-ui/src/dialogs/settings*`,
 `crates/photocat-data/src/storage.rs`.
 

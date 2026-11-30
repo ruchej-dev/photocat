@@ -153,6 +153,21 @@ impl App {
 
     pub(crate) fn settings_storage(&mut self, ui: &mut egui::Ui) {
         let lang = self.settings.lang;
+        // M31.4: the numbers are measured when the pane opens and thrown away by the next reload
+        // (the end of a pass, a cleaning, another catalogue), so a size that has moved is never
+        // shown as the current one. The database is read once and the same number feeds both its
+        // rows below — “Database” and “Database file” could disagree only because each was read
+        // at its own moment. While the file is rebuilt it is not read at all (M26.8).
+        if self.compact_rx.is_none() {
+            if self.db_space.is_none() {
+                self.db_space = db::db_space(&self.db_path).ok();
+            }
+            if self.storage_usage.is_none() {
+                let space = self.db_space.unwrap_or_default();
+                self.storage_usage =
+                    Some(storage::usage(space.file_bytes, &self.settings.models_dir));
+            }
+        }
         let bytes: i64 = self.items.iter().map(|r| r.size).sum();
         let trashed = self.trash_items.len();
         let index = i18n::fill(
@@ -192,11 +207,6 @@ impl App {
             ),
         );
         ui.add_space(8.0);
-        if word_button(ui, Icon::Calculate, t(lang, "Compute the used space")).clicked() {
-            self.storage_usage = Some(storage::usage(&self.db_path, &self.settings.models_dir));
-            // The same press refreshes the facts of the file itself (M26.8).
-            self.db_space = None;
-        }
         if let Some(u) = &self.storage_usage {
             stat_row(ui, t(lang, "Database:"), &db::human_in(lang, u.db_bytes as i64));
             stat_row(ui, t(lang, "Previews:"), &db::human_in(lang, u.thumbs_bytes as i64));
@@ -205,11 +215,6 @@ impl App {
             stat_row(ui, t(lang, "Whole cache:"), &db::human_in(lang, u.total_bytes as i64));
         }
         ui.add_space(8.0);
-        // M26.8: the free pages inside the file are the facts before the press — the button is
-        // disabled when there is nothing to reclaim, so it never pretends to do work.
-        if self.db_space.is_none() && self.compact_rx.is_none() {
-            self.db_space = db::db_space(&self.db_path).ok();
-        }
         let space = self.db_space.unwrap_or_default();
         let facts = if space.file_bytes == 0 {
             t(lang, "the database is not created yet").to_string()

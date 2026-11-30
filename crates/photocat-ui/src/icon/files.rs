@@ -184,19 +184,6 @@ impl Brush<'_> {
 
 
 impl Brush<'_> {
-    pub(super) fn icon_calculate(&self) {
-        self.boxed(-0.7, -0.95, 0.7, 0.95);
-        self.line(self.pt(-0.7, -0.4), self.pt(0.7, -0.4));
-        for y in [0.0, 0.45] {
-            for x in [-0.35, 0.0, 0.35] {
-                self.disc(x, y, 0.13);
-            }
-        }
-    }
-}
-
-
-impl Brush<'_> {
     pub(super) fn icon_cleaning(&self) {
         self.line(self.pt(0.9, -0.9), self.pt(0.15, -0.15));
         self.fill(vec![

@@ -52,9 +52,10 @@ pub fn dir_size(dir: &Path) -> (usize, u64) {
     (files, bytes)
 }
 
-pub fn usage(db_path: &Path, models_dir: &Path) -> Usage {
+/// The used space. `db_bytes` is the size of the database file as "Settings → Storage" measures
+/// it once for both of its rows (M31.4), so "Database" and "Database file" cannot disagree.
+pub fn usage(db_bytes: u64, models_dir: &Path) -> Usage {
     let cache = db::cache_dir();
-    let db_bytes = std::fs::metadata(db_path).map(|m| m.len()).unwrap_or(0);
     let (_, thumbs_bytes) = dir_size(&cache.join("thumbs"));
     let (_, faces_bytes) = dir_size(&cache.join("faces"));
     let (_, models_bytes) = dir_size(models_dir);

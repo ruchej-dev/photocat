@@ -134,8 +134,11 @@ impl App {
         });
         if self.settings_tab != tab {
             self.settings_tab = tab;
-            // The facts of the database file are read once per visit to "Storage" (M26.8).
+            // The sizes and the facts of the database file are measured once per visit to
+            // "Storage" (M26.8, M31.4): a second visit measures again rather than showing the
+            // numbers of the first.
             self.db_space = None;
+            self.storage_usage = None;
         }
         if close
             || resp.backdrop_response.clicked()
@@ -143,6 +146,7 @@ impl App {
         {
             self.settings_open = false;
             self.db_space = None;
+            self.storage_usage = None;
         }
     }
 

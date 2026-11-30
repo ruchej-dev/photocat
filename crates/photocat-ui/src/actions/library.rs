@@ -35,6 +35,11 @@ struct Loaded {
 
 impl App {
     pub(crate) fn reload(&mut self) {
+        // The sizes of “Settings → Storage” are measured when the pane opens and never kept
+        // across a change of the rows (M31.4): a pass that ended, a cleaning or a switch of the
+        // catalogue moved them, so the cached numbers leave with the rows they described.
+        self.storage_usage = None;
+        self.db_space = None;
         // While the database is rebuilt the window must not read it (M26.8): `VACUUM` needs the
         // file to itself. The pass reloads once at its end, so nothing is lost by waiting.
         if self.compact_rx.is_some() {
