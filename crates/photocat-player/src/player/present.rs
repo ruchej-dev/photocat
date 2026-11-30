@@ -24,6 +24,8 @@ pub(super) struct Shared {
     pub(super) playing: AtomicBool,
     pub(super) finished: AtomicBool,
     pub(super) audio: AtomicBool,
+    /// The file carries a sound track, whether or not its format is supported (M37.5).
+    pub(super) audio_track: AtomicBool,
     /// The sound stutters: the decoder cannot keep the sound card fed.
     pub(super) audio_lag: AtomicBool,
 }
@@ -38,6 +40,7 @@ impl Shared {
             playing: AtomicBool::new(false),
             finished: AtomicBool::new(false),
             audio: AtomicBool::new(false),
+            audio_track: AtomicBool::new(false),
             audio_lag: AtomicBool::new(false),
         }
     }
@@ -135,7 +138,6 @@ pub(super) fn present_loop(
     let mut epoch = 0u64;
     // A frame already converted to RGBA and waiting for its time.
     let mut ready: Option<(f64, VideoFrame)> = None;
-    let mut starving = 0u32;
     // Catching up is expensive (a decode from a key frame), so not more than once in 1.5 s.
     let mut last_catch_up: Option<Instant> = None;
     // If catching up was needed twice in 4 s, the decoder cannot keep up with the sound:
@@ -274,17 +276,6 @@ pub(super) fn present_loop(
             }
         }
         if pts > now + EARLY_S {
-            // Is the sound starving? Counted, but not more than once in 60 ticks.
-            if clock.playing() && clock.started.load(Ordering::Relaxed) {
-                if ring.healthy(clock.rate()) {
-                    starving = 0;
-                } else {
-                    starving += 1;
-                    if starving == 60 {
-                        shared.audio_lag.store(true, Ordering::Relaxed);
-                    }
-                }
-            }
             std::thread::sleep(TICK);
             continue;
         }

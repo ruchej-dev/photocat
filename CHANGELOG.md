@@ -158,6 +158,9 @@ maintainer needs. A release takes the `[Unreleased]` section, gives it a version
 - The built-in player opens AVI and MPEG-TS videos, draws 4:2:2 and RGB frames (MJPEG from pocket
   cameras showed a black window), and refuses a frame format it cannot draw by name instead of
   showing nothing [M37.1–M37.3]
+- Videos of old cameras and phones play with their sound (8-bit PCM in AVI, G.711 in a `.MOV`), at
+  their own speed (an AVI had no timestamps and went by in a second) and with a 20 ms sound buffer
+  instead of a ten-second one [M37.5]
 - Saving a name, a tag or a decision on a duplicate during indexing no longer fails with “database
   is locked”: the index commits in batches and gives the lock back within a second, and a power cut
   now costs the batch being written instead of the whole run [M29.1].

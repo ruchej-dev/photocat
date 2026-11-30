@@ -35,6 +35,7 @@
 //! drop rule; this module is the `Player` facade and the `play` command.
 
 mod audio;
+mod audio_codec;
 mod decode;
 mod demux;
 mod present;
@@ -123,7 +124,15 @@ impl Player {
         let frames = Arc::new(FrameQueue::new(3));
         let mut threads = Vec::new();
 
-        if opts.audio && media.audio.is_some() {
+        // The sound plays only when a decoder for its format exists: the demuxers of the
+        // `rff` family leave an AVI's 8-bit PCM or a QuickTime `ulaw` as `CodecId::None`, and
+        // the old code started a thread anyway and said "with sound" while nothing played.
+        let audio_track = media.audio.is_some();
+        let audio_decoder = audio_track
+            && opts.audio
+            && media.audio.as_ref().map(|s| make_decoder(s).is_ok()).unwrap_or(false);
+        shared.audio_track.store(audio_track, Ordering::Relaxed);
+        if audio_decoder {
             let (p, s, r, c, ctl, v) = (
                 path.to_path_buf(),
                 shared.clone(),
@@ -230,6 +239,12 @@ impl Player {
 
     pub fn has_audio(&self) -> bool {
         self.shared.audio.load(Ordering::Relaxed)
+    }
+
+    /// The file carries a sound track, whether or not its format is supported: the interface
+    /// tells "without sound" from "the sound format is not supported" (M37.5).
+    pub fn has_audio_track(&self) -> bool {
+        self.shared.audio_track.load(Ordering::Relaxed)
     }
 
     /// The sound stutters: the decoder cannot keep up.

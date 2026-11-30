@@ -169,6 +169,10 @@ pub const TERMS: &[(&str, &str)] = &[
     (" (with sound)", " (со звуком)"),
     (" (without sound)", " (без звука)"),
     (
+        " (without sound: this sound format is not supported)",
+        " (без звука: этот формат звука не поддерживается)",
+    ),
+    (
         "the built-in player could not open it: {}",
         "встроенный плеер не смог открыть: {}",
     ),

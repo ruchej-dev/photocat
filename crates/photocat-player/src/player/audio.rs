@@ -126,7 +126,12 @@ fn open_output(
     let cfg = supported
         .into_iter()
         .find(|c| c.sample_format() == cpal::SampleFormat::F32)?;
-    let config = cfg.config();
+    let mut config = cfg.config();
+    // A device that is handed `BufferSize::Default` may choose a buffer of seconds: the first
+    // callback then swallows the whole ring, the clock jumps and "Stop" waits for the buffer to
+    // play out. 20 ms is what a sound card of the 2000s asked for and what a player wants (M37.5).
+    let rate = config.sample_rate.max(1);
+    config.buffer_size = cpal::BufferSize::Fixed((rate / 50).clamp(64, 4096));
     let channels = config.channels.max(1) as usize;
 
     let (r, c, v) = (ring.clone(), clock.clone(), volume.clone());
@@ -156,16 +161,19 @@ fn open_output(
     };
 
     let err_clock = clock.clone();
+    let errors = move |_e| {
+        // The device went away: the video continues on the wall clock.
+        err_clock.state.store(2, Ordering::Relaxed);
+    };
     let stream = device
-        .build_output_stream::<f32, _, _>(
-            config,
-            cb,
-            move |_e| {
-                // The device went away: the video continues on the wall clock.
-                err_clock.state.store(2, Ordering::Relaxed);
-            },
-            None,
-        )
+        .build_output_stream::<f32, _, _>(config, cb.clone(), errors.clone(), None)
+        .or_else(|_| {
+            // A device that refuses a fixed size keeps its own; the sound matters more than the
+            // buffer it arrives in.
+            let mut c = config;
+            c.buffer_size = cpal::BufferSize::Default;
+            device.build_output_stream::<f32, _, _>(c, cb, errors, None)
+        })
         .ok()?;
     stream.play().ok()?;
     Some((stream, config.sample_rate, channels))

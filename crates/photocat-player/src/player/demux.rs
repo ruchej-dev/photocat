@@ -1,7 +1,8 @@
 //! The container: opening a file, its streams and the packets of one stream.
 
 use anyhow::{Context, Result};
-use rff_core::{MediaType, Packet};
+use super::audio_codec;
+use rff_core::{CodecId, MediaType, Packet};
 use rff_format::{Demuxer, FormatRegistry, Stream};
 use std::path::Path;
 
@@ -40,11 +41,10 @@ impl Media {
                 reg.open_demuxer(name, Box::new(f))
             })
             .with_context(|| format!("cannot parse the container {}", path.display()))?;
-        let streams = demuxer
+        let mut streams = demuxer
             .read_header()
             .with_context(|| format!("the container has no header: {}", path.display()))?;
-        let video = streams.iter().find(|s| s.media_type == MediaType::Video).cloned();
-        let audio = streams.iter().find(|s| s.media_type == MediaType::Audio).cloned();
+        let (video, audio) = pick_streams(&mut streams, path, name);
         if video.is_none() && audio.is_none() {
             anyhow::bail!("the file has neither video nor sound: {}", path.display());
         }
@@ -68,6 +68,49 @@ impl Media {
             .or_else(|| self.audio.as_ref().map(of).filter(|d| *d > 0.0))
             .unwrap_or(0.0)
     }
+}
+
+/// The streams the player will use, with the two facts an old container records and the `rff`
+/// demuxers drop (M37.5): the audio format of AVI's 8-bit PCM and QuickTime's G.711, and the
+/// length of an AVI, which reports neither a duration nor a frame count.
+fn pick_streams(streams: &mut [Stream], path: &Path, format: &str) -> (Option<Stream>, Option<Stream>) {
+    let avi = (format == "avi").then(|| audio_codec::avi_header(path)).flatten();
+    let mut audio_seen = 0usize;
+    for s in streams.iter_mut() {
+        match s.media_type {
+            MediaType::Video => {
+                // `time_base` of an AVI is one frame, so the frame count is the duration in ticks.
+                if let Some(h) = &avi
+                    && s.duration.is_none()
+                    && h.total_frames > 0
+                {
+                    s.duration = Some(h.total_frames as i64);
+                }
+            }
+            MediaType::Audio => {
+                let i = audio_seen;
+                audio_seen += 1;
+                if s.codec_id != CodecId::None {
+                    continue;
+                }
+                let known = s
+                    .codec_tag
+                    .and_then(audio_codec::from_fourcc)
+                    .or_else(|| {
+                        let (tag, bits) = *avi.as_ref()?.audio.get(i)?;
+                        audio_codec::from_wave_tag(tag, bits)
+                    });
+                if let Some((id, sample_format)) = known {
+                    s.codec_id = id;
+                    s.sample_format = s.sample_format.or(sample_format);
+                }
+            }
+            _ => {}
+        }
+    }
+    let video = streams.iter().find(|s| s.media_type == MediaType::Video).cloned();
+    let audio = streams.iter().find(|s| s.media_type == MediaType::Audio).cloned();
+    (video, audio)
 }
 
 pub(super) fn format_registry() -> FormatRegistry {

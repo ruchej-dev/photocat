@@ -188,8 +188,12 @@ impl App {
                     "{}: {}{}",
                     t(lang, "video"),
                     f.path,
+                    // Three states, not two (M37.5): the sound plays, the file has no sound
+                    // track, or the track is there and its format is out of scope.
                     if p.has_audio() {
                         t(lang, " (with sound)")
+                    } else if p.has_audio_track() {
+                        t(lang, " (without sound: this sound format is not supported)")
                     } else {
                         t(lang, " (without sound)")
                     }

@@ -1842,6 +1842,28 @@ ffmpeg's decode by at most 4 of 255 per channel (the mean R/G/B matches). `Ли�
 executable under Wine: the stutter reported there is the decode/presentation headroom, not these
 containers, and M37.4 collects the numbers on the owner's machine before anything is changed for it.
 
+**The sound of the same files (M37.5).** `rff-format-avi` reads a stream's `wFormatTag` but keeps
+only 16-bit PCM and 32-bit float, and `rff-format-mp4` maps the QuickTime PCM entries but not G.711:
+both leave `CodecId::None`, and the player started a thread anyway, said “with sound” and played
+nothing. `player/audio_codec.rs` reads the one field those demuxers drop — the AVI's `strf`
+`wFormatTag`/`wBitsPerSample` and the QuickTime sample-entry fourcc — and only when the codec is
+unknown, so an 8-bit PCM AVI and a µ-law `.MOV` (both 8 kHz, both from the owner's archive) decode and
+play. `has_audio()` now means “a decoder exists”, and `has_audio_track()` tells the interface which of
+“no sound track” and “the sound format is out of scope” it is.
+
+**Two more things the same test turned up.** An AVI carries **no timestamps at all** and its
+`time_base` is one frame: every packet was presented at zero and a ten-second file went by in a
+second. The decoder now counts packets and uses that counter as the clock, and seeks by dropping
+packets when the container has no sample index. The sound card was asked for `BufferSize::Default`,
+and a PipeWire device answered with a buffer of **ten seconds**: the first callback swallowed the whole
+ring, `played` jumped to the end and the sound arrived in bursts. 20 ms is asked for now (a size the
+device refuses falls back to its own), and the played counter then grows at exactly the device rate —
+measured 24 000 samples per 0.5 s at 48 kHz. The “the sound is off: the decoder cannot keep up”
+warning no longer appears on its own: it is set only when the presentation actually turns the sound
+off, after two catch-ups, because the old heuristic fired during the first 300 ms of every file while
+the device was still opening.
+
 **Forbids:** a frame format silently dropped; a container the indexer accepts that the player cannot
 open; pulling an ffmpeg binary in as the default player (ADR 0030 stands); guessing the range of an
-untagged stream by luma statistics instead of the codec's own convention.
+untagged stream by luma statistics instead of the codec's own convention; starting the audio thread
+when no decoder for its format exists; a stream with no timestamps presented without a counter.

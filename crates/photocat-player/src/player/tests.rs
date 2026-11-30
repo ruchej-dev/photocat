@@ -354,3 +354,4 @@ fn the_reason_names_the_frame_format() {
     f.format = PixelFormat::Yuv422p10;
     assert_eq!(frame_error(&f), "the frame format yuv422p10le is not supported");
 }
+

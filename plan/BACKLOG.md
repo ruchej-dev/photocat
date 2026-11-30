@@ -4397,7 +4397,7 @@ folders only); touching originals — §1 of `AGENTS.md` stands.
 
 ---
 
-## M37 — video the archive holds but the player does not play (M37.1–M37.3 done 2026-11-30, M37.4 planned)
+## M37 — video the archive holds but the player does not play (M37.1–M37.3, M37.5 done 2026-11-30; M37.4 planned)
 
 **Goal.** Every video the indexer accepts either plays in the built-in player or is refused with a
 reason the owner can read; a black window is never one of the outcomes.
@@ -4448,6 +4448,25 @@ in `to_rgba`) gave 588/588 and 300/300 converted frames and a correct picture; i
 2. The counter of converted frames is visible in `play --decode-only` (it already is) and a test
    asserts a refusal rather than a silent run of the whole file.
 3. `docs/ARCHITECTURE.md` § codecs says which formats are promised and what happens to the rest.
+
+**M37.5 — the sound and the clock of the same files. ✅ (done 2026-11-30, from the owner's second report)**
+**Goal.** A file that opens also plays: at its own speed, with its own sound, and says so when the
+sound's format is out of scope.
+**Acceptance criteria.**
+1. A container with no packet timestamps plays at the right speed: `video_loop` counts packets and
+   uses the counter as the clock; the length of an AVI comes from its header's frame count.
+2. An audio format the `rff` demuxers drop (AVI 8-bit PCM, QuickTime `ulaw`/`alaw`) is read from the
+   container header by `player/audio_codec.rs`, and only when the codec is unknown.
+3. `has_audio()` is “a decoder exists”: no audio thread is started without one, and the viewer says
+   “without sound: this sound format is not supported” instead of “with sound” over silence.
+4. The sound card is asked for a 20 ms buffer; the device's default is the fallback.
+5. The “cannot keep up” warning is set only when the presentation actually turns the sound off.
+6. Measured on the owner's files: the AVI 10.0 s at 29.1 fps for a 30 fps source (was 11 s of wall
+   time and PTS 0), the MOV 15.0 fps with a real G.711 decoder, `played` growing 24 000 samples per
+   0.5 s at 48 kHz.
+
+**Files.** `crates/photocat-player/src/player/{audio,audio_codec,decode,demux,present,mod}.rs`,
+`crates/photocat-ui/src/screens/viewer_media.rs`, `crates/photocat-core/src/i18n/terms/inspector.rs`.
 
 **M37.4 — the numbers on the owner's Windows, and the frame path they judge.**
 **Goal.** “Slow” becomes a number with a side: decoding, conversion or drawing.

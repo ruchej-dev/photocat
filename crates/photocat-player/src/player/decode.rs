@@ -107,6 +107,12 @@ pub(super) fn video_loop(
     let mut epoch = 0u64;
     let mut video_epoch = 0u64;
     let mut done = false;
+    // A container of the 2000s (AVI) puts no timestamps on its packets at all, and its time base
+    // is one frame: the packet counter is the clock. Without it every frame landed at zero and
+    // the player showed a whole file in a second (M37.5).
+    let mut tick = 0i64;
+    // No sample index (AVI): a seek is a walk over the packets we drop instead of decode.
+    let mut skip_before = i64::MIN;
 
     while !control.stop.load(Ordering::Relaxed) {
         let e = control.seek_epoch.load(Ordering::Relaxed);
@@ -135,8 +141,8 @@ pub(super) fn video_loop(
                     None
                 }
             };
+            let tb = stream.time_base.as_f64();
             if let Some(idx) = media.demuxer.sample_index() {
-                let tb = stream.time_base.as_f64();
                 let pts = (target / tb) as i64;
                 let start = idx.sync_at_or_before(stream.index, pts).unwrap_or(0);
                 source = Source::Index {
@@ -148,7 +154,12 @@ pub(super) fn video_loop(
                 };
             } else {
                 source = Source::Stream;
+                skip_before = (target / tb).round() as i64;
             }
+            tick = match &source {
+                Source::Index { v, .. } => *v as i64,
+                Source::Stream => 0,
+            };
             continue;
         }
         if done || frames.len() >= frames.cap {
@@ -157,6 +168,11 @@ pub(super) fn video_loop(
         }
         match next_for(&mut media, &mut source, Kind::Video) {
             Some(pkt) => {
+                let tick_now = pkt.pts.unwrap_or(tick);
+                tick += 1;
+                if tick_now < skip_before {
+                    continue;
+                }
                 let Some(dec) = decoder.as_mut() else {
                     done = true;
                     continue;
@@ -166,10 +182,10 @@ pub(super) fn video_loop(
                 }
                 let tb = stream.time_base.as_f64();
                 while let Ok(Frame::Video(mut f)) = dec.receive_frame() {
-                    // A still-picture decoder (MJPEG) carries no timestamp of its own: the
-                    // packet's PTS is the frame's, or every frame would land at zero.
+                    // A still-picture decoder (MJPEG) carries no timestamp of its own, and an
+                    // AVI has none on its packets either: the counter stands in.
                     if f.pts.is_none() {
-                        f.pts = pkt.pts;
+                        f.pts = Some(tick_now);
                     }
                     let pts = f.pts.map(|p| p as f64 * tb).unwrap_or(0.0);
                     frames.push(pts, f);
