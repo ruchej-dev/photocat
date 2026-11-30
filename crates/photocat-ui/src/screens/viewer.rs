@@ -255,7 +255,7 @@ impl App {
             .find(|r| r.id == id)
             .cloned()
         else {
-            self.status = t(lang, "file not found in the index — viewer closed").into();
+            self.fail(t(lang, "file not found in the index — viewer closed").to_string());
             return;
         };
         let media = self.viewer_load(ctx, &v, id, &f);
@@ -470,7 +470,7 @@ impl App {
                         f.path
                     )
                 }
-                Err(e) => self.status = format!("{}: {e:#}", t(lang, "cannot open")),
+                Err(e) => self.fail(format!("{}: {e:#}", t(lang, "cannot open"))),
             }
         }
         if let Some(p) = self.video.as_ref() {
@@ -505,7 +505,7 @@ impl App {
                         f.path
                     )
                 }
-                Err(e) => self.status = format!("{}: {e:#}", t(lang, "cannot open")),
+                Err(e) => self.fail(format!("{}: {e:#}", t(lang, "cannot open"))),
             }
         }
         if act.video_ffplay {
@@ -514,7 +514,7 @@ impl App {
                     self.video_child = Some(child);
                     self.status = t(lang, "ffplay in its own window").into();
                 }
-                Err(e) => self.status = format!("{}: {e:#}", t(lang, "ffplay did not start")),
+                Err(e) => self.fail(format!("{}: {e:#}", t(lang, "ffplay did not start"))),
             }
         }
         // The ←/→ buttons page after the drawing: the frame of the new file comes next frame.

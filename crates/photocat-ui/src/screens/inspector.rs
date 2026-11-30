@@ -177,17 +177,7 @@ impl App {
                 ))
                 .clicked()
             {
-                match db::mark_trashed(&self.db_path, id) {
-                    Ok(()) => {
-                        self.selected = None;
-                        self.reload();
-                        self.status =
-                            t(lang, "file moved to the app trash; untouched on disk").into();
-                    }
-                    Err(e) => {
-                        self.status = format!("{}: {e}", t(lang, "file not moved to the trash"))
-                    }
-                }
+                self.move_to_trash(id);
             }
         });
         ui.add_space(6.0);
@@ -426,7 +416,7 @@ impl App {
                             format!("{}: {n}", t(lang, "photo removed from the album"));
                     }
                     Err(e) => {
-                        self.status = format!("{}: {e}", t(lang, "cannot remove from the album"))
+                        self.fail(format!("{}: {e}", t(lang, "cannot remove from the album")))
                     }
                 }
             }

@@ -963,6 +963,149 @@ fn the_status_bar_names_the_running_pass() {
         texts.iter().any(|t| t == "ready for a check"),
         "the last status message is lost: {texts:?}"
     );
+    // M29.2: two slots. A pass that runs does not hide the message — both words are on the bar,
+    // and the message follows the pass word.
+    let (_tx3, rx3) = std::sync::mpsc::channel();
+    app.rx = Some(rx3);
+    let texts = window_frame(&mut app, &ctx);
+    assert!(
+        texts.iter().any(|t| t == "Indexing") && texts.iter().any(|t| t == "ready for a check"),
+        "the running pass hides the message: {texts:?}"
+    );
+}
+
+/// M29.2: a failed action keeps the danger tone in the status bar until the owner does something
+/// else or drops the message with its "×" — the end of a pass does not erase it.
+#[test]
+fn a_failure_keeps_its_tone_until_the_owner_answers_or_dismisses_it() {
+    let mut app = App::new(std::path::PathBuf::from("/tmp/photocat-test-status-tone.db"));
+    app.settings.lang = i18n::Lang::En;
+    let ctx = egui::Context::default();
+    let size = egui::vec2(1240.0, 840.0);
+    let _ = window_frame(&mut app, &ctx);
+    let reason = "the group name is not saved: file is locked";
+    app.fail(reason);
+    assert!(app.status_failed(), "the tone is not set");
+    // One slot: the failure is in `danger`, not in the quiet tone of a fact.
+    let formats = window_text_formats(&mut app, &ctx, size);
+    let (_, _, color) = formats
+        .iter()
+        .find(|(t, _, _)| t == reason)
+        .cloned()
+        .unwrap_or_else(|| panic!("no failure word: {formats:?}"));
+    assert_eq!(color, super::DARK.danger, "the failure is not in danger");
+    // Two slots: a running pass names itself and leaves the failure where it is.
+    let (tx, rx) = std::sync::mpsc::channel();
+    app.rx = Some(rx);
+    let formats = window_text_formats(&mut app, &ctx, size);
+    assert!(
+        formats.iter().any(|(t, _, _)| t == "Indexing"),
+        "the pass is not named: {formats:?}"
+    );
+    assert!(
+        formats.iter().any(|(t, _, c)| t == reason && *c == super::DARK.danger),
+        "the running pass hides the failure: {formats:?}"
+    );
+    // The end of a pass is not an answer: its report gives way to the failure that still waits.
+    tx.send(Ok(photocat_engine::index::Stats {
+        total: 10,
+        indexed: 10,
+        skipped: 0,
+        errors: 0,
+        bytes: 1024,
+        seconds: 0.1,
+        cancelled: false,
+        lang: i18n::Lang::En,
+    }))
+    .unwrap();
+    let _ = window_frame(&mut app, &ctx);
+    assert_eq!(app.status, reason, "the end of the pass erased the failure");
+    assert!(app.status_failed(), "the failure lost its tone at the pass end");
+    // The "×" of the bar drops it. It is the only target that carries that hint.
+    let at = targets_at(&mut app, &ctx, size)
+        .into_iter()
+        .find(|(text, _)| text == "Dismiss the message")
+        .map(|(_, rect)| rect.center())
+        .expect("no dismiss target on the failure");
+    click_at(&mut app, &ctx, at);
+    assert!(
+        app.status.is_empty(),
+        "the dismiss target left the message: {:?}",
+        app.status
+    );
+    // A long failure stays on the one line: its word is cut, its "×" and the counters stay
+    // inside the 28 px strip.
+    app.fail("a failed action with a long reason: ".repeat(20));
+    let formats = window_text_formats(&mut app, &ctx, size);
+    assert!(
+        formats.iter().any(|(t, _, _)| t == "0 files · 0 B"),
+        "the counters left the bar: {formats:?}"
+    );
+    let (_, long_at) = targets_at(&mut app, &ctx, size)
+        .into_iter()
+        .find(|(text, _)| text == "Dismiss the message")
+        .expect("the long failure lost its dismiss target");
+    assert!(
+        long_at.right() <= size.x && long_at.bottom() <= size.y,
+        "the dismiss target left the window: {long_at:?}"
+    );
+    // Any later message is a fact again: the ordinary tone, not the red one.
+    app.status = "ready for a check".into();
+    let formats = window_text_formats(&mut app, &ctx, size);
+    let color = formats
+        .iter()
+        .find(|(t, _, _)| t == "ready for a check")
+        .map(|(_, _, c)| *c)
+        .expect("the message is gone");
+    assert_ne!(color, super::DARK.danger, "a fact is painted as a failure");
+}
+
+/// M29.2: every failure path of the window reaches the status bar — the name of a face group, an
+/// own tag, an album name, the app trash and the split of a face. The database is unreachable
+/// here, so each action fails; the bar must say so in the danger tone.
+#[test]
+fn every_failed_action_shows_its_reason_in_the_status_bar() {
+    let mut app = App::new(std::path::PathBuf::from("/tmp/photocat-test-status-failures.db"));
+    app.settings.lang = i18n::Lang::En;
+    let ctx = egui::Context::default();
+    let size = egui::vec2(1240.0, 840.0);
+    let _ = window_frame(&mut app, &ctx);
+    // A path under a folder that does not exist: every write fails, every read fails with it.
+    app.db_path = std::env::temp_dir().join("photocat-no-such-folder").join("x.db");
+    type Action = fn(&mut App);
+    let cases: [(&str, Action); 5] = [
+        ("name not saved", |app: &mut App| app.save_face_name(1, "Lisa")),
+        ("tag not added", |app: &mut App| app.add_own_tag(1, "family")),
+        ("the album is not changed", |app: &mut App| {
+            app.album_name_input = "Summer".into();
+            app.album_commit_dialog(AlbumDialog::New);
+        }),
+        ("file not moved to the trash", |app: &mut App| app.move_to_trash(1)),
+        ("face not split off", |app: &mut App| {
+            app.split_face_keeping_view(1, None)
+        }),
+    ];
+    for (reason, action) in cases {
+        app.dismiss_status();
+        action(&mut app);
+        assert!(
+            app.status_failed(),
+            "“{reason}” did not reach the bar: {:?}",
+            app.status
+        );
+        assert!(
+            app.status.starts_with(reason),
+            "the bar says something else: {:?}",
+            app.status
+        );
+        let formats = window_text_formats(&mut app, &ctx, size);
+        assert!(
+            formats
+                .iter()
+                .any(|(t, _, c)| t.starts_with(reason) && *c == super::DARK.danger),
+            "“{reason}” is not drawn in danger: {formats:?}"
+        );
+    }
 }
 
 /// M26.2: a program that does not start limits only its own work, and the status bar says so

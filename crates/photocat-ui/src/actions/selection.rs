@@ -14,7 +14,7 @@ impl App {
         let res = db::open(&self.db_path).and_then(|c| db::save_settings(&c, &self.settings));
         match res {
             Ok(()) => self.status = t(lang, "settings saved").into(),
-            Err(e) => self.status = format!("{}: {e}", t(lang, "settings not saved")),
+            Err(e) => self.fail(format!("{}: {e}", t(lang, "settings not saved"))),
         }
     }
 

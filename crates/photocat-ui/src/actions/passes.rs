@@ -102,18 +102,19 @@ impl App {
                     self.ocr_snippets = hits.iter().cloned().collect();
                     self.semantic_hits = Some(hits.into_iter().map(|(id, _)| id).collect());
                 }
-                Err(e) => {
-                    self.status = i18n::fill(lang, "the text search failed: {}", &[e.to_string()])
-                }
+                Err(e) => self.fail(i18n::fill(
+                    lang,
+                    "the text search failed: {}",
+                    &[e.to_string()],
+                )),
             }
             return;
         }
         if !embed::model_present(&self.settings) {
-            self.status = t(
+            self.fail(t(
                 lang,
                 "the word search is unavailable: the model is not downloaded (see the Settings)",
-            )
-            .into();
+            ).to_string());
             return;
         }
         if let Some(model) = self.ml_model.as_mut() {
@@ -131,7 +132,7 @@ impl App {
                     );
                     self.semantic_hits = Some(hits.into_iter().map(|(id, _)| id).collect());
                 }
-                Err(e) => self.status = i18n::fill(lang, "the search failed: {}", &[e.to_string()]),
+                Err(e) => self.fail(i18n::fill(lang, "the search failed: {}", &[e.to_string()])),
             }
             return;
         }
@@ -170,11 +171,10 @@ impl App {
         let lang = self.settings.lang;
         let mut roots: Vec<PathBuf> = roots.into_iter().map(PathBuf::from).collect();
         if roots.is_empty() {
-            self.status = t(
+            self.fail(t(
                 lang,
                 "connect a catalog first: the “+” above the catalog pill, or “Connect a catalog…” in its menu",
-            )
-            .into();
+            ).to_string());
             return;
         }
         // A switched-off folder is skipped: no new rows, and switching it back on needs no pass
@@ -186,11 +186,11 @@ impl App {
             .collect();
         roots.retain(|r| !self.settings.root_off(&r.to_string_lossy()));
         if roots.is_empty() {
-            self.status = i18n::fill(
+            self.fail(i18n::fill(
                 lang,
                 "every folder is switched off: {} — switch one on in the folder list",
                 &[closed.join(", ")],
-            );
+            ));
             return;
         }
         let missing: Vec<String> = roots
@@ -200,7 +200,11 @@ impl App {
             .collect();
         roots.retain(|r| r.is_dir());
         if roots.is_empty() {
-            self.status = i18n::fill(lang, "not a folder: {}", &[missing.join(", ").to_string()]);
+            self.fail(i18n::fill(
+                lang,
+                "not a folder: {}",
+                &[missing.join(", ").to_string()],
+            ));
             return;
         }
         let db_path = self.db_path.clone();

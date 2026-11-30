@@ -36,10 +36,19 @@ impl App {
 
     /// Every pass that reports into the frame, in the order the frame reads them.
     pub(crate) fn pump_passes(&mut self, ctx: &egui::Context) {
+        // M29.2: the end of a pass never talks over a failure the owner has not answered yet. A
+        // pass that fails itself has already replaced the message with a new failure, so the old
+        // one is restored only when nothing failed in this frame.
+        let kept = self.status_failed().then(|| self.status.clone());
         self.pump_index_passes(ctx);
         self.pump_text_passes(ctx);
         self.pump_face_passes(ctx);
         self.pump_file_passes(ctx);
+        if let Some(kept) = kept
+            && !self.status_failed()
+        {
+            self.status = kept;
+        }
     }
 
     /// The archive and the model: indexing, CLIP tags, a recompute of the tags, the compaction, a word search and the download of the weights.
@@ -49,13 +58,17 @@ impl App {
         if let Some(rx) = &self.rx {
             match rx.try_recv() {
                 Ok(res) => {
-                    self.status = match res {
+                    match res {
                         Ok(mut s) => {
                             s.lang = self.settings.lang;
-                            s.to_string()
+                            self.status = s.to_string();
                         }
-                        Err(e) => i18n::fill(lang, "the indexing failed: {}", &[e.to_string()]),
-                    };
+                        Err(e) => self.fail(i18n::fill(
+                            lang,
+                            "the indexing failed: {}",
+                            &[e.to_string()],
+                        )),
+                    }
                     self.rx = None;
                     self.progress = None;
                     self.reload();
@@ -82,7 +95,11 @@ impl App {
                             tags.lang = self.settings.lang;
                             self.status = format!("{embed}; {tags}");
                         }
-                        Err(e) => self.status = i18n::fill(lang, "CLIP is not computed: {}", &[e.to_string()]),
+                        Err(e) => self.fail(i18n::fill(
+                            lang,
+                            "CLIP is not computed: {}",
+                            &[e.to_string()],
+                        )),
                     }
                 }
                 Err(mpsc::TryRecvError::Empty) => {
@@ -107,7 +124,11 @@ impl App {
                             stats.lang = self.settings.lang;
                             self.status = stats.to_string();
                         }
-                        Err(e) => self.status = i18n::fill(lang, "the tags are not recomputed: {}", &[e.to_string()]),
+                        Err(e) => self.fail(i18n::fill(
+                            lang,
+                            "the tags are not recomputed: {}",
+                            &[e.to_string()],
+                        )),
                     }
                 }
                 Err(mpsc::TryRecvError::Empty) => {
@@ -139,11 +160,11 @@ impl App {
                             self.reload();
                         }
                         Err(e) => {
-                            self.status = i18n::fill(
+                            self.fail(i18n::fill(
                                 lang,
                                 "the database is not compacted: {}",
                                 &[e.to_string()],
-                            )
+                            ))
                         }
                     }
                 }
@@ -172,7 +193,11 @@ impl App {
                                 );
                             self.semantic_hits = Some(hits.into_iter().map(|(id, _)| id).collect());
                         }
-                        Err(e) => self.status = i18n::fill(lang, "the search failed: {}", &[e.to_string()]),
+                        Err(e) => self.fail(i18n::fill(
+                            lang,
+                            "the search failed: {}",
+                            &[e.to_string()],
+                        )),
                     }
                 }
                 Err(mpsc::TryRecvError::Empty) => {
@@ -199,7 +224,11 @@ impl App {
                             report.lang = self.settings.lang;
                             self.status = report.to_string();
                         }
-                        Err(e) => self.status = i18n::fill(lang, "the model is not downloaded: {}", &[e.to_string()]),
+                        Err(e) => self.fail(i18n::fill(
+                        lang,
+                        "the model is not downloaded: {}",
+                        &[e.to_string()],
+                    )),
                     }
                 }
                 Err(mpsc::TryRecvError::Empty) => {
@@ -237,7 +266,11 @@ impl App {
                                 stats.to_string()
                             };
                         }
-                        Err(e) => self.status = i18n::fill(lang, "the text is not recognized: {}", &[format!("{:#}", e)]),
+                        Err(e) => self.fail(i18n::fill(
+                            lang,
+                            "the text is not recognized: {}",
+                            &[format!("{:#}", e)],
+                        )),
                     }
                 }
                 Err(mpsc::TryRecvError::Empty) => {
@@ -283,7 +316,7 @@ impl App {
                         }
                         FaceReply::Scan(Err(e)) => {
                             let lang = self.settings.lang;
-                            self.status = format!("{}: {e:#}", t(lang, "no faces found"))
+                            self.fail(format!("{}: {e:#}", t(lang, "no faces found")))
                         }
                         FaceReply::Cluster(Ok(mut stats)) => {
                             self.reload();
@@ -293,7 +326,7 @@ impl App {
                         }
                         FaceReply::Cluster(Err(e)) => {
                             let lang = self.settings.lang;
-                            self.status = format!("{}: {e:#}", t(lang, "groups not built"))
+                            self.fail(format!("{}: {e:#}", t(lang, "groups not built")))
                         }
                         FaceReply::Match(Ok(mut report)) => {
                             self.reload();
@@ -303,7 +336,10 @@ impl App {
                         }
                         FaceReply::Match(Err(e)) => {
                             let lang = self.settings.lang;
-                            self.status = format!("{}: {e:#}", t(lang, "the named people are not looked for"))
+                            self.fail(format!(
+                                "{}: {e:#}",
+                                t(lang, "the named people are not looked for")
+                            ))
                         }
                     }
                 }
@@ -335,8 +371,7 @@ impl App {
                         }
                         Err(e) => {
                             let lang = self.settings.lang;
-                            self.status =
-                                format!("{}: {e:#}", t(lang, "the free faces are not counted"));
+                            self.fail(format!("{}: {e:#}", t(lang, "the free faces are not counted")));
                         }
                     }
                 }
@@ -368,11 +403,11 @@ impl App {
                         }
                         Err(e) => {
                             let lang = self.settings.lang;
-                            self.status = if stopped {
-                                t(lang, "the face model download is stopped: the pass can be started again").into()
+                            if stopped {
+                                self.status = t(lang, "the face model download is stopped: the pass can be started again").into();
                             } else {
-                                format!("{}: {e:#}", t(lang, "face model not downloaded"))
-                            };
+                                self.fail(format!("{}: {e:#}", t(lang, "face model not downloaded")));
+                            }
                         }
                     }
                 }
@@ -401,9 +436,7 @@ impl App {
                             self.status = report.to_string();
                         }
                         Err(e) => {
-                            let lang = self.settings.lang;
-                            self.status =
-                                format!("{}: {e:#}", t(lang, "trash not emptied"))
+                            self.fail(format!("{}: {e:#}", t(lang, "trash not emptied")))
                         }
                     }
                 }
@@ -432,7 +465,7 @@ impl App {
                 Err(mpsc::TryRecvError::Disconnected) => {
                     self.export_rx = None;
                     self.export_progress = None;
-                    self.status = t(lang, "the export was interrupted without a report").into();
+                    self.fail(t(lang, "the export was interrupted without a report").to_string());
                 }
             }
         }
@@ -463,11 +496,11 @@ impl App {
                             // counting from it.
                             self.integrity_error = format!("{e:#}");
                             let lang = self.settings.lang;
-                            self.status = format!(
+                            self.fail(format!(
                                 "{}: {}",
                                 job.title(lang),
                                 t(lang, "error")
-                            );
+                            ));
                         }
                     }
                 }
@@ -477,7 +510,7 @@ impl App {
                 Err(mpsc::TryRecvError::Disconnected) => {
                     self.integrity_rx = None;
                     self.integrity_progress = None;
-                    self.status = t(lang, "the check was interrupted without a report").into();
+                    self.fail(t(lang, "the check was interrupted without a report").to_string());
                 }
             }
         }

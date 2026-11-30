@@ -328,10 +328,10 @@ impl App {
                     );
                 }
                 Err(e) => {
-                    self.status = format!(
+                    self.fail(format!(
                         "{}: {e:#}",
                         t(lang, "the analysis was not forgotten")
-                    )
+                    ))
                 }
             }
         }
@@ -394,8 +394,10 @@ impl App {
                     );
                 }
                 Err(e) => {
-                    self.status =
-                        format!("{}: {e}", t(lang, "the folder was not removed from the index"))
+                    self.fail(format!(
+                        "{}: {e}",
+                        t(lang, "the folder was not removed from the index")
+                    ))
                 }
             }
         }

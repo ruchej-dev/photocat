@@ -100,7 +100,7 @@ impl App {
                         )
                     }
                     Err(e) => {
-                        self.status = format!("{}: {e}", t(lang, "plan not written"));
+                        self.fail(format!("{}: {e}", t(lang, "plan not written")));
                     }
                 }
             }
@@ -220,7 +220,7 @@ impl App {
                     self.reload();
                     self.status = t(lang, "file restored from the trash").into();
                 }
-                Err(e) => self.status = format!("{}: {e}", t(lang, "file not restored")),
+                Err(e) => self.fail(format!("{}: {e}", t(lang, "file not restored"))),
             }
         }
         if state.trash_clear {
@@ -269,7 +269,7 @@ impl App {
                     }
                 }
                 Err(e) => {
-                    self.status = format!("{}: {e}", t(self.settings.lang, "decision not saved"))
+                    self.fail(format!("{}: {e}", t(self.settings.lang, "decision not saved")))
                 }
             }
         }
@@ -281,25 +281,7 @@ impl App {
         if let Some(label) = state.face_save_label.as_ref()
             && let Some(id) = state.face_selected
         {
-            // The name is the last decision (M26.11): the step matches the free faces at once and
-            // the status says how many joined the person.
-            match faces::label(&self.db_path, id, label) {
-                Ok(matched) => {
-                    // The proposals have just been rewritten: the count of the thresholds is stale.
-                    self.face_plan_at = None;
-                    let mut line = if label.is_empty() {
-                        t(lang, "group name removed").to_string()
-                    } else {
-                        i18n::fill(lang, "the group is named: “{}”", std::slice::from_ref(label))
-                    };
-                    if matched.worth_telling() {
-                        line.push_str(&format!("; {matched}"));
-                    }
-                    self.status = line;
-                    self.reload();
-                }
-                Err(e) => self.status = format!("{}: {e:#}", t(lang, "name not saved")),
-            }
+            self.save_face_name(id, label);
         }
         if state.face_together_toggle {
             self.face_together = !self.face_together;
@@ -322,7 +304,7 @@ impl App {
                         self.status = t(lang, "the face model is checked: sha256 matched").into()
                     }
                     Err(e) => {
-                        self.status = format!("{}: {e:#}", t(lang, "the face model is not ready"))
+                        self.fail(format!("{}: {e:#}", t(lang, "the face model is not ready")))
                     }
                 },
                 FaceSettingsPress::Download => self.start_face_download(),
@@ -407,7 +389,7 @@ impl App {
                             )
                         };
                     }
-                    Err(e) => self.status = format!("{}: {e:#}", t(lang, "faces not assigned")),
+                    Err(e) => self.fail(format!("{}: {e:#}", t(lang, "faces not assigned"))),
                 }
             }
         }

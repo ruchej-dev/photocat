@@ -3460,6 +3460,26 @@ and never by the end of a pass.
 tag save, the album name, the trash action, the face split.
 **Files.** `crates/photocat-ui/src/shell/status_bar.rs`, `crates/photocat-ui/src/app.rs`, `crates/photocat-core/src/i18n/terms/*`.
 
+**Done (2026-11-30).** The bar has two slots: the dot and the pass word, then a “·” and the message,
+so a running pass no longer hides it. The tone belongs to the text, not to a flag
+(`App::status_error: Option<String>` holds the failed text; `status_failed` compares it with the
+current message), so any later message clears it without one success path having to remember:
+only `App::fail()` marks a failure, and 69 failure sites across 18 files call it. A failure stands in
+`danger` with a 16 px “×” (`Dismiss the message`, a new term in `i18n/terms/shell.rs`) and is kept
+across the end of a pass — `pump_passes` saves it and restores it when nothing failed in that frame —
+and across a reload (`apply_loaded` and `note_hidden_roots` leave a standing failure alone). The
+message takes the room the counters leave (260 px stay for them) and is cut to one line with the
+whole text in the hint; the warn case is measured in the test: a 780-character failure keeps its “×”
+and the counters inside 1240×840. Two defects fell out of the work: `save_face_name` set the message
+before `reload()`, which then wrote the count line over it (now the reload runs first), and a long
+success message could push the counters off the bar. Three failure paths were reachable only from a
+closure, so the write moved into a method the tests can call: `save_face_name`, `add_own_tag` and
+`move_to_trash`. Tests: +2 frame tests in `tests/shell.rs` — two slots and the tone, dismissal, the
+pass end and a later fact; and five failure paths (the name save, an own tag, an album name, the app
+trash, the face split) with an unreachable DB assert the message and its `danger` colour.
+`cargo test` **376 passed, 0 failed, 19 ignored**, clippy clean, `source_language` 3, `check.sh` 47
+checks / 0 violations.
+
 **M29.3 — a write from the window runs in the background, with a spinner on the button.**
 **Goal.** A press that writes never freezes the frame, and the owner sees that it is working.
 **Acceptance criteria.**

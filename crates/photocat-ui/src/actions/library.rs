@@ -43,7 +43,7 @@ impl App {
         match self.load_index() {
             Ok(loaded) => self.apply_loaded(loaded),
             Err(e) => {
-                self.status = i18n::fill(lang, "index read error: {}", &[e.to_string()]);
+                self.fail(i18n::fill(lang, "index read error: {}", &[e.to_string()]));
             }
         }
         self.refresh_albums();
@@ -225,14 +225,18 @@ impl App {
         // this frame is still the default one on the first load, and the first status line
         // stayed English in a Russian window (M22.12).
         let loaded_lang = settings.lang;
-        self.status = i18n::fill(
-            loaded_lang,
-            "{} in the index, {}",
-            &[
-                i18n::count(loaded_lang, rows.len(), "file"),
-                db::human_in(loaded_lang, rows.iter().map(|r| r.size).sum()),
-            ],
-        );
+        // M29.2: a reload is not an action of the owner, so it never talks over a failure that is
+        // still waiting for an answer. Every other message gives way to the count line.
+        if !self.status_failed() {
+            self.status = i18n::fill(
+                loaded_lang,
+                "{} in the index, {}",
+                &[
+                    i18n::count(loaded_lang, rows.len(), "file"),
+                    db::human_in(loaded_lang, rows.iter().map(|r| r.size).sum()),
+                ],
+            );
+        }
         self.settings = settings;
         self.tag_defs =
             embed::ensure_tag_defs(&self.db_path, embed::active_entry(&self.settings))
@@ -324,7 +328,7 @@ impl App {
         .iter()
         .map(|r| self.root_counts.get(r).copied().unwrap_or(0))
         .sum();
-    if hidden > 0 {
+    if hidden > 0 && !self.status_failed() {
         let lang = self.settings.lang;
         self.status.push_str(&i18n::fill(
             lang,
@@ -378,7 +382,7 @@ impl App {
                     }
                 }
             }
-            Err(e) => self.status = i18n::fill(lang, "albums not read: {}", &[e.to_string()]),
+            Err(e) => self.fail(i18n::fill(lang, "albums not read: {}", &[e.to_string()])),
         }
     }
 

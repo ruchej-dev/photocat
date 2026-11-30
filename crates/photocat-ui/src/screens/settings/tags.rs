@@ -328,7 +328,7 @@ impl App {
                 {
                     self.tag_defs = defs;
                 }
-                self.status = i18n::fill(lang, "the dictionary is not saved: {}", &[e.to_string()]);
+                self.fail(i18n::fill(lang, "the dictionary is not saved: {}", &[e.to_string()]));
             }
         }
     }
@@ -340,7 +340,11 @@ impl App {
             return;
         }
         if self.tag_defs.iter().any(|d| d.label == label) {
-            self.status = i18n::fill(lang, "the tag “{}” is in the dictionary already", std::slice::from_ref(&label));
+            self.fail(i18n::fill(
+                lang,
+                "the tag “{}” is in the dictionary already",
+                std::slice::from_ref(&label),
+            ));
             return;
         }
         let n = self
@@ -379,7 +383,7 @@ impl App {
                     std::slice::from_ref(&d.label),
                 );
             }
-            Err(e) => self.status = format!("{}: {e}", t(lang, "tag not added")),
+            Err(e) => self.fail(format!("{}: {e}", t(lang, "tag not added"))),
         }
     }
 
@@ -398,7 +402,7 @@ impl App {
                 )
                 .into();
             }
-            Err(e) => self.status = format!("{}: {e}", t(lang, "tag not removed")),
+            Err(e) => self.fail(format!("{}: {e}", t(lang, "tag not removed"))),
         }
     }
 
@@ -417,7 +421,7 @@ impl App {
                 )
                 .into();
             }
-            Err(e) => self.status = format!("{}: {e}", t(lang, "dictionary not reset")),
+            Err(e) => self.fail(format!("{}: {e}", t(lang, "dictionary not reset"))),
         }
     }
 
@@ -452,7 +456,7 @@ impl App {
                     ),
                 };
             }
-            Err(e) => self.status = format!("{}: {e}", t(lang, "dictionary not exported")),
+            Err(e) => self.fail(format!("{}: {e}", t(lang, "dictionary not exported"))),
         }
     }
 
@@ -480,7 +484,7 @@ impl App {
                 self.tag_dict_dirty = true;
                 self.status = i18n::fill(lang, "the dictionary is loaded: {} tags — press “Recompute the tags”", &[self.tag_defs.len().to_string()]);
             }
-            Err(e) => self.status = format!("{}: {e}", t(lang, "dictionary not loaded")),
+            Err(e) => self.fail(format!("{}: {e}", t(lang, "dictionary not loaded"))),
         }
     }
 

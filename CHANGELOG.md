@@ -125,6 +125,10 @@ maintainer needs. A release takes the `[Unreleased]` section, gives it a version
   into the window — so no function is over the budget; the window is identical [M27.8].
 - The module budget has no exceptions: the last four files and functions were split, `BUDGET_EXEMPT`
   is empty, and `docs/ARCHITECTURE.md` § Measurements records the closing numbers [M27.8].
+- The status bar keeps the last message next to the running pass instead of hiding it: a failed
+  action stands in the danger tone until the owner acts or drops it with its "×", and the end of a
+  pass no longer erases it; a long message is cut to one line with the whole text in its hint
+  [M29.2].
 
 ### Fixed
 

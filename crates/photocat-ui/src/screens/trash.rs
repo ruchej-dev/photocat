@@ -125,6 +125,20 @@ impl App {
         }
     }
 
+    /// Move one file from the usual views to the app trash (M29.2): the row changes, the file on
+    /// disk is untouched. A failure keeps the danger tone in the status bar.
+    pub(crate) fn move_to_trash(&mut self, id: i64) {
+        let lang = self.settings.lang;
+        match db::mark_trashed(&self.db_path, id) {
+            Ok(()) => {
+                self.selected = None;
+                self.reload();
+                self.status = t(lang, "file moved to the app trash; untouched on disk").into();
+            }
+            Err(e) => self.fail(format!("{}: {e}", t(lang, "file not moved to the trash"))),
+        }
+    }
+
     /// Move every row of the app trash to the OS trash, in the background.
     pub(crate) fn start_trash(&mut self) {
         if self.trash_rx.is_some() {

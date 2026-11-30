@@ -407,11 +407,11 @@ impl App {
             }
         }
         if !problems.is_empty() {
-            self.status = format!(
+            self.fail(format!(
                 "{}: {}",
                 t(lang, "programs not saved"),
                 problems.join("; ")
-            );
+            ));
             return;
         }
         self.settings.tools = self.tools_input.clone();
@@ -464,15 +464,15 @@ impl App {
         });
         self.refresh_tool_states();
         let missing = found.missing();
-        self.status = if missing.is_empty() {
-            i18n::fill(
+        if missing.is_empty() {
+            self.status = i18n::fill(
                 lang,
                 "the programs are found: {} of {}",
                 &[found.works().to_string(), found.rows.len().to_string()],
-            )
+            );
         } else {
-            i18n::fill(lang, "not found: {}", &[missing.join(", ")])
-        };
+            self.fail(i18n::fill(lang, "not found: {}", &[missing.join(", ")]));
+        }
         self.tool_search = Some(found);
     }
 

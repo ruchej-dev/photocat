@@ -119,7 +119,7 @@ impl App {
                     };
                 }
                 Err(e) => {
-                    self.status = format!("{}: {e:#}", t(lang, "cleaning failed"))
+                    self.fail(format!("{}: {e:#}", t(lang, "cleaning failed")))
                 }
             }
         }

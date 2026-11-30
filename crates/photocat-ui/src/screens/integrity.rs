@@ -130,7 +130,7 @@ impl App {
     pub(crate) fn integrity_start(&mut self, job: IntegrityJob) {
         let lang = self.settings.lang;
         if self.integrity_rx.is_some() {
-            self.status = t(lang, "a pass is already running: wait for it or press “Stop”").into();
+            self.fail(t(lang, "a pass is already running: wait for it or press “Stop”").to_string());
             return;
         }
         if job == IntegrityJob::Manifest && !self.integrity_overwrite {
@@ -149,8 +149,9 @@ impl App {
                         &[path.display().to_string()]
                     ),
                 };
-                self.status =
-                    t(lang, "manifest not written: the overwrite needs a confirmation").into();
+                self.fail(
+                    t(lang, "manifest not written: the overwrite needs a confirmation").to_string(),
+                );
                 return;
             }
         }
@@ -158,7 +159,7 @@ impl App {
             Ok(plan) => plan,
             Err(e) => {
                 self.integrity_error = e.clone();
-                self.status = format!("{}: {e}", job.title(lang));
+                self.fail(format!("{}: {e}", job.title(lang)));
                 return;
             }
         };

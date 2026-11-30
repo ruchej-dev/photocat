@@ -111,7 +111,7 @@ impl App {
                 Ok(()) => {
                     self.status = i18n::fill(lang, "the model {} is verified: the sha256 matches", &[t(lang, embed::active_entry(&self.settings).title).to_string()])
                 }
-                Err(e) => self.status = format!("{}: {e:#}", t(lang, "the model is not ready")),
+                Err(e) => self.fail(format!("{}: {e:#}", t(lang, "the model is not ready"))),
             }
         }
         ui.add_space(12.0);
@@ -138,7 +138,7 @@ impl App {
             if word_button(ui, Icon::Check, t(lang, "Apply the path")).clicked() {
                 let p = self.models_dir_input.trim();
                 if p.is_empty() {
-                    self.status = t(lang, "the model path is empty").into();
+                    self.fail(t(lang, "the model path is empty").to_string());
                 } else {
                     self.settings.models_dir = PathBuf::from(p);
                     self.save_settings();

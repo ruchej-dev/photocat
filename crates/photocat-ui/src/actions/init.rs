@@ -200,6 +200,7 @@ impl App {
             db_space: None,
             compact_progress: None,
             compact_rx: None,
+            status_error: None,
             status: String::new(),
             theme_key: None,
             scroll: Scroll::default(),

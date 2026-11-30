@@ -58,7 +58,11 @@ impl App {
                     ],
                 );
             }
-            Err(e) => self.status = i18n::fill(lang, "the album is not open: {}", &[e.to_string()]),
+            Err(e) => self.fail(i18n::fill(
+                lang,
+                "the album is not open: {}",
+                &[e.to_string()],
+            )),
         }
     }
 
@@ -108,7 +112,7 @@ impl App {
             Some(id) => id,
             None if dialog == AlbumDialog::New => 0,
             None => {
-                self.status = t(lang, "pick an album in the tree first").into();
+                self.fail(t(lang, "pick an album in the tree first").to_string());
                 return;
             }
         };
@@ -207,7 +211,11 @@ impl App {
                 self.status = msg;
             }
             Err(e) => {
-                self.status = i18n::fill(lang, "the album is not changed: {}", &[e.to_string()])
+                self.fail(i18n::fill(
+                    lang,
+                    "the album is not changed: {}",
+                    &[e.to_string()],
+                ))
             }
         }
     }
@@ -413,7 +421,11 @@ impl App {
                 self.refresh_albums();
             }
             Err(e) => {
-                self.status = i18n::fill(lang, "the album is not changed: {}", &[e.to_string()])
+                self.fail(i18n::fill(
+                    lang,
+                    "the album is not changed: {}",
+                    &[e.to_string()],
+                ))
             }
         }
     }
@@ -463,7 +475,11 @@ impl App {
         match res {
             Ok(msg) => self.status = msg,
             Err(e) => {
-                self.status = i18n::fill(lang, "the album is not changed: {}", &[e.to_string()])
+                self.fail(i18n::fill(
+                    lang,
+                    "the album is not changed: {}",
+                    &[e.to_string()],
+                ))
             }
         }
         self.file_albums_for = None;

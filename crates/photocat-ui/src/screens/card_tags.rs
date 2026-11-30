@@ -149,7 +149,7 @@ impl App {
                     self.status =
                         format!("{}: «{tag}»", t(lang, "tag removed from this photo"));
                 }
-                Err(e) => self.status = format!("{}: {e}", t(lang, "tag not removed")),
+                Err(e) => self.fail(format!("{}: {e}", t(lang, "tag not removed"))),
             }
         }
         let hidden = self.hidden_tags.get(&id).copied().unwrap_or(0);
@@ -166,7 +166,7 @@ impl App {
                     self.reload();
                     self.status = t(lang, "hidden tags restored").into();
                 }
-                Err(e) => self.status = format!("{}: {e}", t(lang, "tags not restored")),
+                Err(e) => self.fail(format!("{}: {e}", t(lang, "tags not restored"))),
             }
         }
     }
@@ -214,7 +214,7 @@ impl App {
                     }
                     self.status = format!("{}: «{tag}»", t(lang, "own tag removed"));
                 }
-                Err(e) => self.status = format!("{}: {e}", t(lang, "tag not removed")),
+                Err(e) => self.fail(format!("{}: {e}", t(lang, "tag not removed"))),
             }
         }
         // The mock-up's inline field: the "#", the tag and a compact "+" in one framed row
@@ -260,19 +260,24 @@ impl App {
         if add_tag {
             let tag = self.user_tag_input.trim().to_string();
             if !tag.is_empty() {
-                match db::add_user_tag(&self.db_path, id, &tag) {
-                    Ok(()) => {
-                        let tags = self.user_tags.entry(id).or_default();
-                        tags.push(tag.clone());
-                        tags.sort();
-                        self.user_tag_input.clear();
-                        self.status = format!("{}: «{tag}»", t(lang, "own tag added"));
-                    }
-                    Err(e) => {
-                        self.status = format!("{}: {e}", t(lang, "tag not added"))
-                    }
-                }
+                self.add_own_tag(id, &tag);
             }
+        }
+    }
+
+    /// One of the owner's own tags is saved for a file (M22.16): the chip appears at once and the
+    /// status names it — or keeps the failure in the danger tone (M29.2).
+    pub(crate) fn add_own_tag(&mut self, id: i64, tag: &str) {
+        let lang = self.settings.lang;
+        match db::add_user_tag(&self.db_path, id, tag) {
+            Ok(()) => {
+                let tags = self.user_tags.entry(id).or_default();
+                tags.push(tag.to_string());
+                tags.sort();
+                self.user_tag_input.clear();
+                self.status = format!("{}: «{tag}»", t(lang, "own tag added"));
+            }
+            Err(e) => self.fail(format!("{}: {e}", t(lang, "tag not added"))),
         }
     }
 }

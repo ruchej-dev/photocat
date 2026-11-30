@@ -413,6 +413,10 @@ pub(super) struct App {
     pub(super) db_space: Option<db::DbSpace>,
     pub(super) compact_progress: Option<Arc<Progress>>,
     pub(super) compact_rx: Option<mpsc::Receiver<Result<db::Compaction>>>,
+    /// The last message of the status bar and, when it reports a failed action, that same text
+    /// (M29.2). Holding the text rather than a flag makes the tone go away by itself as soon as
+    /// another message replaces it, so not one success path has to remember to clear it.
+    pub(super) status_error: Option<String>,
     pub(super) status: String,
     /// The theme allowed for the last frame: the palette is rebuilt only when it changes
     /// (a setting or the OS theme), not on every frame.

@@ -13,6 +13,25 @@ use crate::widgets::*;
 pub(crate) const PASS_HINT: &str = "The dot and the word name a running background pass: Indexing, CLIP, OCR, People, Trash, Export, Integrity or Compact; two or more of them show “N passes”. Their progress rows and the Stop button are in the top strip, under the search field. Nothing is sent anywhere.";
 
 impl App {
+    /// A message about a failed action (M29.2): it keeps the `danger` tone until the owner does
+    /// something else or dismisses it. The tone belongs to the text, so any later message — a
+    /// pass's report, a press — simply replaces it and the bar is back to the ordinary tone.
+    pub(crate) fn fail(&mut self, text: impl Into<String>) {
+        self.status = text.into();
+        self.status_error = Some(self.status.clone());
+    }
+
+    /// Whether the message on the bar reports a failed action.
+    pub(crate) fn status_failed(&self) -> bool {
+        !self.status.is_empty() && self.status_error.as_deref() == Some(self.status.as_str())
+    }
+
+    /// The owner drops the message by hand (the "×" of the bar). No other action clears a failure.
+    pub(crate) fn dismiss_status(&mut self) {
+        self.status.clear();
+        self.status_error = None;
+    }
+
     /// The 28 px bottom bar: the dot and the last fact on the left, the counters of the index and
     /// the selected file (name · resolution · size) on the right — the mock-up's status line
     /// (M22.19). The numbers are monospaced, so a counter does not jostle its neighbours while
@@ -23,15 +42,14 @@ impl App {
         let top = ui.max_rect();
         ui.painter()
             .hline(top.x_range(), top.top() + 0.5, egui::Stroke::new(1.0, th.border));
-        // The state word (M25.8): a running pass names itself, two or more say "N passes", and the
-        // last status message stays while nothing runs. The hint lists the eight passes and points
-        // at their progress rows in the top strip.
+        // Two slots (M29.2): the running pass and the last message. The word names the pass — one
+        // pass by name, two or more as "N passes" — and the message stands right after it, so a
+        // failure is never hidden by a pass that runs at the same time. The hint lists the eight
+        // passes and points at their progress rows in the top strip.
         let state = self.state_word(lang);
-        let word = match &state {
-            Some(word) => word.as_str(),
-            None if self.status.is_empty() => t(lang, "Ready"),
-            None => self.status.as_str(),
-        };
+        let failed = self.status_failed();
+        // A clone: the dismiss target below takes `&mut self` while the text is on screen.
+        let message = self.status.clone();
         let pass_hint = t(lang, PASS_HINT);
         ui.horizontal(|ui| {
             ui.set_min_height(STATUS_H - 6.0);
@@ -39,12 +57,10 @@ impl App {
                 ui.allocate_exact_size(egui::vec2(6.0, 6.0), egui::Sense::hover());
             ui.painter().circle_filled(dot.center(), 3.0, th.accent);
             dot_resp.on_hover_text(pass_hint);
-            ui.label(
-                egui::RichText::new(word)
-                    .size(11.0)
-                    .color(if state.is_some() { th.text } else { th.text_med }),
-            )
-            .on_hover_text(pass_hint);
+            if let Some(word) = &state {
+                ui.label(egui::RichText::new(word).size(11.0).color(th.text))
+                    .on_hover_text(pass_hint);
+            }
             // M26.2: a program that does not start limits its own work, and the mark says so
             // before the owner hunts for the reason. No mark when everything is found.
             if !self.tools_missing.is_empty() {
@@ -53,6 +69,32 @@ impl App {
                 if icon_button_tone(ui, Icon::Warning, 16.0, Some(th.accent), hint).clicked() {
                     self.limited_open = true;
                 }
+            }
+            // The message: a failure in `danger`, a fact in the quiet tone. A long text is cut to
+            // one line — the bar is 28 px — and the whole of it stays in the hint.
+            if !message.is_empty() {
+                if state.is_some() {
+                    ui.label(egui::RichText::new("·").size(11.0).color(th.text_dim));
+                }
+                let color = if failed { th.danger } else { th.text_med };
+                // The bar is one line: the message takes what the counters on the right leave and
+                // is cut there — 260 px stay for the count of files and the selected file, a
+                // wrapped message would raise the 28 px strip (M29.2).
+                let room = (ui.available_width() - 260.0).max(120.0);
+                ui.add_sized(
+                    [room, STATUS_H - 10.0],
+                    egui::Label::new(egui::RichText::new(&message).size(11.0).color(color))
+                        .truncate(),
+                )
+                .on_hover_text(&message);
+                if failed
+                    && icon_button(ui, Icon::Close, 16.0, t(lang, "Dismiss the message")).clicked()
+                {
+                    self.dismiss_status();
+                }
+            } else if state.is_none() {
+                ui.label(egui::RichText::new(t(lang, "Ready")).size(11.0).color(th.text_med))
+                    .on_hover_text(pass_hint);
             }
             ui.add_space(4.0);
             hairline_vertical(ui);

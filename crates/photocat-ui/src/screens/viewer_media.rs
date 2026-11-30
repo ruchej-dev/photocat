@@ -156,7 +156,10 @@ impl App {
             Ok((id, Err(e))) => {
                 self.photo_loading.remove(&id);
                 self.photo_rx = None;
-                self.status = format!("{}: {e:#}", t(self.settings.lang, "the frame was not decoded"));
+                self.fail(format!(
+                    "{}: {e:#}",
+                    t(self.settings.lang, "the frame was not decoded")
+                ));
                 self.pump_photo();
             }
             Err(mpsc::TryRecvError::Empty) => {
@@ -195,11 +198,11 @@ impl App {
             }
             Err(e) => {
                 let reason = format!("{e:#}");
-                self.status = i18n::fill(
+                self.fail(i18n::fill(
                     lang,
                     "the built-in player could not open it: {}",
                     std::slice::from_ref(&reason),
-                );
+                ));
                 self.video_error = Some(VideoError {
                     file_id: f.id,
                     path: f.path.clone(),
@@ -265,7 +268,7 @@ impl App {
             .into();
         }
         if let Some(e) = p.error() {
-            self.status = format!("{}: {e}", t(lang, "the video stopped"));
+            self.fail(format!("{}: {e}", t(lang, "the video stopped")));
             self.video = None;
             self.video_id = None;
             self.video_tex = None;

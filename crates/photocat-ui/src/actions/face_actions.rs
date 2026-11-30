@@ -50,6 +50,34 @@ impl App {
         });
     }
 
+    /// The name of a face group is saved, and the free faces are matched to it at once (M26.11):
+    /// the status names both ends (M29.2) — the saved name and, if any, how many joined.
+    pub(crate) fn save_face_name(&mut self, id: i64, label: &str) {
+        let lang = self.settings.lang;
+        match faces::label(&self.db_path, id, label) {
+            Ok(matched) => {
+                // The proposals have just been rewritten: the count of the thresholds is stale.
+                self.face_plan_at = None;
+                let mut line = if label.is_empty() {
+                    t(lang, "group name removed").to_string()
+                } else {
+                    i18n::fill(lang, "the group is named: “{}”", &[label.to_string()])
+                };
+                if matched.worth_telling() {
+                    line.push_str(&format!("; {matched}"));
+                }
+                // The reload writes the count line, so the answer goes after it (M29.2): the owner
+                // reads what happened, not how many files the index holds. A reload that fails
+                // keeps its own failure instead.
+                self.reload();
+                if !self.status_failed() {
+                    self.status = line;
+                }
+            }
+            Err(e) => self.fail(format!("{}: {e:#}", t(lang, "name not saved"))),
+        }
+    }
+
     /// One face leaves the open group into a new one (M26.10). The screen stays where it was:
     /// the open group is never switched to the new one, and a group the split left empty simply
     /// disappears from the list. `open` is the selection at the moment of the click.
@@ -64,7 +92,7 @@ impl App {
                     t(lang, "the face is in a new group; the screen stays here").into()
                 };
             }
-            Err(e) => self.status = format!("{}: {e:#}", t(lang, "face not split off")),
+            Err(e) => self.fail(format!("{}: {e:#}", t(lang, "face not split off"))),
         }
     }
 
@@ -118,7 +146,7 @@ impl App {
                 self.status = faces::answer_report(lang, n, confirm);
             }
             Err(e) => {
-                self.status = format!(
+                self.fail(format!(
                     "{}: {e:#}",
                     t(
                         lang,
@@ -128,7 +156,7 @@ impl App {
                             "the faces are not turned down"
                         }
                     )
-                )
+                ));
             }
         }
     }
@@ -163,7 +191,7 @@ impl App {
                     )
                 };
             }
-            Err(e) => self.status = format!("{}: {e:#}", t(lang, "faces not split off")),
+            Err(e) => self.fail(format!("{}: {e:#}", t(lang, "faces not split off"))),
         }
     }
 

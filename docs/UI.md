@@ -36,6 +36,9 @@ Nothing that needs to be learned.
 - **Numbers next to their label**: "214.1 MiB wasted", "238 files", not a column of digits without
   units.
 - **An error is visible where it happened**: the status line at the bottom, not a modal window.
+  Since M29.2 the line has two slots — the running pass and the last message — so a pass never
+  hides a failure: the message keeps the `danger` tone until the owner acts or drops it with the
+  "×", and the end of a pass does not erase it.
 
 ## Layout
 
@@ -384,7 +387,9 @@ The full rules are in `.pi/skills/ui-design/references/vzaimodeystvie.md`. In sh
 - **Reversibility:** hidden tags come back, a duplicate decision is replayed, a group name is
   cleared, a file comes back from the trash. The only confirmations are "Empty the trash" (the OS
   trash) and cleaning the cache/index: there the state on disk changes or the index is lost.
-- **Errors** go to the status line: what happened + what to do. No modal windows, no stacks.
+- **Errors** go to the status line: what happened + what to do. No modal windows, no stacks. A
+  failure stands in the `danger` tone next to the pass word (M29.2): a later pass report does not
+  talk over it, only the owner's next action or the "×" drops it.
 - **A disabled button** explains the reason in text next to it ("the model is not downloaded").
 - **A long pass:** the plan before the start ("435 candidates"), "Stop" always available, after a
   stop "Resume (N)", a rerun skips what is done by `sha256`.
@@ -516,7 +521,7 @@ a rare one.
 | Dialog | one `dialog_frame` for all nine, never wider than the window minus 48 px of margin and the 34 px the card adds (`dialog_width`, `dialog_height`), its body scrolled: the `card` tone, a 1 px `border`, the 8 px radius and 16 px of air inside; the title 14 px, the body 13 px, hints 11–12 px; at most one accent button — the dialog's main action — and no accent at all on the settings dialog, where every change is saved at once; the trash confirmation is the one dialog whose button moves files, so it carries the `danger` border and no fill; a number stands in a facts row of its own in mono 11, never inside a translated sentence; a report body is mono 11 in its own scroll area with a copy button (M22.10) | `ui/widgets.rs::dialog_frame`, the `*_modal` functions |
 | Caption under a cell | a 22 px band on the `panel` tone: the file name (mono 10, left) and the date `YYYY-MM-DD HH:MM` or "no date" (mono 10, `text_dim`, right); the name stays on one line and is cut with an ellipsis at the edge of the date — a long name never wraps over the preview and never runs over the date | `ui/screens/cards.rs::draw_cell`, `caption_name` |
 | Top strip | exactly `TOP_H` = 32 logical px at any `pixels_per_point`, plus its 1 px bottom line drawn on the last row, one row, `panel` tone (M22.19, after `photocat_1`; the height is a constant of the layout and no child may take it — M26.4); the search well is 28 px high (a 20 px row with 3 px of air and a 1 px line) and at most 646 px wide (the mock-up's 576 plus the ~70 px of the state pill that left in M25.8), centred between the mark and the tools; the "Tiles" pill is 26 px high — 14 px of glyph, a 6 px gap and an 84 px slider; the details toggle (28 px) and "Settings" (26 px) on the right; a pass row or the reminder adds height under the one row and leaves it at 32 px afterwards | `ui/shell/top_strip.rs::top_bar`, `ui/shell/top_strip.rs::search_field`, `ui/shell/top_strip.rs::tile_pill` |
-| Bottom strip | 28 px, `panel` tone, 1 px top line, mono counters: a dot and the last fact, then — while an external program does not start — a 16 px amber warning target 2 px after the state word (M26.2, the glyph `Warning`, the hint "some features are limited — click for the details"), then the count of files and their volume; on the right the selected file (name · frame · size) | `ui/shell/status_bar.rs::status_bar`, `icon_button_tone` |
+| Bottom strip | 28 px, `panel` tone, 1 px top line, mono counters: a dot and the running pass, then — while an external program does not start — a 16 px amber warning target 2 px after the state word (M26.2, the glyph `Warning`, the hint "some features are limited — click for the details"); then a "·" and the last message, 11 px, `text_med` for a fact and `danger` for a failure (M29.2), cut to one line at the room the counters leave (260 px stay for them) with the whole text in the hint; a failure adds a 16 px "×" ("Dismiss the message"); then the count of files and their volume; on the right the selected file (name · frame · size) | `ui/shell/status_bar.rs::status_bar`, `App::fail`, `App::status_failed`, `App::dismiss_status`, `icon_button_tone` |
 | Selection | a 2 px accent outline on the selected tile and a square accent check flag; while anything is picked, a floating bar at the bottom edge of the grid (the mock-up's pill): a dot, "N selected · size" in mono 11 in the accent, then "Add to an album… (N)" while albums exist (M22.20), "Select all (M)" and "Clear selection" (M22.19); it lies over the grid on its own layer and never moves the tiles | `ui/screens/cards.rs::draw_cell`, `ui/shell/selection.rs::selection_bar` |
 | Album tree | a row 26 px, a 14 px indent per level, a 22 px triangle, a 14 px folder glyph and the name at 14 px; "N files · M subalbums · size" at 11 px next to it; the whole row is one click target (the glyph included); the open album keeps the `accent_soft` fill and the 2 px accent edge; the tree area no higher than 190 px | `draw_album_tree`, `album_tree_row` |
 | Album header | above the actions of an open album: the name 14 px strong, the facts next to it in mono 11 — "N files · M sub-albums · size" and " · N in the trash" when it is not empty; the view heading keeps "Albums" with the count of albums, so the name is printed once | `ui/screens/album_tree.rs::album_header` |
@@ -869,9 +874,13 @@ are what the owner sees in English mode. See `plan/I18N.md`.
   "receipt, invoice, 2024"); "Search" submits, "×" clears the field and the results.
 - Top strip: "photocat", the details toggle with "Details" / "Hide details" as its hint,
   "Settings"; no state pill (M25.8).
-- Status bar: a dot and the running pass ("Indexing", "CLIP", "OCR", "People", "Trash", "Export",
-  "Integrity", "Compact"; "N passes" for two or more) with the hint that names all eight and points
-  at their progress rows in the top strip; when nothing runs the last status message stays.
+- Status bar: two slots (M29.2). The dot and the running pass ("Indexing", "CLIP", "OCR", "People",
+  "Trash", "Export", "Integrity", "Compact"; "N passes" for two or more) with the hint that names
+  all eight and points at their progress rows in the top strip; after it — a "·" and the last
+  message, so a running pass never hides it. A failure stands in `danger` with a 16 px "×" that
+  drops it ("Dismiss the message"); a fact stands in `text_med`. A message longer than the room the
+  counters on the right leave is cut to one line with the whole text in its hint. With neither a
+  pass nor a message the bar reads "Ready".
 - Content ribbon: the view title and its facts, the cell views "Tile / Rows / List", "By months /
   Flat", "Sort"; the filter chips — "path/date: … ×", "tag: … ×", "by relevance: … ×" (a chip has
   only one "×" and the tooltip "remove the filter") and "Reset".
