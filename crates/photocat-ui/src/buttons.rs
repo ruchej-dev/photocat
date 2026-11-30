@@ -102,6 +102,9 @@ pub(crate) struct WordButton {
     pub(crate) kind: WordKind,
     pub(crate) selected: bool,
     pub(crate) small: bool,
+    /// The action is in flight (M29.3): the glyph becomes a spinning arc in the accent, the word
+    /// turns `text_dim`, a click does nothing and the frame keeps asking for repaints.
+    pub(crate) pending: bool,
 }
 
 
@@ -113,7 +116,15 @@ impl WordButton {
             kind: WordKind::Normal,
             selected: false,
             small: false,
+            pending: false,
         }
+    }
+
+    /// The same button while its action runs off the frame (M29.3): a spinning arc instead of the
+    /// glyph, no click, and a repaint every frame until the answer arrives.
+    pub(crate) fn pending(mut self) -> Self {
+        self.pending = true;
+        self
     }
 
     /// The one main action of the screen: the accent fill, the text on the accent.
@@ -181,7 +192,13 @@ pub(crate) fn word_button(ui: &mut egui::Ui, icon: Icon, text: impl Into<String>
 impl egui::Widget for WordButton {
     fn ui(self, ui: &mut egui::Ui) -> egui::Response {
         let (w, h, icon_size, font) = self.size(ui);
-        let (rect, resp) = ui.allocate_exact_size(egui::vec2(w, h), egui::Sense::click());
+        // In flight there is nothing to press: a second save must not start (M29.3).
+        let sense = if self.pending {
+            egui::Sense::hover()
+        } else {
+            egui::Sense::click()
+        };
+        let (rect, resp) = ui.allocate_exact_size(egui::vec2(w, h), sense);
         #[cfg(test)]
         crate::app::note_target(&self.text, rect.intersect(ui.clip_rect()));
         let th = theme(ui);
@@ -213,7 +230,7 @@ impl egui::Widget for WordButton {
             ),
             WordKind::Normal => (visuals.weak_bg_fill, visuals.bg_stroke, visuals.fg_stroke.color),
         };
-        let color = if ui.is_enabled() {
+        let color = if ui.is_enabled() && !self.pending {
             color
         } else {
             th.text_dim
@@ -229,7 +246,14 @@ impl egui::Widget for WordButton {
             );
             let pad = if self.small { 6.0 } else { 10.0 };
             let icon_c = egui::pos2(rect.left() + pad + icon_size * 0.5, rect.center().y);
-            paint_icon(p, icon_c, icon_size * 0.34, self.icon, color);
+            if self.pending {
+                // The arc turns with the clock of the frame: no timer of our own, and the frame
+                // is asked for a new one right below.
+                let angle = ui.input(|i| i.time) as f32 * 6.0;
+                paint_spinner(p, icon_c, icon_size * 0.36, angle, th.accent);
+            } else {
+                paint_icon(p, icon_c, icon_size * 0.34, self.icon, color);
+            }
             p.text(
                 egui::pos2(icon_c.x + icon_size * 0.5 + 6.0, rect.center().y),
                 egui::Align2::LEFT_CENTER,
@@ -238,9 +262,36 @@ impl egui::Widget for WordButton {
                 color,
             );
         }
-        if resp.hovered() && ui.is_enabled() {
+        if resp.hovered() && ui.is_enabled() && !self.pending {
             ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        }
+        if self.pending {
+            // The answer comes from a thread: nothing else would redraw the arc.
+            ui.ctx().request_repaint();
         }
         resp
     }
+}
+
+/// The arc of a button that works (M29.3): a 300° ring of the accent with a round cap, turned by
+/// `angle` radians. Drawn geometry like every other glyph — no spinner of the toolkit, no image.
+pub(crate) fn paint_spinner(
+    p: &egui::Painter,
+    c: egui::Pos2,
+    r: f32,
+    angle: f32,
+    color: egui::Color32,
+) {
+    const STEPS: usize = 18;
+    let sweep = std::f32::consts::TAU * (300.0 / 360.0);
+    let points: Vec<egui::Pos2> = (0..=STEPS)
+        .map(|i| {
+            let a = angle + sweep * (i as f32 / STEPS as f32);
+            c + egui::vec2(a.cos(), a.sin()) * r
+        })
+        .collect();
+    p.add(egui::Shape::line(
+        points,
+        egui::Stroke::new(2.0, color),
+    ));
 }

@@ -134,6 +134,7 @@ impl App {
             face_photos: 0,
             face_progress: None,
             face_rx: None,
+            face_name_rx: None,
             face_download_consent: false,
             face_download_progress: None,
             face_download_rx: None,

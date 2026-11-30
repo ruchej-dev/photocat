@@ -3493,6 +3493,24 @@ answer arrives.
 save and the decision on a duplicate.
 **Files.** `crates/photocat-ui/src/buttons.rs`, `crates/photocat-ui/src/app.rs`, `crates/photocat-ui/src/shell/faces_block.rs`, `crates/photocat-ml/src/faces/matches.rs`.
 
+**Done (2026-11-30).** The name of a group leaves the frame: `save_face_name` names the start
+("saving the name “…”" / "removing the name…") and spawns a thread that runs `faces::label` — the
+write and the matching step inside it — sending `FaceNameReply { label, result }` back;
+`pump_face_passes` reads it and `apply_face_name` writes the answer. `WordButton` gained `pending`:
+the glyph becomes a 300° arc of the accent turned by the frame clock, the word turns `text_dim`, the
+button takes no click (`Sense::hover`) and every such frame asks for a repaint; the hint reads
+"saving the name…". The People row keeps its width, so nothing moves on the press. The answer was
+the second half of the problem: it called the full `reload`, which drops the texture cache — **198
+ms in one frame** on the corpus, mostly decoding the thumbnails again. A saved name moves no face
+(`match_named` only writes `face_matches`, M26.17), so `refresh_face_rows` now re-reads the labels
+and the proposals, and the answer frame costs **9.5 ms**. Measured on a copy of the corpus DB
+(2 237 files, 2 498 faces, 637 groups) in release: the press **0.05 ms**, 10 frames while the thread
+ran, the worst **9.5 ms**; an own tag **0.36 ms**; a decision on a duplicate **0.23 ms**. Tests:
++1 frame test (`tests/faces.rs`: the arc and the dim word, no second press, both ends on the bar,
+the group really named) and +1 `#[ignore]`d measurement (`PHOTOCAT_BENCH_DB`, `keep_duplicate` became
+`pub(crate)` so the measurement presses the real path). `cargo test` **377 passed, 0 failed, 20
+ignored**, clippy clean, `source_language` 3, `check.sh` 47 / 0, `rust-analyzer diagnostics .` 0.
+
 **M29.4 — an unavailable action is disabled and explains itself.**
 **Goal.** No press lands on a dead button.
 **Acceptance criteria.**

@@ -625,6 +625,7 @@ impl App {
             picked_clusters: &state.face_picked_clusters,
             together: state.face_together,
             label_input: &mut state.face_label_input,
+            name_pending: self.face_name_rx.is_some(),
         };
         let press = faces_body(ui, ctx, cells, &mut state.face_cells, &mut faces_ctx);
         state.face_press = press.settings;

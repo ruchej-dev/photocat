@@ -18,6 +18,13 @@ pub(crate) type OcrReply = Result<ocr::Stats>;
 pub(crate) type TrashReply = Result<recycle::Report>;
 pub(crate) type PhotoReply = (i64, Result<(usize, usize, Vec<u8>)>);
 
+/// The answer of the background save of a group's name (M29.3): the name that was sent and the
+/// matching step that follows it in the same thread.
+pub(crate) struct FaceNameReply {
+    pub(crate) label: String,
+    pub(crate) result: Result<faces::MatchReport>,
+}
+
 pub(crate) enum FaceReply {
     Scan(Result<faces::Stats>),
     Cluster(Result<faces::ClusterStats>),

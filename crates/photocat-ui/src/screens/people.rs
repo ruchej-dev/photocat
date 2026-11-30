@@ -4,7 +4,7 @@
 use photocat_data::db::{self, FileRow, Progress};
 use photocat_ml::faces;
 use photocat_core::i18n::{self, t, Lang};
-use crate::buttons::{word_button, WordButton};
+use crate::buttons::WordButton;
 use crate::frame::Cells;
 use crate::icon::Icon;
 use crate::screens::cards::{draw_face_cell, FaceCells, FaceTile};
@@ -44,6 +44,8 @@ pub(crate) struct FacesCtx<'a> {
     pub picked_clusters: &'a HashSet<i64>,
     pub together: bool,
     pub label_input: &'a mut String,
+    /// The name of this group is being saved (M29.3): the button spins and takes no second press.
+    pub name_pending: bool,
 }
 
 /// What the People screen reported this frame: the settings press and the actions on the faces.
@@ -362,7 +364,21 @@ fn group_screen(
                                 .hint_text(t(lang, "e.g. Lisa"))
                                 .desired_width(220.0),
                         );
-                        if word_button(ui, Icon::Check, t(lang, "Save the name")).clicked() {
+                        // M29.3: the write and the matching step run in a thread, so the button
+                        // spins and is not clickable until the answer is on the bar.
+                        let button = WordButton::new(Icon::Check, t(lang, "Save the name"));
+                        let button = if app.name_pending {
+                            button.pending()
+                        } else {
+                            button
+                        };
+                        let resp = ui.add(button);
+                        let resp = if app.name_pending {
+                            resp.on_hover_text(t(lang, "saving the name…"))
+                        } else {
+                            resp
+                        };
+                        if resp.clicked() {
                             press.save_label = Some(app.label_input.trim().to_string());
                         }
                     });

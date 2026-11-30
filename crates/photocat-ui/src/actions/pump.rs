@@ -299,8 +299,25 @@ impl App {
         }
     }
 
-    /// The faces: detection and grouping, the count of the matching sliders and the download of the face weights.
+    /// The faces: detection and grouping, a saved name, the count of the matching sliders and the download of the face weights.
     pub(crate) fn pump_face_passes(&mut self, ctx: &egui::Context) {
+        // The name of a group is saved off the frame (M29.3): the button spins until this reads
+        // the answer, and the status names both ends.
+        if let Some(rx) = &self.face_name_rx {
+            match rx.try_recv() {
+                Ok(reply) => {
+                    self.face_name_rx = None;
+                    self.apply_face_name(reply);
+                }
+                Err(mpsc::TryRecvError::Empty) => {
+                    ctx.request_repaint_after(std::time::Duration::from_millis(50));
+                }
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    self.face_name_rx = None;
+                }
+            }
+        }
+
         if let Some(rx) = &self.face_rx {
             match rx.try_recv() {
                 Ok(res) => {

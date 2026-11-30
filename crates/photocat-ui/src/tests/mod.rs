@@ -286,6 +286,28 @@ fn collect_strokes(shape: &egui::Shape, out: &mut Vec<(egui::Rect, egui::Stroke)
     }
 }
 
+/// Every drawn path with its stroke: the spinner of a button in flight is a line of the accent,
+/// not a glyph (M29.3).
+fn collect_paths(shape: &egui::Shape, out: &mut Vec<(egui::Rect, egui::Stroke)>) {
+    match shape {
+        egui::Shape::Path(p) => {
+            let mut r = egui::Rect::NOTHING;
+            for v in &p.points {
+                r.extend_with(*v);
+            }
+            if let egui::epaint::ColorMode::Solid(color) = p.stroke.color {
+                out.push((r, egui::Stroke::new(p.stroke.width, color)));
+            }
+        }
+        egui::Shape::Vec(v) => {
+            for s in v {
+                collect_paths(s, out);
+            }
+        }
+        _ => {}
+    }
+}
+
 /// Every rectangle of a frame with its fill, its line and its rounding: a dialog is a card,
 /// so its frame is recognised by the tone, the 1 px line and the 8 px radius together (M22.10).
 fn collect_rect_styles(
@@ -323,6 +345,28 @@ fn window_strokes(
     }
     out.drop_without_applying_deltas();
     rects
+}
+
+/// One frame of the whole window with every drawn path: the spinner of a pending button is a
+/// 2 px line in the accent, and no glyph is drawn that way (M29.3).
+fn window_paths(
+    app: &mut App,
+    ctx: &egui::Context,
+    size: egui::Vec2,
+) -> Vec<(egui::Rect, egui::Stroke)> {
+    style(ctx);
+    let raw = egui::RawInput {
+        screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+        ..Default::default()
+    };
+    let mut frame = eframe::Frame::_new_kittest();
+    let out = ctx.run_ui(raw, |ui| eframe::App::ui(app, ui, &mut frame));
+    let mut paths = Vec::new();
+    for c in &out.shapes {
+        collect_paths(&c.shape, &mut paths);
+    }
+    out.drop_without_applying_deltas();
+    paths
 }
 
 /// One frame of the whole window with every filled rectangle: the accent edge of the active

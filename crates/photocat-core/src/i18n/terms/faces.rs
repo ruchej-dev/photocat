@@ -49,6 +49,9 @@ pub const TERMS: &[(&str, &str)] = &[
     ("Person's name:", "Имя человека:"),
     ("e.g. Lisa", "например, Лиза"),
     ("Save the name", "Сохранить имя"),
+    ("saving the name…", "сохраняю имя…"),
+    ("saving the name “{}”…", "сохраняю имя «{}»…"),
+    ("removing the name…", "убираю имя…"),
     (
         "A name pins the group: rebuilding by threshold will not shuffle it, and the closeness in \
          “Tuning” adds faces only through the quarantine. A wrong merge is split by the \

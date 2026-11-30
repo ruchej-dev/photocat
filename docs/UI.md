@@ -391,6 +391,10 @@ The full rules are in `.pi/skills/ui-design/references/vzaimodeystvie.md`. In sh
   failure stands in the `danger` tone next to the pass word (M29.2): a later pass report does not
   talk over it, only the owner's next action or the "×" drops it.
 - **A disabled button** explains the reason in text next to it ("the model is not downloaded").
+- **A press that writes never holds the frame:** a write that reads the whole database (the name
+  of a face group and the matching step that follows it) runs on a thread, and its button turns
+  into a spinning arc in the accent until the answer is on the bar (M29.3); a one-row write (a tag,
+  a decision on a duplicate) stays on the frame — measured at 0.36 and 0.23 ms on the corpus.
 - **A long pass:** the plan before the start ("435 candidates"), "Stop" always available, after a
   stop "Resume (N)", a rerun skips what is done by `sha256`.
 - **Focus is visible** with a 2 px outline; Tab goes in visual order; Enter is the main action, Esc
@@ -679,7 +683,11 @@ for text over a darkened frame, where the background is a photograph.
   `sha256`.
 - No faces → "No faces yet: press "Find faces" above (the face model is needed)".
 - A group without a name → the caption "no name · N photos"; after typing a name the "Save the name"
-  button renames the group and pins it during a rebuild.
+  button renames the group and pins it during a rebuild. The save and the matching step run on a
+  thread (M29.3): the button turns into a spinning arc of the accent, its word goes `text_dim`, it
+  takes no second press and its hint reads "saving the name…"; the bar says "saving the name “…”"
+  and then "the group is named: “…”" (or the reason). The row keeps its width, so the page does not
+  move on the press.
 - A false merge → the crop carries a head with a slash at the top right (only inside a group — in
   "All people" there is nothing to split off); the face moves to a new group, the old group keeps
   the remaining faces. The target works without modal windows, the status at the bottom explains the

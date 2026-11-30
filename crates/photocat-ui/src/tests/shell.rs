@@ -1088,6 +1088,12 @@ fn every_failed_action_shows_its_reason_in_the_status_bar() {
     for (reason, action) in cases {
         app.dismiss_status();
         action(&mut app);
+        // The name is saved on a thread (M29.3): its answer reaches the bar on a later frame.
+        let start = std::time::Instant::now();
+        while app.face_name_rx.is_some() && start.elapsed().as_secs() < 10 {
+            let _ = window_frame(&mut app, &ctx);
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
         assert!(
             app.status_failed(),
             "“{reason}” did not reach the bar: {:?}",

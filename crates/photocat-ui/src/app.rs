@@ -319,6 +319,9 @@ pub(super) struct App {
     pub(super) face_photos: i64,
     pub(super) face_progress: Option<Arc<Progress>>,
     pub(super) face_rx: Option<mpsc::Receiver<FaceReply>>,
+    /// The name of a face group is being saved (M29.3): `faces::label` and the matching step run
+    /// off the frame, and the button that sent it spins until this answers.
+    pub(super) face_name_rx: Option<mpsc::Receiver<FaceNameReply>>,
     pub(super) face_download_consent: bool,
     pub(super) face_download_progress: Option<Arc<Progress>>,
     pub(super) face_download_rx: Option<mpsc::Receiver<Result<faces::DownloadReport>>>,

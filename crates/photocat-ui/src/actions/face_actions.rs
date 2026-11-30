@@ -1,6 +1,6 @@
 //! The faces a screen starts or answers: the pass, the groups, the quarantine.
 
-use photocat_data::db::Progress;
+use photocat_data::db::{self, Progress};
 use photocat_core::i18n::t;
 use crate::app::*;
 use photocat_ml::faces;
@@ -50,31 +50,72 @@ impl App {
         });
     }
 
-    /// The name of a face group is saved, and the free faces are matched to it at once (M26.11):
-    /// the status names both ends (M29.2) — the saved name and, if any, how many joined.
+    /// The name of a face group is sent to a thread (M29.3): the write and the matching step
+    /// (`faces::label`, and `match_named` inside it) read thousands of faces and must not hold the
+    /// frame. The status names both ends — this is the first, `pump_face_passes` writes the answer.
+    /// A second press while the save runs does nothing: the button spins and is not clickable.
     pub(crate) fn save_face_name(&mut self, id: i64, label: &str) {
+        if self.face_name_rx.is_some() {
+            return;
+        }
         let lang = self.settings.lang;
-        match faces::label(&self.db_path, id, label) {
+        let db_path = self.db_path.clone();
+        let label = label.to_string();
+        let (tx, rx) = mpsc::channel();
+        self.face_name_rx = Some(rx);
+        self.status = if label.is_empty() {
+            t(lang, "removing the name…").to_string()
+        } else {
+            i18n::fill(lang, "saving the name “{}”…", std::slice::from_ref(&label))
+        };
+        std::thread::spawn(move || {
+            let result = faces::label(&db_path, id, &label);
+            let _ = tx.send(FaceNameReply { label, result });
+        });
+    }
+
+    /// The answer of the background save (M29.3): the saved name and, if any, how many faces the
+    /// matching step proposes. The reload writes the count line, so the answer goes after it
+    /// (M29.2); a reload that fails keeps its own failure.
+    pub(crate) fn apply_face_name(&mut self, reply: FaceNameReply) {
+        let lang = self.settings.lang;
+        match reply.result {
             Ok(matched) => {
                 // The proposals have just been rewritten: the count of the thresholds is stale.
                 self.face_plan_at = None;
-                let mut line = if label.is_empty() {
+                let mut line = if reply.label.is_empty() {
                     t(lang, "group name removed").to_string()
                 } else {
-                    i18n::fill(lang, "the group is named: “{}”", &[label.to_string()])
+                    i18n::fill(
+                        lang,
+                        "the group is named: “{}”",
+                        std::slice::from_ref(&reply.label),
+                    )
                 };
                 if matched.worth_telling() {
                     line.push_str(&format!("; {matched}"));
                 }
-                // The reload writes the count line, so the answer goes after it (M29.2): the owner
-                // reads what happened, not how many files the index holds. A reload that fails
-                // keeps its own failure instead.
-                self.reload();
-                if !self.status_failed() {
-                    self.status = line;
-                }
+                self.refresh_face_rows();
+                self.status = line;
             }
             Err(e) => self.fail(format!("{}: {e:#}", t(lang, "name not saved"))),
+        }
+    }
+
+    /// The rows a saved name can change (M29.3): the label of the group and the proposals of the
+    /// matching step — a name moves no face, `match_named` only writes `face_matches` (M26.17).
+    /// A full `reload` would drop the texture cache and re-read every file: on the corpus that is
+    /// 198 ms of one frame, most of it decoding the thumbnails again, and the answer must cost
+    /// the frame nothing.
+    fn refresh_face_rows(&mut self) {
+        let Ok(conn) = db::open(&self.db_path) else {
+            return;
+        };
+        if let Ok(clusters) = db::load_face_clusters(&conn) {
+            self.face_clusters = clusters;
+        }
+        if let Ok(proposals) = db::load_face_proposals(&conn) {
+            self.face_proposals = proposals;
         }
     }
 

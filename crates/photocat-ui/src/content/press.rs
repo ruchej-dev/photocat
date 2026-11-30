@@ -232,7 +232,7 @@ impl App {
     }
 
     /// The "keep" button of a duplicate group: the file stays, the rest are marked spare.
-    fn keep_duplicate(&mut self, keep_id: i64) {
+    pub(crate) fn keep_duplicate(&mut self, keep_id: i64) {
         let lang = self.settings.lang;
         self.select_one(keep_id);
         if let Some(gi) = self

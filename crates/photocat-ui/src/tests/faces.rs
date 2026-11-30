@@ -751,3 +751,216 @@ fn a_picked_face_lists_its_photos_in_the_right_panel() {
         "an ungrouped face is explained: {texts:?}"
     );
 }
+
+/// M29.3: the name of a group is saved off the frame. The button spins while the thread works —
+/// a 2 px arc of the accent, the word in the dim tone, no second press — and the bar names both
+/// ends: "saving the name “…”" and then "the group is named: “…”".
+#[test]
+fn the_group_name_is_saved_in_the_background_with_a_spinner() {
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let path = std::env::temp_dir().join(format!(
+        "photocat-name-save-{}-{stamp}.db",
+        std::process::id()
+    ));
+    let named = {
+        let c = db::open(&path).unwrap();
+        db::insert(&c, &file_row(0, "image", "named.jpg")).unwrap();
+        let file_id: i64 = c
+            .query_row(
+                "SELECT id FROM files WHERE path=?1",
+                ["/tmp/named.jpg"],
+                |r| r.get(0),
+            )
+            .unwrap();
+        let faces: Vec<db::FaceRow> = (0..3u8)
+            .map(|i| db::FaceRow {
+                id: 0,
+                x: i as i32,
+                y: 0,
+                w: 10,
+                h: 10,
+                score: 0.9,
+                quality: 0.8,
+                thumb: None,
+                embedding: vec![1.0, i as f32],
+                cluster_id: None,
+                manual: false,
+            })
+            .collect();
+        db::save_faces_for_file(&c, file_id, "cc", &faces).unwrap();
+        let ids: Vec<i64> = db::load_faces(&c).unwrap().iter().map(|f| f.id).collect();
+        let named = db::create_face_cluster(&c).unwrap();
+        db::save_face_assignments(
+            &mut db::open(&path).unwrap(),
+            &ids.iter().map(|&id| (id, Some(named))).collect::<Vec<_>>(),
+            false,
+        )
+        .unwrap();
+        named
+    };
+    let mut app = App::new(path);
+    app.settings.lang = i18n::Lang::En;
+    app.view = View::Faces;
+    app.face_selected_cluster = Some(named);
+    app.face_label_input = "Ann".into();
+    let ctx = egui::Context::default();
+    let size = egui::vec2(1240.0, 840.0);
+    let word_color = |app: &mut App| {
+        window_text_formats(app, &ctx, size)
+            .into_iter()
+            .find(|(t, _, _)| t == "Save the name")
+            .map(|(_, _, c)| c)
+            .expect("the save button is not on the screen")
+    };
+    let button = |app: &mut App| {
+        targets_at(app, &ctx, size)
+            .into_iter()
+            .find(|(t, _)| t == "Save the name")
+            .map(|(_, r)| r)
+            .expect("the save button is not a target")
+    };
+    assert_ne!(
+        word_color(&mut app),
+        super::DARK.text_dim,
+        "the save button starts dim"
+    );
+    // In flight, with nothing answered yet: the word dims, the glyph is an arc in the accent, and
+    // a press does nothing.
+    let (_tx, rx) = std::sync::mpsc::channel::<crate::model::FaceNameReply>();
+    app.face_name_rx = Some(rx);
+    assert_eq!(
+        word_color(&mut app),
+        super::DARK.text_dim,
+        "a pending button is not dim"
+    );
+    let rect = button(&mut app);
+    let spinner = window_paths(&mut app, &ctx, size).into_iter().any(|(r, s)| {
+        (s.width - 2.0).abs() < 0.01 && s.color == super::DARK.accent && rect.contains_rect(r)
+    });
+    assert!(spinner, "no spinning arc on the pending button");
+    let at = rect.center();
+    click_at(&mut app, &ctx, at);
+    assert!(
+        app.face_name_rx.is_some(),
+        "a pending button started a second save"
+    );
+    app.face_name_rx = None;
+    // One press: the write leaves the frame, and the bar names the start at once. The target is
+    // read again — the pending button was not a click target, so its own frame moved the row.
+    let at = button(&mut app).center();
+    click_at(&mut app, &ctx, at);
+    assert!(
+        app.face_name_rx.is_some(),
+        "the name was saved on the frame thread"
+    );
+    assert!(
+        app.status.contains("saving the name"),
+        "the bar does not name the start: {:?}",
+        app.status
+    );
+    assert!(!app.status_failed(), "the start is painted as a failure");
+    // The answer: the bar names the saved group, the group carries it, the button is live again.
+    let started = std::time::Instant::now();
+    while app.face_name_rx.is_some() && started.elapsed().as_secs() < 30 {
+        let _ = window_frame(&mut app, &ctx);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert!(app.face_name_rx.is_none(), "the save never answered");
+    assert!(
+        app.status.contains("the group is named: “Ann”"),
+        "the bar does not name the answer: {:?}",
+        app.status
+    );
+    let group = app
+        .face_clusters
+        .iter()
+        .find(|c| c.id == named)
+        .expect("the group disappeared");
+    assert_eq!(group.label, "Ann");
+    assert_ne!(
+        word_color(&mut app),
+        super::DARK.text_dim,
+        "the button stayed pending after the answer"
+    );
+}
+
+/// M29.3: a press that writes costs no frame. Measured on a copy of the corpus DB:
+/// `PHOTOCAT_BENCH_DB=<copy> cargo test --release -- --ignored a_write_from_the_window --nocapture`.
+/// The name of a group reads every face in the matching step, so it runs on a thread; the tag save
+/// and the decision on a duplicate are one row each and stay on the frame.
+#[test]
+#[ignore]
+fn a_write_from_the_window_keeps_every_frame_under_16_ms() {
+    use std::time::{Duration, Instant};
+    let Ok(path) = std::env::var("PHOTOCAT_BENCH_DB") else {
+        eprintln!("PHOTOCAT_BENCH_DB is not set — the measurement is skipped");
+        return;
+    };
+    let mut app = App::new(std::path::PathBuf::from(&path));
+    let n = app.items.len();
+    assert!(n > 100, "{n} files in the index — that is not the corpus");
+    app.settings.lang = i18n::Lang::En;
+    app.view = View::Faces;
+    let Some(cluster) = app
+        .face_clusters
+        .iter()
+        .find(|c| !c.label.trim().is_empty())
+        .or_else(|| app.face_clusters.first())
+        .map(|c| c.id)
+    else {
+        eprintln!("no face group in {path} — the measurement is skipped");
+        return;
+    };
+    app.face_selected_cluster = Some(cluster);
+    let ctx = egui::Context::default();
+    // The textures of the tiles load on the first frames: the measurement counts the pass, not
+    // the cache.
+    for _ in 0..3 {
+        let _ = window_frame(&mut app, &ctx);
+    }
+    // 1. The name of a group: the press spawns a thread, and the frames run while it reads.
+    let t = Instant::now();
+    app.save_face_name(cluster, "Bench");
+    let press_ms = t.elapsed().as_secs_f64() * 1000.0;
+    let (mut frames, mut worst) = (0usize, 0.0f64);
+    let started = Instant::now();
+    while app.face_name_rx.is_some() && started.elapsed() < Duration::from_secs(120) {
+        let f = Instant::now();
+        let _ = window_frame(&mut app, &ctx);
+        let ms = f.elapsed().as_secs_f64() * 1000.0;
+        worst = worst.max(ms);
+        frames += 1;
+    }
+    let save_s = started.elapsed().as_secs_f64();
+    eprintln!(
+        "name save: the press {press_ms:.2} ms, {frames} frames in {save_s:.2} s, the worst frame {worst:.2} ms"
+    );
+    assert!(worst < 16.0, "a frame took {worst:.2} ms while the name was saved");
+    // 2. An own tag: one row on the frame thread.
+    let id = app.items[0].id;
+    let t = Instant::now();
+    app.add_own_tag(id, "bench-tag");
+    let tag_ms = t.elapsed().as_secs_f64() * 1000.0;
+    eprintln!("tag save: {tag_ms:.2} ms");
+    assert!(tag_ms < 16.0, "the tag save blocked the frame for {tag_ms:.2} ms");
+    // 3. The decision on a duplicate: two rows of one group, keep and spare.
+    app.groups = vec![photocat_engine::dupes::Group {
+        members: vec![0, 1],
+        waste: 1024,
+        reason: photocat_engine::dupes::Reason::Exact,
+        suggested: 0,
+        advice: photocat_engine::dupes::Advice::default(),
+    }];
+    let keep_id = app.items[0].id;
+    let t = Instant::now();
+    app.keep_duplicate(keep_id);
+    let keep_ms = t.elapsed().as_secs_f64() * 1000.0;
+    eprintln!("duplicate decision: {keep_ms:.2} ms");
+    assert!(
+        keep_ms < 16.0,
+        "the decision blocked the frame for {keep_ms:.2} ms"
+    );
+}
