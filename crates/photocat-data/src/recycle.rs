@@ -51,6 +51,17 @@ pub fn empty(
     lang: Lang,
     progress: Option<Arc<Progress>>,
 ) -> Result<Report> {
+    let t0 = std::time::Instant::now();
+    let run = db::runs::Run::start(
+        db_path,
+        db::runs::Start {
+            kind: "trash",
+            root: None,
+            media: None,
+            threads: 1,
+            lang,
+        },
+    )?;
     if let Some(p) = &progress {
         p.set_total(items.len());
         p.set_msg(i18n::t(lang, "trash: moving to the OS trash…"));
@@ -102,6 +113,7 @@ pub fn empty(
         p.finish();
     }
     if report.moved == 0 && report.errors > 0 && !report.cancelled {
+        let _ = run.finish(trash_end(&report, t0, db::runs::Outcome::Failed));
         anyhow::bail!(
             "{}",
             i18n::fill(
@@ -111,5 +123,27 @@ pub fn empty(
             )
         );
     }
+    let outcome = if report.cancelled {
+        db::runs::Outcome::Stopped
+    } else {
+        db::runs::Outcome::Done
+    };
+    run.finish(trash_end(&report, t0, outcome))?;
     Ok(report)
+}
+
+/// The row the `trash` pass leaves (M31.1).
+fn trash_end(report: &Report, t0: std::time::Instant, outcome: db::runs::Outcome) -> db::runs::End {
+    let seconds = t0.elapsed().as_secs_f64();
+    db::runs::End {
+        total: report.moved as i64 + report.errors as i64,
+        done: report.moved as i64,
+        errors: report.errors as i64,
+        bytes: report.bytes,
+        seconds,
+        phases: vec![("total", seconds)],
+        outcome,
+        detail: report.to_string(),
+        ..db::runs::End::default()
+    }
 }

@@ -122,7 +122,8 @@ pub fn export_cli(args: &[String]) -> Result<()> {
             std::thread::sleep(std::time::Duration::from_millis(200));
         }
     });
-    let mut report = apply_export(&plan, Lang::default(), Some(&progress));
+    let db_path = db::resolve_db(None)?;
+    let mut report = apply_export(&plan, Lang::default(), Some(&progress), Some(&db_path));
     report.lang = lang;
     println!("{report}");
     for line in &report.errors {

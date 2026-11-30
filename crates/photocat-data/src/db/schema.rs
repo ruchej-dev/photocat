@@ -43,7 +43,7 @@ pub fn open(db: &Path) -> Result<Connection> {
 /// The schema version. It changes together with the DDL below: old DBs catch up once.
 /// While the version matches, `open` writes nothing — the DB can be read in parallel
 /// with a long pass (indexing, OCR) without hitting a lock.
-pub(super) const SCHEMA_VERSION: i64 = 11;
+pub(super) const SCHEMA_VERSION: i64 = 12;
 
 pub(super) fn init(c: &Connection) -> Result<()> {
     // `busy_timeout` has to outlast an index batch (M29.1): the writer gives the write lock back at
@@ -245,6 +245,35 @@ fn create_tables(c: &Connection) -> Result<()> {
          );
          CREATE INDEX IF NOT EXISTS album_files_file ON album_files(file_id);",
     )?;
+    create_runs(c)?;
+    Ok(())
+}
+
+/// The report of a pass (M31.1). Kept beside `create_tables` rather than inside its one long
+/// statement: the table is a subject of its own (`runs.rs` owns the writes).
+fn create_runs(c: &Connection) -> Result<()> {
+    c.execute_batch(
+        "CREATE TABLE IF NOT EXISTS runs(
+            id          INTEGER PRIMARY KEY,
+            kind        TEXT NOT NULL,
+            root        TEXT,
+            media       TEXT,
+            threads     INTEGER NOT NULL DEFAULT 1,
+            total       INTEGER NOT NULL DEFAULT 0,
+            done        INTEGER NOT NULL DEFAULT 0,
+            skipped     INTEGER NOT NULL DEFAULT 0,
+            errors      INTEGER NOT NULL DEFAULT 0,
+            bytes       INTEGER NOT NULL DEFAULT 0,
+            seconds     REAL NOT NULL DEFAULT 0,
+            phases      TEXT NOT NULL DEFAULT '{}',
+            outcome     TEXT NOT NULL,
+            started_at  TEXT NOT NULL,
+            finished_at TEXT,
+            detail      TEXT NOT NULL DEFAULT '',
+            lang        TEXT NOT NULL DEFAULT 'en'
+         );
+         CREATE INDEX IF NOT EXISTS idx_runs_started ON runs(started_at);",
+    )?;
     Ok(())
 }
 
@@ -385,8 +414,34 @@ pub fn db_space(path: &Path) -> Result<DbSpace> {
 /// so the free pages leave the disk. The archive, the previews, the faces and the models are not
 /// touched. It cannot be stopped once started; a second call with nothing to reclaim is a no-op.
 pub fn vacuum(path: &Path) -> Result<Compaction> {
+    let t0 = std::time::Instant::now();
+    // Measured before the row is written: the caller's “is it worth it” answer is about the file
+    // it saw, not about the row this pass adds.
     let before = db_space(path)?;
+    let lang = if path.exists() {
+        super::schema::open(path)
+            .map(|c| super::settings::load_settings(&c).lang)
+            .unwrap_or_default()
+    } else {
+        photocat_core::i18n::Lang::default()
+    };
+    let run = if path.exists() {
+        super::runs::Run::start(
+            path,
+            super::runs::Start {
+                kind: "compact",
+                root: Some(&path.to_string_lossy()),
+                media: None,
+                threads: 1,
+                lang,
+            },
+        )
+        .ok()
+    } else {
+        None
+    };
     if before.free_bytes == 0 || !path.exists() {
+        finish_compaction(run, before, before, t0, lang);
         return Ok(Compaction {
             before,
             after: before,
@@ -400,7 +455,42 @@ pub fn vacuum(path: &Path) -> Result<Compaction> {
     conn.execute_batch("VACUUM; PRAGMA wal_checkpoint(TRUNCATE);")?;
     drop(conn);
     let after = db_space(path)?;
+    finish_compaction(run, before, after, t0, lang);
     Ok(Compaction { before, after })
+}
+
+/// The row the `compact` pass leaves (M31.1): the pages it gave back and the file's two sizes.
+fn finish_compaction(
+    run: Option<super::runs::Run>,
+    before: DbSpace,
+    after: DbSpace,
+    t0: std::time::Instant,
+    lang: photocat_core::i18n::Lang,
+) {
+    let Some(run) = run else {
+        return;
+    };
+    let seconds = t0.elapsed().as_secs_f64();
+    let reclaimed = before.free_bytes.saturating_sub(after.free_bytes);
+    let end = super::runs::End {
+        total: 1,
+        done: 1,
+        bytes: reclaimed as i64,
+        seconds,
+        phases: vec![("total", seconds)],
+        detail: photocat_core::i18n::fill(
+            lang,
+            "database compacted: {} → {}, {} given back, {} s",
+            &[
+                super::human_in(lang, before.file_bytes as i64),
+                super::human_in(lang, after.file_bytes as i64),
+                super::human_in(lang, reclaimed as i64),
+                format!("{seconds:.3}"),
+            ],
+        ),
+        ..super::runs::End::default()
+    };
+    let _ = run.finish(end);
 }
 
 fn ensure_column(c: &Connection, table: &str, column: &str, decl: &str) -> Result<()> {

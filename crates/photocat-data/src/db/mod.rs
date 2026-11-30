@@ -10,6 +10,7 @@ mod files;
 mod human;
 mod progress;
 mod run_mark;
+pub mod runs;
 mod schema;
 mod settings;
 mod tags;

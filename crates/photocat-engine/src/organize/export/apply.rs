@@ -171,8 +171,49 @@ impl fmt::Display for ExportReport {
 /// An existing file with the same sha256 is a skip (the pass is idempotent); with other
 /// content it gets a new `-2` name; a file with the same content under an old number
 /// means "the order in the target is stale".
-pub fn apply_export(plan: &ExportPlan, lang: Lang, progress: Option<&Progress>) -> ExportReport {
-    apply_export_in(plan, lang, progress, &db::cache_dir().join("exports"))
+pub fn apply_export(
+    plan: &ExportPlan,
+    lang: Lang,
+    progress: Option<&Progress>,
+    db: Option<&Path>,
+) -> ExportReport {
+    let t0 = std::time::Instant::now();
+    // The row of this pass (M31.1). The export writes no row of its own, so a cache that cannot
+    // be opened only costs the report, never the copies.
+    let run = db.and_then(|p| {
+        db::runs::Run::start(
+            p,
+            db::runs::Start {
+                kind: "export",
+                root: Some(&plan.out.to_string_lossy()),
+                media: None,
+                threads: 1,
+                lang,
+            },
+        )
+        .ok()
+    });
+    let report = apply_export_in(plan, lang, progress, &db::cache_dir().join("exports"));
+    if let Some(run) = run {
+        let seconds = t0.elapsed().as_secs_f64();
+        let end = db::runs::End {
+            total: (report.copied + report.skipped + report.failed) as i64,
+            done: report.copied as i64,
+            skipped: report.skipped as i64,
+            errors: report.failed as i64,
+            bytes: report.bytes as i64,
+            seconds,
+            phases: vec![("total", seconds)],
+            outcome: if report.cancelled {
+                db::runs::Outcome::Stopped
+            } else {
+                db::runs::Outcome::Done
+            },
+            detail: report.to_string(),
+        };
+        let _ = run.finish(end);
+    }
+    report
 }
 
 /// The same with an explicit cache folder: the tests do not write into the owner's cache.

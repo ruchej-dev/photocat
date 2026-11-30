@@ -215,6 +215,16 @@ fn run_selected(
     let t0 = std::time::Instant::now();
     let conn = db::open(db_path)?;
     let settings = db::load_settings(&conn);
+    let run = db::runs::Run::start(
+        db_path,
+        db::runs::Start {
+            kind: "ocr",
+            root: None,
+            media: Some("photo"),
+            threads: jobs,
+            lang: settings.lang,
+        },
+    )?;
     let lang = settings.ocr_lang.clone();
     let tools = settings.tools.clone();
     // An explicitly chosen file is recognized regardless of the heuristic.
@@ -239,7 +249,7 @@ fn run_selected(
         if let Some(p) = &progress {
             p.finish();
         }
-        return Ok(Stats {
+        let stats = Stats {
             candidates,
             done: 0,
             skipped,
@@ -250,7 +260,9 @@ fn run_selected(
             cancelled: true,
             spend: sysinfo::Spend::default(),
             lang: Lang::default(),
-        });
+        };
+        run.finish(ocr_end(&stats))?;
+        return Ok(stats);
     }
 
     if !todo.is_empty() && tools.probe(Tool::Tesseract).is_none() {
@@ -330,7 +342,7 @@ fn run_selected(
         p.set_msg(i18n::t(settings.lang, "done"));
         p.finish();
     }
-    Ok(Stats {
+    let stats = Stats {
         candidates,
         done,
         skipped,
@@ -341,7 +353,28 @@ fn run_selected(
         cancelled: progress.as_ref().is_some_and(|p| p.cancelled()),
         spend: budget.spend(),
         lang: Lang::default(),
-    })
+    };
+    run.finish(ocr_end(&stats))?;
+    Ok(stats)
+}
+
+/// The row the `ocr` pass leaves (M31.1).
+fn ocr_end(stats: &Stats) -> db::runs::End {
+    db::runs::End {
+        total: stats.candidates as i64,
+        done: stats.done as i64,
+        skipped: stats.skipped as i64,
+        errors: stats.errors as i64,
+        seconds: stats.seconds,
+        phases: vec![("total", stats.seconds)],
+        outcome: if stats.cancelled {
+            db::runs::Outcome::Stopped
+        } else {
+            db::runs::Outcome::Done
+        },
+        detail: stats.to_string(),
+        ..db::runs::End::default()
+    }
 }
 
 #[cfg(test)]

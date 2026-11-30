@@ -1434,6 +1434,16 @@ fn a_vacuum_gives_the_free_pages_back_and_keeps_every_row() {
         )
         .unwrap();
     assert_eq!(odd, 32, "the rows that stayed lost their data");
+    // M31.1: the compaction leaves its own row, with the sizes it gave back.
+    let runs = super::runs::recent(&c, 5).unwrap();
+    assert_eq!(runs.len(), 1, "one compaction, one row: {runs:?}");
+    assert_eq!(runs[0].kind, "compact");
+    assert_eq!(runs[0].outcome, super::runs::Outcome::Done);
+    assert!(
+        runs[0].detail.contains("database compacted"),
+        "the row carries the report line: {}",
+        runs[0].detail
+    );
     drop(c);
 
     // A second press finds nothing to reclaim and touches nothing.

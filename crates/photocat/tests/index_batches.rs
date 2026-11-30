@@ -155,6 +155,20 @@ fn a_killed_run_keeps_the_batch_it_committed() {
         "the mark counts the finished files, not fewer than the rows that landed: {mark:?} against {kept}"
     );
 
+    // M31.1: the killed run left its row, and the row says `interrupted` — not a half-written
+    // report and not nothing.
+    let (outcome, finished_at): (String, Option<String>) = {
+        let conn = rusqlite::Connection::open(&db).expect("the file opens after the kill");
+        conn.query_row(
+            "SELECT outcome, finished_at FROM runs ORDER BY id DESC LIMIT 1",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .expect("the dead run left a row")
+    };
+    assert_eq!(outcome, "interrupted", "a killed run is not a finished one");
+    assert!(finished_at.is_none(), "the interrupted row has no end time");
+
     // The next run finishes the job and does not decode the rows the kill kept.
     let out = index(&archive, &cache, &db, None)
         .output()
@@ -172,6 +186,25 @@ fn a_killed_run_keeps_the_batch_it_committed() {
         "the kept rows are skipped, not decoded again: {text}"
     );
     assert_eq!(indexed + unchanged, FILES, "the run completes: {text}");
+    // M31.1: the run that finished wrote its report in the same commit as its last batch, and
+    // the line is the one the CLI printed.
+    let (outcome, detail, phases): (String, String, String) = {
+        let conn = rusqlite::Connection::open(&db).expect("the file opens after the run");
+        conn.query_row(
+            "SELECT outcome, detail, phases FROM runs ORDER BY id DESC LIMIT 1",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .expect("the finished run wrote its row")
+    };
+    assert_eq!(outcome, "done", "the run ended whole");
+    assert_eq!(detail, text.trim(), "the row carries the printed line");
+    for step in ["walk", "process", "write"] {
+        assert!(
+            phases.contains(&format!("\"{step}\":")),
+            "the phases name {step}: {phases}"
+        );
+    }
     // M29.6: a run that ended — this one, and every run that was stopped — takes its mark with it,
     // so the next window stays quiet.
     assert!(

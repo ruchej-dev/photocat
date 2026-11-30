@@ -100,9 +100,18 @@ clippy clean; `source_language` 3; `check.sh` 47 checks / 0 violations — the f
 because the new test deleted its temporary database, and the test now leaves it like its neighbours;
 `rust-analyzer diagnostics .` 0 errors.
 
-## Next: M31.1 — the `runs` table
+## M31.1 — the `runs` table (done 2026-11-30)
 
-A finished pass writes one row (`kind`, `root`, totals, `errors`, `bytes`, `seconds`, the phases as
-JSON, the outcome and the language) in the same transaction as its last batch, and the table keeps
-the last 200 rows. This is the only task of § M31 that bumps the schema — 11 is taken by M36.1, so it goes
-to 12 — and the one that touches every pass.
+Logged in full in `plan/STATUS.md` § “Where we are” and `plan/BACKLOG.md` § M31.1. In one line:
+schema 12 adds `runs`, `db/runs.rs` inserts the row as `interrupted` before the pass works and
+writes the truth when it ends (the index inside the writer's last commit, an error as `failed`
+through `Drop`), all eleven kinds are wired, and the table keeps the last 200 rows. On the corpus
+`index` took 63.0 / 68.9 s with the row in place; a `SIGKILL` leaves `interrupted`.
+
+## Next: M31.2 — the “Reports” window
+
+A card dialog (the M22.10 frame) opened from the pass word in the status bar and from “Settings →
+Storage”: the last 50 runs with mono numbers, a row that opens the whole line and its phases, and
+“Copy as text” / “Copy as CSV”; an interrupted row in the accent colour with how many files were
+left; it survives 1240×840, 900×700 and 700×600 in both languages with 0, 50 and 200 rows. The data
+is already there — `db::runs::recent` reads it.

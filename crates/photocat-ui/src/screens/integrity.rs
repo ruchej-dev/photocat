@@ -185,26 +185,41 @@ impl App {
         let progress = Arc::new(Progress::default());
         let worker = progress.clone();
         let (tx, rx) = mpsc::channel();
+        let db_path = self.db_path.clone();
         std::thread::spawn(move || {
             let res = match plan {
-                IntegrityPlan::Verify(a, b) => verify::verify(&a, &b, jobs, lang, Some(worker)).map(
-                    |mut report| {
-                        report.lang = lang;
-                        IntegrityOutcome::Verify { a, b, report }
-                    },
-                ),
-                IntegrityPlan::Manifest(root, out) => {
-                    verify::manifest(&root, Some(&out), jobs, lang, Some(worker)).map(|mut stats| {
-                        stats.lang = lang;
-                        IntegrityOutcome::Manifest { root, out, stats }
-                    })
+                IntegrityPlan::Verify(a, b) => {
+                    verify::verify(&a, &b, jobs, lang, Some(worker), Some(&db_path)).map(
+                        |mut report| {
+                            report.lang = lang;
+                            IntegrityOutcome::Verify { a, b, report }
+                        },
+                    )
                 }
-                IntegrityPlan::Check(root, file) => {
-                    verify::check_manifest(&root, &file, jobs, lang, Some(worker)).map(|mut report| {
-                        report.lang = lang;
-                        IntegrityOutcome::Check { root, file, report }
-                    })
-                }
+                IntegrityPlan::Manifest(root, out) => verify::manifest(
+                    &root,
+                    Some(&out),
+                    jobs,
+                    lang,
+                    Some(worker),
+                    Some(&db_path),
+                )
+                .map(|mut stats| {
+                    stats.lang = lang;
+                    IntegrityOutcome::Manifest { root, out, stats }
+                }),
+                IntegrityPlan::Check(root, file) => verify::check_manifest(
+                    &root,
+                    &file,
+                    jobs,
+                    lang,
+                    Some(worker),
+                    Some(&db_path),
+                )
+                .map(|mut report| {
+                    report.lang = lang;
+                    IntegrityOutcome::Check { root, file, report }
+                }),
             };
             let _ = tx.send((job, res));
         });

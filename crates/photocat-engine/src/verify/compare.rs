@@ -129,14 +129,30 @@ pub(super) fn scan_excluding(root: &Path, exclude: Option<&Path>) -> Result<Scan
 }
 
 /// Compare two folders. Progress is by the files that need a sha256.
+/// `db` is the catalogue the run is written to; `None` records nothing (a folder pair may be
+/// compared without a catalog) and keeps the tests out of the owner's cache.
 pub fn verify(
     a: &Path,
     b: &Path,
     jobs: usize,
     lang: Lang,
     progress: Option<Arc<Progress>>,
+    db: Option<&Path>,
 ) -> Result<Report> {
     let t0 = std::time::Instant::now();
+    let run = db.and_then(|p| {
+        db::runs::Run::start(
+            p,
+            db::runs::Start {
+                kind: "verify",
+                root: Some(&a.to_string_lossy()),
+                media: None,
+                threads: jobs,
+                lang,
+            },
+        )
+        .ok()
+    });
     if let Some(p) = &progress {
         p.set_msg(i18n::t(lang, "walking both folders"));
     }
@@ -144,6 +160,37 @@ pub fn verify(
     let sb = scan(b)?;
     let mut report = compare(&sa, &sb, jobs, lang, progress.clone(), derive::sha256_file);
     report.seconds = t0.elapsed().as_secs_f64();
+    if let Some(run) = run {
+        let end = db::runs::End {
+            total: report.same as i64
+                + report.only_a.len() as i64
+                + report.only_b.len() as i64
+                + report.size_diff.len() as i64
+                + report.content_diff.len() as i64,
+            done: report.same as i64,
+            errors: report.read_errors.len() as i64,
+            seconds: report.seconds,
+            phases: vec![("total", report.seconds)],
+            detail: i18n::fill(
+                lang,
+                "files: A {}, B {}; identical content {}; sha256 checked {} files ({})",
+                &[
+                    report.files_a.to_string(),
+                    report.files_b.to_string(),
+                    report.same.to_string(),
+                    report.hashed.to_string(),
+                    db::human_in(lang, report.hashed_bytes as i64),
+                ],
+            ),
+            outcome: if report.cancelled {
+                db::runs::Outcome::Stopped
+            } else {
+                db::runs::Outcome::Done
+            },
+            ..db::runs::End::default()
+        };
+        let _ = run.finish(end);
+    }
     if let Some(p) = &progress {
         p.set_msg(i18n::t(lang, "the comparison is done"));
         p.finish();

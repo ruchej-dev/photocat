@@ -9,6 +9,7 @@ use anyhow::Result;
 use rayon::prelude::*;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
@@ -181,22 +182,50 @@ pub fn run(
     // From here on nothing returns early: the writer owns the mark and `clear_mark` takes it away
     // whatever the writer answered.
     mark.save(&db::open(db_path)?)?;
+    // The row of this pass (M31.1): `interrupted` until the writer commits the last batch and the
+    // result together.
+    let root_text = root.display().to_string();
+    let run = db::runs::Run::start(
+        db_path,
+        db::runs::Start {
+            kind: "index",
+            root: Some(&root_text),
+            media: Some("photo+video"),
+            threads: budget.threads(),
+            lang,
+        },
+    )?;
+    let walk_seconds = t0.elapsed().as_secs_f64();
+    // The steps the writer cannot see (the walk and the pool) and the memory the pass held.
+    let phases = Arc::new(std::sync::Mutex::new(Phases::default()));
+    let (ready_tx, ready_rx) = mpsc::channel::<()>();
 
     let (tx, rx) = mpsc::channel::<FileRow>();
     // Files the pool has finished with — indexed, unchanged or failed: the count in the mark
     // (M29.6). It is read by the writer, so a resumed run that writes few rows still moves it.
-    let done = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let done = Arc::new(AtomicUsize::new(0));
+    let bytes = Arc::new(AtomicI64::new(0));
+    let errors = Arc::new(AtomicUsize::new(0));
+    let skipped = Arc::new(AtomicUsize::new(0));
     let writer = {
         let db_path = db_path.to_path_buf();
         let batch = Batch::from_env();
         let mark = mark.clone();
-        let done = done.clone();
-        std::thread::spawn(move || write_batches(&db_path, rx, batch, mark, done))
+        let finish = WriterFinish {
+            t0,
+            total,
+            lang,
+            progress: progress.clone(),
+            phases: phases.clone(),
+            ready: ready_rx,
+            done: done.clone(),
+            bytes: bytes.clone(),
+            errors: errors.clone(),
+            skipped: skipped.clone(),
+        };
+        std::thread::spawn(move || write_batches(&db_path, rx, batch, mark, run, finish))
     };
 
-    let bytes = std::sync::atomic::AtomicI64::new(0);
-    let errors = std::sync::atomic::AtomicUsize::new(0);
-    let skipped = std::sync::atomic::AtomicUsize::new(0);
     pool.install(|| {
         files.par_iter().for_each_with(tx, |tx, path| {
             // "Stop": the files already started are finished, the rest are left alone.
@@ -215,8 +244,8 @@ pub fn run(
                 .unwrap_or(0);
             let kind = derive::kind_of(path).unwrap_or("other");
             if meta.is_ok() && can_skip(existing.get(&key), size, mtime, kind) {
-                skipped.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                done.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                skipped.fetch_add(1, Ordering::Relaxed);
+                done.fetch_add(1, Ordering::Relaxed);
                 if let Some(p) = &progress {
                     p.tick();
                 }
@@ -240,53 +269,74 @@ pub fn run(
             let res = process(path, &root, &thumbs_dir, tools, lang);
             match res {
                 Ok((rec, size, soft_error)) => {
-                    bytes.fetch_add(size, std::sync::atomic::Ordering::Relaxed);
+                    bytes.fetch_add(size, Ordering::Relaxed);
                     let _ = tx.send(rec);
                     if soft_error {
                         // The file is in the index but without a preview or metadata: the counter shows the error.
-                        errors.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        errors.fetch_add(1, Ordering::Relaxed);
                         if let Some(p) = &progress {
                             p.error();
                         }
                     }
                 }
                 Err(e) => {
-                    errors.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    errors.fetch_add(1, Ordering::Relaxed);
                     eprintln!("\n{}", i18n::fill(lang, "error {}: {}", &[path.display().to_string(), e.to_string()]));
                     if let Some(p) = &progress {
                         p.error();
                     }
                 }
             }
-            done.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            done.fetch_add(1, Ordering::Relaxed);
             if let Some(p) = &progress {
                 p.tick();
             }
         })
     });
 
-    let written = writer
+    // The pool is done: the writer can now build the report. It waits for this signal because it
+    // reads the two steps it could not measure itself.
+    {
+        let mut p = phases.lock().unwrap();
+        p.walk = walk_seconds;
+        p.process = t0.elapsed().as_secs_f64() - walk_seconds;
+        p.spend = budget.spend();
+    }
+    let _ = ready_tx.send(());
+    let stats = writer
         .join()
-        .map_err(|_| anyhow::anyhow!(i18n::t(lang, "the writing thread died")));
+        .map_err(|_| anyhow::anyhow!(i18n::t(lang, "the writing thread died")))??;
     // The run is over — complete or stopped — so the mark goes. A process that dies before this
     // line keeps it, and that is exactly what the next window reports (M29.6).
     clear_mark(db_path);
-    let indexed = written??;
     if let Some(p) = &progress {
         p.set_msg(i18n::t(lang, "done"));
         p.finish();
     }
-    Ok(Stats {
-        total,
-        indexed,
-        skipped: skipped.load(std::sync::atomic::Ordering::Relaxed),
-        errors: errors.load(std::sync::atomic::Ordering::Relaxed),
-        bytes: bytes.load(std::sync::atomic::Ordering::Relaxed),
-        seconds: t0.elapsed().as_secs_f64(),
-        cancelled: progress.as_ref().is_some_and(|p| p.cancelled()),
-        spend: budget.spend(),
-        lang: Lang::default(),
-    })
+    Ok(stats)
+}
+
+/// The steps the writer cannot measure: the walk and the pool.
+#[derive(Clone, Copy, Default)]
+struct Phases {
+    walk: f64,
+    process: f64,
+    spend: sysinfo::Spend,
+}
+
+/// Everything the writer needs for the last commit: the counters it cannot read from the rows it
+/// writes, and the row of the pass (M31.1).
+struct WriterFinish {
+    t0: Instant,
+    total: usize,
+    lang: Lang,
+    progress: Option<Arc<Progress>>,
+    phases: Arc<std::sync::Mutex<Phases>>,
+    ready: mpsc::Receiver<()>,
+    done: Arc<AtomicUsize>,
+    bytes: Arc<AtomicI64>,
+    errors: Arc<AtomicUsize>,
+    skipped: Arc<AtomicUsize>,
 }
 
 /// The writer: rows arrive from the pool and are committed in batches (M29.1), and the mark of the
@@ -299,8 +349,9 @@ fn write_batches(
     rx: mpsc::Receiver<FileRow>,
     batch: Batch,
     mut mark: db::RunMark,
-    done: Arc<std::sync::atomic::AtomicUsize>,
-) -> Result<usize> {
+    run: db::runs::Run,
+    finish: WriterFinish,
+) -> Result<Stats> {
     let mut conn = db::open(db_path)?;
     let rows = batch.rows.max(1);
     let mut total = 0usize;
@@ -326,7 +377,7 @@ fn write_batches(
                     // Nothing to commit, but a resumed run writes few rows and still finishes
                     // files: the count of the mark (M29.6) is moved here, and only when it moved,
                     // so an idle writer does not touch the file every second.
-                    let now = done.load(std::sync::atomic::Ordering::Relaxed) as u64;
+                    let now = finish.done.load(Ordering::Relaxed) as u64;
                     if now != mark.count {
                         mark.count = now;
                         mark.save(&tx)?;
@@ -344,7 +395,7 @@ fn write_batches(
         // The batch is full or its time is up: commit, and keep the lock free long enough for a
         // writer that is waiting for it (HAND_OVER). The count of the mark is written inside the
         // same transaction as the rows, so the two never disagree after a crash (M29.6).
-        mark.count = done.load(std::sync::atomic::Ordering::Relaxed) as u64;
+        mark.count = finish.done.load(Ordering::Relaxed) as u64;
         mark.save(&tx)?;
         tx.commit()?;
         std::thread::sleep(HAND_OVER);
@@ -352,8 +403,48 @@ fn write_batches(
         in_batch = 0;
         deadline = Instant::now() + batch.every;
     }
+    // The last batch and the row of the pass are one commit (M31.1): a crash before it leaves
+    // the `interrupted` row written at the start, never a half-written report.
+    let _ = finish.ready.recv();
+    let phases = *finish.phases.lock().unwrap();
+    let skipped = finish.skipped.load(Ordering::Relaxed);
+    let errors = finish.errors.load(Ordering::Relaxed);
+    let bytes = finish.bytes.load(Ordering::Relaxed);
+    let cancelled = finish.progress.as_ref().is_some_and(|p| p.cancelled());
+    let stats = Stats {
+        total: finish.total,
+        indexed: total,
+        skipped,
+        errors,
+        bytes,
+        seconds: finish.t0.elapsed().as_secs_f64(),
+        cancelled,
+        spend: phases.spend,
+        lang: finish.lang,
+    };
+    let write_seconds = (stats.seconds - phases.walk - phases.process).max(0.0);
+    let end = db::runs::End {
+        total: finish.total as i64,
+        done: total as i64,
+        skipped: skipped as i64,
+        errors: errors as i64,
+        bytes,
+        seconds: stats.seconds,
+        phases: vec![
+            ("walk", phases.walk),
+            ("process", phases.process),
+            ("write", write_seconds),
+        ],
+        outcome: if cancelled {
+            db::runs::Outcome::Stopped
+        } else {
+            db::runs::Outcome::Done
+        },
+        detail: stats.to_string(),
+    };
+    run.finish_in(&tx, end)?;
     tx.commit()?;
-    Ok(total)
+    Ok(stats)
 }
 
 /// The mark of a run that is over. A failure to remove it is not worth failing the run for: a stale
@@ -502,11 +593,12 @@ fn process(
 
 #[cfg(test)]
 mod tests {
-    use super::{Batch, Existing, can_skip, write_batches};
+    use super::{Batch, Existing, WriterFinish, can_skip, write_batches};
+    use photocat_core::i18n::Lang;
     use photocat_data::db::{self, FileRow};
     use std::path::{Path, PathBuf};
     use std::sync::Arc;
-    use std::sync::atomic::AtomicUsize;
+    use std::sync::atomic::{AtomicI64, AtomicUsize};
     use std::sync::mpsc;
     use std::time::{Duration, Instant};
 
@@ -660,10 +752,44 @@ mod tests {
         Arc::new(AtomicUsize::new(0))
     }
 
+    /// The row and the report the writer finishes with (M31.1), and the signal that the pool is
+    /// done: the writer waits for it before it builds the report.
+    fn start_writer(path: &Path) -> (db::runs::Run, WriterFinish, mpsc::Sender<()>) {
+        let run = db::runs::Run::start(
+            path,
+            db::runs::Start {
+                kind: "index",
+                root: Some("/archive"),
+                media: Some("photo+video"),
+                threads: 1,
+                lang: Lang::En,
+            },
+        )
+        .expect("the row of the run starts");
+        let (ready_tx, ready) = mpsc::channel();
+        (
+            run,
+            WriterFinish {
+                t0: Instant::now(),
+                total: 0,
+                lang: Lang::En,
+                progress: None,
+                phases: Arc::default(),
+                ready,
+                done: done(),
+                bytes: Arc::new(AtomicI64::new(0)),
+                errors: Arc::new(AtomicUsize::new(0)),
+                skipped: Arc::new(AtomicUsize::new(0)),
+            },
+            ready_tx,
+        )
+    }
+
     #[test]
     fn a_batch_is_committed_before_the_run_ends() {
         let path = temp_db("lands");
         let (tx, rx) = mpsc::channel();
+        let (run, finish, ready) = start_writer(&path);
         let writer = {
             let path = path.clone();
             std::thread::spawn(move || {
@@ -675,7 +801,8 @@ mod tests {
                         every: Duration::from_millis(50),
                     },
                     mark(),
-                    done(),
+                    run,
+                    finish,
                 )
             })
         };
@@ -685,7 +812,8 @@ mod tests {
         std::thread::sleep(Duration::from_millis(300));
         assert_eq!(count_rows(&path), 2, "the rows are readable during the run");
         drop(tx);
-        assert_eq!(writer.join().unwrap().unwrap(), 2);
+        ready.send(()).unwrap();
+        assert_eq!(writer.join().unwrap().unwrap().indexed, 2);
     }
 
     #[test]
@@ -700,6 +828,7 @@ mod tests {
                 }
             }
         });
+        let (run, finish, ready) = start_writer(&path);
         let writer = {
             let path = path.clone();
             std::thread::spawn(move || {
@@ -711,7 +840,8 @@ mod tests {
                         every: Duration::from_millis(20),
                     },
                     mark(),
-                    done(),
+                    run,
+                    finish,
                 )
             })
         };
@@ -728,6 +858,7 @@ mod tests {
             slowest = slowest.max(t0.elapsed());
         }
         feeder.join().unwrap();
+        ready.send(()).unwrap();
         writer.join().unwrap().unwrap();
         assert!(written > 0, "the write lands on the rows that were committed");
         assert!(
@@ -740,6 +871,7 @@ mod tests {
     fn a_stopped_run_keeps_the_rows_it_committed() {
         let path = temp_db("stop");
         let (tx, rx) = mpsc::channel();
+        let (run, finish, ready) = start_writer(&path);
         let writer = {
             let path = path.clone();
             std::thread::spawn(move || {
@@ -751,7 +883,8 @@ mod tests {
                         every: Duration::from_millis(20),
                     },
                     mark(),
-                    done(),
+                    run,
+                    finish,
                 )
             })
         };
@@ -760,7 +893,8 @@ mod tests {
         std::thread::sleep(Duration::from_millis(120));
         // "Stop": the pool sends nothing more and the channel closes.
         drop(tx);
-        assert_eq!(writer.join().unwrap().unwrap(), 2);
+        ready.send(()).unwrap();
+        assert_eq!(writer.join().unwrap().unwrap().indexed, 2);
         assert_eq!(count_rows(&path), 2, "the committed batches survive a stop");
     }
 
@@ -790,9 +924,10 @@ mod tests {
         let path = temp_db("mark");
         let (tx, rx) = mpsc::channel();
         let done = done();
+        let (run, mut finish, ready) = start_writer(&path);
+        finish.done = done.clone();
         let writer = {
             let path = path.clone();
-            let done = done.clone();
             std::thread::spawn(move || {
                 write_batches(
                     &path,
@@ -802,7 +937,8 @@ mod tests {
                         every: Duration::from_millis(20),
                     },
                     mark(),
-                    done,
+                    run,
+                    finish,
                 )
             })
         };
@@ -826,6 +962,7 @@ mod tests {
             "the count follows the finished files, not only the rows"
         );
         drop(tx);
+        ready.send(()).unwrap();
         writer.join().unwrap().unwrap();
     }
 }

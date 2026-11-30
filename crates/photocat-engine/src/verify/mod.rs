@@ -135,6 +135,7 @@ pub(super) fn write_size_diff(s: &mut String, lang: Lang, list: &[(String, u64, 
 pub fn cli(args: &[String], lang: Lang) -> Result<()> {
     let jobs = flag_num(args, "--jobs", 4).max(1);
     let all = has_flag(args, "--all");
+    let db_path = db::resolve_db(None)?;
     if let Some(file) = flag_str(args, "--manifest") {
         let root = match positional(args).first() {
             Some(p) => PathBuf::from(p),
@@ -149,7 +150,7 @@ pub fn cli(args: &[String], lang: Lang) -> Result<()> {
         let progress = Arc::new(Progress::default());
         let show = progress.clone();
         std::thread::spawn(move || status_line(i18n::t(lang, "checking"), lang, show));
-        let mut report = check_manifest(&root, Path::new(&file), jobs, lang, Some(progress))?;
+        let mut report = check_manifest(&root, Path::new(&file), jobs, lang, Some(progress), Some(&db_path))?;
         report.lang = lang;
         print!("{}", check_report(Path::new(&file), &root, &report, all));
         if !report.identical() {
@@ -169,7 +170,7 @@ pub fn cli(args: &[String], lang: Lang) -> Result<()> {
     let progress = Arc::new(Progress::default());
     let show = progress.clone();
     std::thread::spawn(move || status_line(i18n::t(lang, "comparing"), lang, show));
-    let mut report = verify(&a, &b, jobs, lang, Some(progress))?;
+    let mut report = verify(&a, &b, jobs, lang, Some(progress), Some(&db_path))?;
     report.lang = lang;
     print!("{}", verify_report(&a, &b, &report, all));
     if !report.identical() {

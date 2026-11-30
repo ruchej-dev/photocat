@@ -259,6 +259,9 @@ maintainer needs. A release takes the `[Unreleased]` section, gives it a version
   attaches them with `SHA256SUMS.txt` to the GitHub release — `docs/PACKAGING.md` [M28.1].
 - A desktop entry and the four icon sizes in the Linux packages, so the program has a place in the
   menu and an icon in the dock [M28.1].
+- Every pass leaves one row in the catalogue's new `runs` table — what ran, over what, how many
+  files and bytes, how long, where the time went and how it ended; the last 200 runs are kept, and
+  a run killed with the process is marked as interrupted instead of disappearing [M31.1].
 
 ### Changed
 

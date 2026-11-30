@@ -158,7 +158,7 @@ fn the_manifest_and_the_folder_check_work_on_disk() {
     std::fs::write(root.join("a.txt"), b"hello").unwrap();
     std::fs::write(root.join("2024/b.txt"), b"world").unwrap();
     let out = root.join("archive.sha256");
-    let stats = manifest(&root, Some(&out), 2, Lang::default(), None).unwrap();
+    let stats = manifest(&root, Some(&out), 2, Lang::default(), None, None).unwrap();
     assert!(stats.written);
     assert_eq!(stats.files, 2);
     assert_eq!(stats.bytes, 10);
@@ -169,19 +169,44 @@ fn the_manifest_and_the_folder_check_work_on_disk() {
     let names: Vec<&str> = parsed.iter().map(|e| e.rel.as_str()).collect();
     assert_eq!(names, vec!["2024/b.txt", "a.txt"]);
 
-    let check = check_manifest(&root, &out, 2, Lang::default(), None).unwrap();
+    let check = check_manifest(&root, &out, 2, Lang::default(), None, None).unwrap();
     assert!(check.identical(), "{:?}", check.changed);
     assert_eq!(check.same, 2);
 
     std::fs::write(root.join("a.txt"), b"changed").unwrap();
-    let check = check_manifest(&root, &out, 2, Lang::default(), None).unwrap();
+    let check = check_manifest(&root, &out, 2, Lang::default(), None, None).unwrap();
     assert_eq!(check.changed, vec!["a.txt".to_string()]);
     assert!(!check.identical());
 
     std::fs::write(root.join("extra.txt"), b"x").unwrap();
-    let check = check_manifest(&root, &out, 2, Lang::default(), None).unwrap();
+    let check = check_manifest(&root, &out, 2, Lang::default(), None, None).unwrap();
     assert_eq!(check.extra, vec!["extra.txt".to_string()]);
     assert!(!check.identical());
+}
+
+/// M31.1: a pass that takes a catalogue writes its row there, with the outcome and the report
+/// line; a pass given no catalogue writes nothing (a folder pair can be compared without one).
+#[test]
+fn a_verify_run_is_written_to_the_catalogue_it_was_given() {
+    let a = temp_dir("runs-a");
+    let b = temp_dir("runs-b");
+    std::fs::write(a.join("same.jpg"), b"hello").unwrap();
+    std::fs::write(b.join("same.jpg"), b"hello").unwrap();
+    let base = temp_dir("runs-db");
+    let db = base.join("photocat.db");
+
+    verify(&a, &b, 2, Lang::En, None, Some(&db)).unwrap();
+
+    let conn = db::open(&db).unwrap();
+    let rows = db::runs::recent(&conn, 5).unwrap();
+    assert_eq!(rows.len(), 1, "one run, one row: {rows:?}");
+    let row = &rows[0];
+    assert_eq!(row.kind, "verify");
+    assert_eq!(row.outcome, db::runs::Outcome::Done);
+    assert_eq!(row.root.as_deref(), Some(a.to_string_lossy().as_ref()));
+    assert!(row.detail.contains("identical content 1"), "{}", row.detail);
+    assert!(row.finished_at.is_some());
+    assert_eq!(row.lang, Lang::En);
 }
 
 #[test]
@@ -200,7 +225,7 @@ fn verifying_two_folders_finds_the_size_and_the_content() {
     std::fs::write(a.join("only-a.jpg"), b"a").unwrap();
     std::fs::write(b.join("only-b.jpg"), b"b").unwrap();
 
-    let r = verify(&a, &b, 2, Lang::default(), None).unwrap();
+    let r = verify(&a, &b, 2, Lang::default(), None, None).unwrap();
     assert_eq!(r.same, 1);
     assert_eq!(r.size_diff.len(), 1);
     assert_eq!(r.content_diff, vec!["sub/content.jpg".to_string()]);
@@ -218,7 +243,7 @@ fn a_cancel_writes_no_incomplete_manifest() {
     // the unread files "extra".
     let p = Arc::new(Progress::default());
     p.cancel();
-    let stats = manifest(&root, Some(&out), 1, Lang::default(), Some(p)).unwrap();
+    let stats = manifest(&root, Some(&out), 1, Lang::default(), Some(p), None).unwrap();
     assert!(!stats.written);
     assert_eq!(stats.unchecked, 1);
     assert_eq!(stats.errors, 0);

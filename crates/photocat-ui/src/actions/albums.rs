@@ -332,8 +332,9 @@ impl App {
         let worker = progress.clone();
         let (tx, rx) = mpsc::channel();
         let lang = self.settings.lang;
+        let db_path = self.db_path.clone();
         std::thread::spawn(move || {
-            let report = organize::apply_export(&plan, lang, Some(&worker));
+            let report = organize::apply_export(&plan, lang, Some(&worker), Some(&db_path));
             let _ = tx.send(report);
         });
         self.export_progress = Some(progress);

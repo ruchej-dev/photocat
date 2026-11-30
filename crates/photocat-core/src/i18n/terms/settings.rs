@@ -267,6 +267,10 @@ pub const TERMS: &[(&str, &str)] = &[
         "база данных сжата: {} → {}",
     ),
     (
+        "database compacted: {} → {}, {} given back, {} s",
+        "база данных сжата: {} → {}, возвращено {}, {} с",
+    ),
+    (
         "the database is not compacted: {}",
         "база данных не сжата: {}",
     ),

@@ -61,18 +61,18 @@ the compiler knows. M27 walked to the target of ADR 0055 in two moves — module
 crates second (M27.7) — and every step kept the behaviour and the tests identical.
 
 **The crates (M27.7, done 2026-11-30; the M27.8 splits included, re-measured 2026-11-30 with
-M30.1).** `Cargo.toml` is a virtual manifest; the code lives in `crates/`. Eight crates,
-`crates/*/src` is 59 004 lines in 185 files:
+M31.1).** `Cargo.toml` is a virtual manifest; the code lives in `crates/`. Eight crates,
+`crates/*/src` is 61 562 lines in 194 files:
 
 | Crate | Holds | Lines | May depend on |
 |---|---|---|---|
-| `photocat-core` | `derive`, `tools`, `i18n`, `flags`, `sysinfo` | 5 237 | nothing of ours |
-| `photocat-data` | `db`, `storage`, `recycle` | 5 234 | core |
-| `photocat-engine` | `index`, `dupes`, `organize`, `verify` | 5 140 | core, data |
-| `photocat-ml` | `embed`, `faces`, `ocr`, `eval` | 5 441 | core, data (`ort`, `tokenizers` live here alone) |
-| `photocat-player` | `player` | 1 857 | core (the `rff-*` decoders and `cpal` live here alone) |
-| `photocat-ui` | `ui/**` | 33 762 | every crate below, `egui`/`eframe` |
-| `photocat-cli` | `cli/**` | 2 263 | every crate below, no `egui` |
+| `photocat-core` | `derive`, `tools`, `i18n`, `flags`, `sysinfo` | 5 760 | nothing of ours |
+| `photocat-data` | `db`, `storage`, `recycle` | 5 826 | core |
+| `photocat-engine` | `index`, `dupes`, `organize`, `verify` | 5 495 | core, data |
+| `photocat-ml` | `embed`, `faces`, `ocr`, `eval` | 5 652 | core, data (`ort`, `tokenizers` live here alone) |
+| `photocat-player` | `player` | 2 455 | core (the `rff-*` decoders and `cpal` live here alone) |
+| `photocat-ui` | `ui/**` | 34 079 | every crate below, `egui`/`eframe` |
+| `photocat-cli` | `cli/**` | 2 295 | every crate below, no `egui` |
 | `photocat` | `main.rs` | 70 | all |
 
 Two modules moved from the table ADR 0055 proposed, for the reason their imports name:
@@ -96,10 +96,10 @@ crates/
                          i18n/ (lang.rs, table.rs, terms/ with one file per area), lib.rs
   photocat-data/src/     db/ (schema.rs with the CREATE/ALTER, SCHEMA_VERSION, init and open,
                          settings.rs, files.rs, albums.rs, tags.rs, faces.rs, progress.rs,
-                         human.rs), storage.rs, recycle.rs
+                         run_mark.rs, runs.rs, human.rs), storage.rs, recycle.rs
   photocat-engine/src/   index.rs, dupes.rs, organize/ (plan.rs, apply.rs, export/ with plan.rs,
                          names.rs, apply.rs, cache.rs, cli.rs), verify/ (compare.rs, manifest.rs)
-  photocat-ml/src/       embed/ (model.rs, session.rs, download.rs, tags.rs, search.rs, kmeans.rs),
+  photocat-ml/src/       embed/ (model.rs, session.rs, download.rs, tags.rs, stats.rs, search.rs, kmeans.rs),
                          faces/ (detect.rs, align.rs, embed.rs, clusters.rs, matches.rs),
                          ocr.rs, eval.rs
   photocat-player/src/   player/ (demux.rs, decode.rs, audio.rs, present.rs)
@@ -453,9 +453,20 @@ face_matches(face_id, cluster_id, score, created_at) -- a proposal waiting in th
 face_scans(file_id, sha256, faces, created_at)       -- the photo has already been scanned
 albums(id, parent_id, position, name, name_key, note, created_at, updated_at)
 album_files(album_id, file_id, position, added_at, PRIMARY KEY(album_id, file_id))
+runs(id, kind, root, media, threads, total, done, skipped, errors, bytes, seconds,
+     phases, outcome, started_at, finished_at, detail, lang)
+                                       -- one row per pass (M31.1, schema 12): what ran, over what,
+                                       -- how much, where the time went and how it ended; the
+                                       -- last 200 are kept, the “Reports” window reads them
 ```
 
 - `kind`: `image` | `video` | `other`.
+- `runs.outcome`: `done` | `stopped` | `interrupted` | `failed`. The row is inserted as
+  `interrupted` before the pass does its work and replaced by the truth in one transaction when it
+  ends, so a process that dies leaves a row that says what happened instead of nothing; `failed`
+  is a pass that returned an error (`Run::drop`). `phases` is one JSON object of
+  `{step: seconds}`; the index writes the walk, the pool and the last commit, the other passes
+  their whole time. Every pass prunes the table to the last 200 rows.
 - `taken_src`: `exif` | `filename` | `mtime` — the source of the date, so that an exact date is
   never confused with a guess.
 - `dhash`: `u64` stored as `i64` (SQLite INTEGER). For videos it comes from the cover frame;
@@ -1107,6 +1118,7 @@ not with a different labelled set.
 | 2026-11-30 | the owner's three files in `~/video` (AVI 8-bit PCM 8 kHz, MOV G.711 µ-law 8 kHz, MP4 AAC 1080p) | `photocat play FILE --frames N` with the clock and the sound, release, before and after M37.5 | AVI: `0.0 s` duration and every frame at PTS 0 — 129 frames in 11 s of wall time and a `last PTS` of 0.00 s — now **10.0 s** and **29.1 fps** for a 30 fps source with `last PTS 7.97 s`; MOV: `sound yes` with no decoder and `the sound is off` on every run — now a real G.711 decoder and no warning; the sound device with `BufferSize::Default` swallowed the whole ring in the first callback (`played` 480 001 samples for a 10 s file at 0.5 s of playback, ring 0), with 20 ms asked for `played` grows **24 000 samples per 0.5 s** (48 kHz, real time) and the ring keeps 4 s; `2 156.MOV` unchanged at 23.8 fps |
 | 2026-11-30 | the owner's three files in `~/video`, release | `photocat play FILE --frames 240..300` after M37.4, the window's own renderer from `doctor` | per frame: AVI decode **1.6 ms** + RGBA **0.7 ms** at one frame every 33 ms (30.1 fps presented); MJPEG MOV **0.8 + 0.4 ms** every 67 ms (15.0 fps); H.264 1080p **17.8 + 1.2 ms** every 42 ms (23.8 fps, 45 % of one core). The renderer of this machine: `Vulkan · IntegratedGpu · Intel(R) Graphics (ADL GT2)` |
 | 2026-11-30 | the corpus cache, **5 111 files** on disk (2 235 photos: 2 556 previews 32.9 MiB, 2 506 face crops 7.0 MiB, 24 model files, the DB 29.4 MiB); `settings_measurement` in `tests/settings.rs`, release (M31.4) | `db::db_space` + `storage::usage` — what “Settings → Storage” pays when the pane opens, measured once per visit | **13.0 ms** for the facts of the file and the four folder walks, **2.5 µs a file** (`walkdir` + one `metadata`); the two database rows read one number — `db_bytes` **30 793 728 B** = `file_bytes` **30 793 728 B**, 2.6 MiB of it free pages. The owner's archive (≈46 000 previews plus ~50 000 face crops) resolves to **≈0.2–0.3 s once per opening**, never per frame |
+| 2026-11-30 | the corpus, 2 230 files / 21.2 GiB, a fresh cache and DB for every run, release build (M31.1) | `photocat index` with the `runs` row written in the same commit as the last batch; two cold runs | **63.0 s** and **68.9 s** (the 59.6–70.2 s spread of M29.5–M30.2, so the row costs nothing visible), 2 230 done, 1 error (the known broken JPEG); the row carries `threads 12`, `bytes 22 809 843 057`, `phases {"walk":0.002,"process":62.99,"write":0.0}`, `outcome done` and the CLI line as `detail`; a second unchanged run writes `done 1 / skipped 2 229` in 0.0 s; `SIGKILL` leaves `outcome interrupted` with no `finished_at` (the test of `index_batches`) |
 
 Rule: numbers without a corpus and a date do not enter the table.
 

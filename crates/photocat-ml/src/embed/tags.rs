@@ -2,8 +2,9 @@
 
 use super::download::model_bytes_in;
 use super::model::{active_entry, tag_source, Model, ModelEntry, TextKind};
+use super::stats::{EmbedStats, RetagStats, embed_end, retag_end};
 use photocat_data::db::{self, FileRow, Progress};
-use photocat_core::i18n::{self, Lang};
+use photocat_core::i18n;
 use photocat_core::sysinfo::{self, Budget};
 use anyhow::{bail, Context, Result};
 use std::collections::HashSet;
@@ -350,59 +351,6 @@ pub fn confident_tag(scores: &[(String, f32)]) -> Option<(&str, f32)> {
     confident_tag_with(scores, TAG_SHOW, TAG_MARGIN)
 }
 
-pub struct EmbedStats {
-    pub model: &'static str,
-    pub total: usize,
-    pub computed: usize,
-    pub skipped: usize,
-    /// Files the pass did not take because their catalog has tags off (M26.9).
-    pub pass_skipped: usize,
-    pub errors: usize,
-    pub seconds: f64,
-    pub model_bytes: i64,
-    /// The pass was stopped by the owner: the remaining files are left for next time.
-    pub cancelled: bool,
-    /// The language of the report (M21.6): the caller sets it before printing; English by default.
-    pub lang: Lang,
-}
-
-impl std::fmt::Display for EmbedStats {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let prefix = i18n::t(
-            self.lang,
-            if self.cancelled {
-                "stopped: "
-            } else {
-                ""
-            },
-        );
-        let text = i18n::fill(
-            self.lang,
-            "CLIP ({}): {}computed {}/{}, skipped {}, errors {}, {} s, model {}",
-            &[
-                self.model.to_string(),
-                prefix.to_string(),
-                self.computed.to_string(),
-                self.total.to_string(),
-                self.skipped.to_string(),
-                self.errors.to_string(),
-                format!("{:.1}", self.seconds),
-                db::human_in(self.lang, self.model_bytes),
-            ],
-        );
-        f.write_str(&text)?;
-        if self.pass_skipped > 0 {
-            let note = i18n::fill(
-                self.lang,
-                " ({} skipped — their folders have tags off)",
-                &[self.pass_skipped.to_string()],
-            );
-            f.write_str(&note)?;
-        }
-        Ok(())
-    }
-}
-
 /// Compute embeddings and tags for the images that have none yet (the key is sha256).
 /// `refresh` drops the vectors of the active model: needed after a change of preprocessing,
 /// otherwise the sha256 key honestly says "computed already".
@@ -417,6 +365,17 @@ pub fn embed_missing(
     let conn = db::open(db_path)?;
     let settings = db::load_settings(&conn);
     let entry = active_entry(&settings);
+    // The row of this pass (M31.1): `interrupted` until the report is known.
+    let run = db::runs::Run::start(
+        db_path,
+        db::runs::Start {
+            kind: "embed",
+            root: None,
+            media: Some("photo"),
+            threads,
+            lang: settings.lang,
+        },
+    )?;
     let rows = db::load_all(&conn)?;
     // A switched-off folder takes no part in the pass (M26.1), and so does a catalog whose tags
     // are off (M26.9): the owner switches it back on to let the pass catch up. Nothing derived is
@@ -465,7 +424,7 @@ pub fn embed_missing(
             p.set_msg(i18n::t(settings.lang, "CLIP: everything is computed already"));
             p.finish();
         }
-        return Ok(EmbedStats {
+        let stats = EmbedStats {
             model: entry.id,
             total,
             computed: 0,
@@ -476,7 +435,9 @@ pub fn embed_missing(
             model_bytes: model_bytes_in(&settings.models_dir, entry),
             cancelled: false,
             lang: settings.lang,
-        });
+        };
+        run.finish(embed_end(&stats))?;
+        return Ok(stats);
     }
     let budget = Budget::for_machine(Some(threads));
     let mut model = Model::load(&settings, budget.threads())?;
@@ -571,7 +532,7 @@ pub fn embed_missing(
         p.set_msg(i18n::t(settings.lang, "CLIP: done"));
         p.finish();
     }
-    Ok(EmbedStats {
+    let stats = EmbedStats {
         model: entry.id,
         total,
         computed,
@@ -582,46 +543,12 @@ pub fn embed_missing(
         model_bytes: model_bytes_in(&settings.models_dir, entry),
         cancelled: progress.as_ref().is_some_and(|p| p.cancelled()),
         lang: settings.lang,
-    })
+    };
+    run.finish(embed_end(&stats))?;
+    Ok(stats)
 }
 
 /// Recompute the tags from the stored vectors: new labels without running CLIP over the photos again.
-pub struct RetagStats {
-    pub model: &'static str,
-    pub total: usize,
-    pub tagged: usize,
-    /// Vectors the pass left alone because their catalog has tags off (M26.9).
-    pub pass_skipped: usize,
-    pub seconds: f64,
-    /// The language of the report (M21.6): the caller sets it before printing; English by default.
-    pub lang: Lang,
-}
-
-impl std::fmt::Display for RetagStats {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let text = i18n::fill(
-            self.lang,
-            "tags ({}): recomputed {}/{}, {} s",
-            &[
-                self.model.to_string(),
-                self.tagged.to_string(),
-                self.total.to_string(),
-                format!("{:.1}", self.seconds),
-            ],
-        );
-        f.write_str(&text)?;
-        if self.pass_skipped > 0 {
-            let note = i18n::fill(
-                self.lang,
-                " ({} skipped — their folders have tags off)",
-                &[self.pass_skipped.to_string()],
-            );
-            f.write_str(&note)?;
-        }
-        Ok(())
-    }
-}
-
 /// One "Compute tags" button: embeddings for the new files first, then labels over all of them.
 pub fn embed_and_retag(
     db_path: &Path,
@@ -640,6 +567,16 @@ pub fn retag(db_path: &Path, threads: usize, progress: Option<Arc<Progress>>) ->
     let conn = db::open(db_path)?;
     let settings = db::load_settings(&conn);
     let entry = active_entry(&settings);
+    let run = db::runs::Run::start(
+        db_path,
+        db::runs::Start {
+            kind: "retag",
+            root: None,
+            media: Some("photo"),
+            threads,
+            lang: settings.lang,
+        },
+    )?;
     // A catalog with tags off keeps the tags it has; the pass simply does not touch them (M26.9).
     let paths = db::file_paths(&conn)?;
     let forbidden: HashSet<i64> = paths
@@ -675,12 +612,15 @@ pub fn retag(db_path: &Path, threads: usize, progress: Option<Arc<Progress>>) ->
         p.set_msg(i18n::t(settings.lang, "CLIP: the tags are recomputed"));
         p.finish();
     }
-    Ok(RetagStats {
+    let stats = RetagStats {
         model: entry.id,
         total: rows.len(),
         tagged,
         pass_skipped,
         seconds: t0.elapsed().as_secs_f64(),
         lang: settings.lang,
-    })
+    };
+    run.finish(retag_end(&stats))?;
+    Ok(stats)
 }
+

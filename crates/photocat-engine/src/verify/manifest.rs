@@ -68,6 +68,7 @@ pub fn manifest(
     jobs: usize,
     lang: Lang,
     progress: Option<Arc<Progress>>,
+    db: Option<&Path>,
 ) -> Result<ManifestStats> {
     let t0 = std::time::Instant::now();
     let root = std::fs::canonicalize(root)
@@ -77,6 +78,19 @@ pub fn manifest(
         p.set_msg(i18n::t(lang, "walking the folder"));
     }
     let scan = scan_excluding(&root, exclude.as_deref())?;
+    let run = db.and_then(|p| {
+        db::runs::Run::start(
+            p,
+            db::runs::Start {
+                kind: "manifest",
+                root: Some(&root.to_string_lossy()),
+                media: None,
+                threads: jobs,
+                lang,
+            },
+        )
+        .ok()
+    });
     let entries: Vec<(String, Entry)> = scan.files.into_iter().collect();
     if let Some(p) = &progress {
         p.set_total(entries.len());
@@ -147,6 +161,27 @@ pub fn manifest(
         stats.written = true;
     }
     stats.seconds = t0.elapsed().as_secs_f64();
+    if let Some(run) = run {
+        let end = db::runs::End {
+            total: (stats.files + stats.skipped + stats.unchecked) as i64,
+            done: stats.files as i64,
+            skipped: stats.skipped as i64,
+            errors: stats.errors as i64,
+            bytes: stats.bytes as i64,
+            seconds: stats.seconds,
+            phases: vec![("total", stats.seconds)],
+            outcome: if stats.cancelled {
+                db::runs::Outcome::Stopped
+            } else {
+                db::runs::Outcome::Done
+            },
+            detail: {
+                stats.lang = lang;
+                manifest_report(&root, out, &stats).trim().to_string()
+            },
+        };
+        let _ = run.finish(end);
+    }
     if let Some(p) = &progress {
         p.set_msg(i18n::t(lang, "the manifest is ready"));
         p.finish();
@@ -161,6 +196,7 @@ pub fn check_manifest(
     jobs: usize,
     lang: Lang,
     progress: Option<Arc<Progress>>,
+    db: Option<&Path>,
 ) -> Result<CheckReport> {
     let t0 = std::time::Instant::now();
     let text = std::fs::read_to_string(file)
@@ -174,6 +210,19 @@ pub fn check_manifest(
         p.set_msg(i18n::t(lang, "walking the folder"));
     }
     let scan = scan_excluding(&root, Some(&exclude))?;
+    let run = db.and_then(|p| {
+        db::runs::Run::start(
+            p,
+            db::runs::Start {
+                kind: "verify",
+                root: Some(&root.to_string_lossy()),
+                media: None,
+                threads: jobs,
+                lang,
+            },
+        )
+        .ok()
+    });
 
     let missing: Vec<String> = expected
         .keys()
@@ -252,6 +301,33 @@ pub fn check_manifest(
         }
     }
     report.seconds = t0.elapsed().as_secs_f64();
+    if let Some(run) = run {
+        let end = db::runs::End {
+            total: (report.same + report.unchecked + report.changed.len()) as i64,
+            done: report.same as i64,
+            skipped: report.skipped as i64,
+            errors: report.errors() as i64,
+            seconds: report.seconds,
+            phases: vec![("total", report.seconds)],
+            outcome: if report.cancelled {
+                db::runs::Outcome::Stopped
+            } else {
+                db::runs::Outcome::Done
+            },
+            detail: i18n::fill(
+                lang,
+                "matched: {}, changed: {}, missing from the folder: {}, missing from the manifest: {}",
+                &[
+                    report.same.to_string(),
+                    report.changed.len().to_string(),
+                    report.missing.len().to_string(),
+                    report.extra.len().to_string(),
+                ],
+            ),
+            ..db::runs::End::default()
+        };
+        let _ = run.finish(end);
+    }
     if let Some(p) = &progress {
         p.set_msg(i18n::t(lang, "the manifest check is done"));
         p.finish();
@@ -405,6 +481,7 @@ fn resolve_new_path(p: &Path) -> PathBuf {
 pub fn manifest_cli(args: &[String], lang: Lang) -> Result<()> {
     let jobs = flag_num(args, "--jobs", 4).max(1);
     let out = flag_str(args, "--out").map(PathBuf::from);
+    let db_path = db::resolve_db(None)?;
     let root = positional(args)
         .first()
         .map(PathBuf::from)
@@ -412,7 +489,7 @@ pub fn manifest_cli(args: &[String], lang: Lang) -> Result<()> {
     let progress = Arc::new(Progress::default());
     let show = progress.clone();
     std::thread::spawn(move || status_line(i18n::t(lang, "manifest"), lang, show));
-    let mut stats = manifest(&root, out.as_deref(), jobs, lang, Some(progress))?;
+    let mut stats = manifest(&root, out.as_deref(), jobs, lang, Some(progress), Some(&db_path))?;
     stats.lang = lang;
     let summary = manifest_report(&root, out.as_deref(), &stats);
     if out.is_some() && stats.written {

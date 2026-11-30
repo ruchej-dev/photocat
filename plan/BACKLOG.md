@@ -3808,7 +3808,7 @@ which is M32.3.
 
 ---
 
-## M31 — the pass report: what was done, how long it took, how fast (planned 2026-11-30; M31.4 done 2026-11-30, the one task here that needs no schema)
+## M31 — the pass report: what was done, how long it took, how fast (planned 2026-11-30; M31.1 and M31.4 done 2026-11-30)
 
 **Goal.** Every pass leaves one row and one screen: what ran, over what, how many files, how many
 bytes, how many seconds, what failed, and where the time went. “Very long” becomes a number the owner
@@ -3817,17 +3817,24 @@ can compare between two runs.
 **Source.** The owner, 2026-11-30: “Где-то завести окно с информацией, сколько времени заняла
 индексация, чтобы сформировать отчёт.”
 
-**M31.1 — the `runs` table.**
+**M31.1 — the `runs` table. ✅ (done 2026-11-30)**
 **Goal.** A finished pass is written down once, by the pass itself.
 **Acceptance criteria.**
-1. Schema 12 (11 is taken by M36.1's rewrite of the prefixed paths): `runs(id, kind, root, media, threads, total, done, skipped, errors, bytes, seconds,
+1. ✅ Schema 12 (11 is taken by M36.1's rewrite of the prefixed paths): `runs(id, kind, root, media, threads, total, done, skipped, errors, bytes, seconds,
 phases, outcome, started_at, finished_at, detail, lang)`, `outcome ∈ done|stopped|interrupted|failed`.
-2. `phases` holds the per-step time of the pass (the walk, photos, videos, the writer) as JSON.
-3. Every pass writes its row: `index`, `embed`, `retag`, `ocr`, `faces`, `recluster`, `trash`,
+2. ✅ `phases` holds the per-step time of the pass (the walk, photos, videos, the writer) as JSON.
+3. ✅ Every pass writes its row: `index`, `embed`, `retag`, `ocr`, `faces`, `recluster`, `trash`,
 `export`, `verify`, `manifest`, `compact`; the CLI report line is the `detail`.
-4. The row is written in the same transaction as the pass's last batch, so a crash leaves either a
+4. ✅ The row is written in the same transaction as the pass's last batch, so a crash leaves either a
 `done` row or an `interrupted` one, never a half-written line.
-5. The table is pruned: the owner keeps the last 200 rows.
+5. ✅ The table is pruned: the owner keeps the last 200 rows.
+**Done.** `db/runs.rs` owns the row: `Run::start` inserts it as `interrupted` before the pass works
+and `finish`/`finish_in` write the truth (the index inside the writer's last commit); a pass that
+returns an error leaves `failed` through `Drop`. `phases` is one JSON object, `detail` is
+`Display` of the pass's report. The file-level passes (`verify`, `manifest`, `export`) take an
+`Option<&Path>` catalogue, so a folder pair can be checked without one and the tests never write
+into the owner's cache. On the corpus `index` took **63.0 / 68.9 s** in two cold runs with the row
+inside the 59.6–70.2 s spread; a `SIGKILL` leaves `interrupted` with no `finished_at`.
 **Files.** `crates/photocat-data/src/db/schema.rs`, `crates/photocat-data/src/db/runs.rs`,
 `crates/photocat-engine/src/**`, `crates/photocat-ml/src/**`.
 

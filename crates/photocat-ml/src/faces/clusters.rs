@@ -129,6 +129,16 @@ pub fn run(
     let t0 = std::time::Instant::now();
     let conn = db::open(db_path)?;
     let settings = db::load_settings(&conn);
+    let run = db::runs::Run::start(
+        db_path,
+        db::runs::Start {
+            kind: "faces",
+            root: None,
+            media: Some("photo"),
+            threads: jobs,
+            lang: settings.lang,
+        },
+    )?;
     // A switched-off folder takes no part in the pass (M26.1): its files are hidden, and the
     // owner switches it back on to let the pass catch up.
     let rows: Vec<db::FileRow> = db::load_all(&conn)?
@@ -156,7 +166,7 @@ pub fn run(
         if let Some(p) = &progress {
             p.finish();
         }
-        return Ok(Stats {
+        let stats = Stats {
             images,
             done: 0,
             skipped,
@@ -172,11 +182,13 @@ pub fn run(
             cancelled: true,
             spend: sysinfo::Spend::default(),
             lang: settings.lang,
-        });
+        };
+        run.finish(faces_end(&stats))?;
+        return Ok(stats);
     }
     if todo.is_empty() {
         let (faces, _, clusters) = db::face_summary(&conn)?;
-        return Ok(Stats {
+        let stats = Stats {
             images,
             done: 0,
             skipped,
@@ -192,7 +204,9 @@ pub fn run(
             cancelled: false,
             spend: sysinfo::Spend::default(),
             lang: settings.lang,
-        });
+        };
+        run.finish(faces_end(&stats))?;
+        return Ok(stats);
     }
 
     let budget = Budget::for_machine(Some(jobs));
@@ -281,7 +295,7 @@ pub fn run(
         )
     } else {
         // The rebuild ends with the matching step (M26.11); its numbers are part of the report.
-        let cs = recluster(db_path, threshold)?;
+        let cs = recluster_inner(db_path, threshold)?;
         (cs.clusters, cs.matched)
     };
     let faces: i64 = db::open(db_path)?.query_row("SELECT COUNT(*) FROM faces", [], |r| r.get(0))?;
@@ -289,7 +303,7 @@ pub fn run(
         p.set_msg(i18n::t(settings.lang, "done"));
         p.finish();
     }
-    Ok(Stats {
+    let stats = Stats {
         images,
         done,
         skipped,
@@ -302,7 +316,28 @@ pub fn run(
         cancelled,
         spend: budget.spend(),
         lang: settings.lang,
-    })
+    };
+    run.finish(faces_end(&stats))?;
+    Ok(stats)
+}
+
+/// The row the `faces` pass leaves (M31.1).
+fn faces_end(stats: &Stats) -> db::runs::End {
+    db::runs::End {
+        total: stats.images as i64,
+        done: stats.done as i64,
+        skipped: stats.skipped as i64,
+        errors: stats.errors as i64,
+        seconds: stats.seconds,
+        phases: vec![("total", stats.seconds)],
+        outcome: if stats.cancelled {
+            db::runs::Outcome::Stopped
+        } else {
+            db::runs::Outcome::Done
+        },
+        detail: stats.to_string(),
+        ..db::runs::End::default()
+    }
 }
 
 fn scan_one(
@@ -395,6 +430,23 @@ impl std::fmt::Display for ClusterStats {
 
 /// Rebuild the groups from the embeddings. Named clusters and manual edits are kept.
 pub fn recluster(db_path: &Path, threshold: f32) -> Result<ClusterStats> {
+    let run = db::runs::Run::start(
+        db_path,
+        db::runs::Start {
+            kind: "recluster",
+            root: None,
+            media: Some("photo"),
+            threads: 1,
+            lang: db::load_settings(&db::open(db_path)?).lang,
+        },
+    )?;
+    let stats = recluster_inner(db_path, threshold)?;
+    run.finish(recluster_end(&stats))?;
+    Ok(stats)
+}
+
+/// The rebuild without its own row: `faces` calls it inside its run (M31.1).
+fn recluster_inner(db_path: &Path, threshold: f32) -> Result<ClusterStats> {
     let t0 = std::time::Instant::now();
     let mut conn = db::open(db_path)?;
     let settings = db::load_settings(&conn);
@@ -471,6 +523,19 @@ pub fn recluster(db_path: &Path, threshold: f32) -> Result<ClusterStats> {
         seconds: t0.elapsed().as_secs_f64(),
         lang,
     })
+}
+
+/// The row the `recluster` pass leaves (M31.1).
+fn recluster_end(stats: &ClusterStats) -> db::runs::End {
+    db::runs::End {
+        total: stats.faces as i64,
+        done: stats.clusters as i64,
+        skipped: stats.pass_skipped as i64,
+        seconds: stats.seconds,
+        phases: vec![("total", stats.seconds)],
+        detail: stats.to_string(),
+        ..db::runs::End::default()
+    }
 }
 
 /// The components of the "cosine ≥ threshold" graph. Returns the root of every vector.
