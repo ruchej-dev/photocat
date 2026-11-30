@@ -20,3 +20,9 @@ photocat-ui.workspace = true
 photocat-cli.workspace = true
 
 anyhow.workspace = true
+
+[dev-dependencies]
+# The crash test (M29.1) reads the file the way a crash leaves it and builds its tree of real
+# images; both crates are already in the build graph, so no new dependency enters it.
+rusqlite.workspace = true
+image.workspace = true

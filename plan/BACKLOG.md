@@ -3407,7 +3407,9 @@ saved and nothing is said about it; “если во время индексац
 
 **The defect, as read from the code.** The writer thread opens one transaction for the whole run
 (`crates/photocat-engine/src/index.rs:121-136`), `busy_timeout` is 2 s (`crates/photocat-data/src/db/schema.rs:52`), so the `UPDATE` of a name
-waits 2 s and fails with `database is locked`; the error is written into `self.status`
+waits 2 s and fails with `database is locked` (M29.1 closed this half: a batch every second, the lock
+free for 250 ms after each, `busy_timeout` 5 s — the wait during a run is at most 1.04 s on the
+corpus); the error is written into `self.status`
 (`crates/photocat-ui/src/app.rs:10019-10041`) and the status bar shows the pass word instead of it
 (`crates/photocat-ui/src/shell/status_bar.rs:30-36`); the reload happens only at the end of the run
 (`crates/photocat-ui/src/app.rs:7371-7381`), so nothing on screen could have changed anyway; and the save runs on
@@ -3425,6 +3427,27 @@ is `ok`, the already-committed rows are there and are not re-processed by the ne
 4. The cost is measured and stays under 5 % of the run: `index` of the corpus with 1, 10 and 100
 batches per second.
 **Files.** `crates/photocat-engine/src/index.rs`, `crates/photocat-data/src/db/schema.rs` (the pragmas and the doc comment about the version).
+
+**Done (2026-11-30).** `index::Batch { rows: 500, every: 1 s }`: the writer commits on whichever
+comes first and once more when the pool drops its sender, so a crash costs the batch being written.
+Two things the plan did not foresee came out of the measurement. First, a commit alone frees the
+lock for microseconds — the next queued row takes it back — so `HAND_OVER` keeps it free for
+**250 ms** after every batch, which is what makes a second connection succeed instead of hitting
+SQLite's 100 ms retry ceiling. Second, the interval had to be **1 s**, not 2: a waiting writer waits
+out one whole interval, and at 2 s the measured wait was 2.04 s, just over the criterion. A decision
+written from a second connection during a corpus run (2 230 files, 21.2 GiB) waits **at most 1.04 s**
+at 1 batch a second (0.11 s at 10, 0.02 s at 100) and is never refused (841 / 1 457 / 1 719 writes,
+0 errors). The run costs nothing: **57.1 s** in one transaction (the code before the change),
+**56.6 s** at 1 batch a second, 55.7 s at 10 and 58.3 s at 100 (**+2.1 %**). `busy_timeout` went from
+2 s to 5 s, because a writer that arrives at the start of a batch waits the interval plus the commit.
+Tests: three unit tests on the writer in `index.rs` (a batch lands during the run, a second
+connection writes and its longest wait stays under 2 s, a stop keeps the committed rows) and
+`crates/photocat/tests/index_batches.rs` — a real `photocat index` over a temp tree, `SIGKILL` in the
+middle, `PRAGMA integrity_check` = `ok`, the committed rows in place and the next run reporting them
+as "unchanged"; its `#[ignore]`d twin is the concurrency measurement above and reads
+`PHOTOCAT_BENCH_CORPUS`. `PHOTOCAT_INDEX_BATCH_HZ` overrides the commit rate (a measurement hook, the
+same style as `PHOTOCAT_BENCH_DB`). The archive guard of `check.sh` now says the rule applies to the
+production sources: an integration test may clear the tree it made under the OS temp dir.
 
 **M29.2 — the status line keeps the last message.**
 **Goal.** A failed action says so, at the moment it fails.

@@ -311,9 +311,22 @@ errors. M27.6 is closed.
 ```
 walkdir → Vec<PathBuf> → rayon(par_iter, jobs threads)
    per file: metadata → sha256 → (image: decode → dHash + preview 320) → exif → date
-        → db::FileRow ──mpsc──► writer thread: one transaction for the whole run
+        → db::FileRow ──mpsc──► writer thread: one transaction per batch
 ```
 
+- **The writer commits in batches (M29.1).** `index::Batch { rows: 500, every: 1 s }` — whichever
+  comes first, and once more when the pool drops its sender. Between batches the write lock is
+  free: after a commit the writer keeps it free for `HAND_OVER` (250 ms), because otherwise the
+  next queued row takes it back within microseconds and a second connection — SQLite's busy
+  handler retries at most every 100 ms — waits out the whole batch. Measured on the corpus
+  (2 230 files, 21.2 GiB): a decision written from a second connection during the run waits **at
+  most 1.04 s** at 1 batch a second (0.11 s at 10, 0.02 s at 100) and never fails; the run itself
+  costs nothing visible — 57.1 s with one transaction for the whole run, 56.6 s with one-second
+  batches, 58.3 s at 100 batches a second (+2.1 %). A crash now costs the batch being written, not
+  the run: after `SIGKILL` the file passes `PRAGMA integrity_check`, keeps every committed row and
+  skips them on the next run (`crates/photocat/tests/index_batches.rs`). `busy_timeout` is 5 s for
+  the same reason — a writer that arrives at the start of a batch waits the interval plus the
+  commit, and must not be refused in that window.
 - One decode per file: dimensions, dHash, sharpness and the preview come from a single
   `DynamicImage` (`derive::analyze_image`).
 - **A repeated pass does not read unchanged files.** The key is path + size + mtime. If the row is
@@ -981,13 +994,15 @@ not with a different labelled set.
 | 2026-11-27 | a copy of the real DB, 2234 files, 2498 faces in 621 groups, 6 named people (Лиза 72, Настя 252, Ника 163, Федя 59, Саша 70, Ярослав 362) (M26.16/M26.17) | `faces --dry-run` at `face_match` 0.50 and 0.40, then `faces --recluster` and `faces --quarantine` on the copy, release | at 0.50 nothing is proposed (the closest free face is 0.448); at 0.40 the plan proposes **23 faces to 5 named people**, 1 left for a small lead and 1493 farther, in **82 ms** of wall clock; `faces --recluster` rewrites the same 23 proposals in **0.545 s** (621 groups, 9 pinned) and moves no face; `faces --quarantine` lists them with the person and the cosine, `faces confirm --id N` joins one and pins it, and the next dry run offers 22 |
 | 2026-11-27 | 1240×840 headless frames, a People page with one named group (M26.16) | the position of the open group's first row on the page (`cargo test the_people_page_keeps_its_thresholds_behind_one_switch`) | the settings block is three lines and one row of actions: with the thresholds closed the group's name field stands at **y 255.5** (the group heading at 223), with them open at 379.5 — the three sliders cost 124 px **only** while "Tuning" is pressed, and the switch itself carries `0.45 / 0.50 / 0.03`; the plan line under the sliders is a background dry run and never a per-frame computation |
 | 2026-11-30 | the repository after M27.8 (8 crates, 181 files under `crates/*/src`) | `cargo clean` then `cargo build --release`; `touch crates/photocat-ui/src/screens/grid.rs` then `cargo build --release`; `cargo test` cold and warm; `cargo test --test source_language`; `bash .pi/skills/enforce-architecture/scripts/check.sh`; `budget.awk` over every file | **52 104 lines in 17 files → 56 181 lines in 181 files** (an average file 3 065 → 310 lines; production 39 878, test code and comments/strings excluded), the biggest production file `crates/photocat-ml/src/embed/model.rs` at **697** lines, from the 28 895-line `app.rs`; `cargo build --release` **3 min 47 s** from scratch (226 s) and **8.8 s** incremental; `cargo test` **6 min 07 s** cold (367 s) and **7.4 s** warm, **370 passed, 18 ignored**; `cargo test --test source_language` 3 checks; `check.sh` **47 checks, 0 violations**, `BUDGET_EXEMPT` empty |
+| 2026-11-30 | the corpus, 2 230 files / 21.2 GiB, a fresh cache and DB for every run, release build (M29.1) | `photocat index` with one transaction for the whole run (the code before M29.1) and with `PHOTOCAT_INDEX_BATCH_HZ` 1, 10 and 100; in parallel a second connection repeats `UPDATE files SET decision='keep'` every 50 ms | the run **57.1 s** in one transaction, **56.6 s** at 1 batch a second, **55.7 s** at 10, **58.3 s** at 100 (+2.1 %); the competing write waits **1.04 / 0.11 / 0.02 s** at most with **0** refusals in 841 / 1 457 / 1 719 writes (before M29.1 every write in that window failed after `busy_timeout`); `SIGKILL` mid-run leaves `integrity_check` = `ok`, the committed rows in place and the next run reporting them as "unchanged" |
 
 Rule: numbers without a corpus and a date do not enter the table.
 
 ## Long passes: cancel and resume
 
-Indexing, CLIP and OCR run in a background thread and hold one transaction per run. The DB can be
-read meanwhile (`WAL` + `SCHEMA_VERSION`), and the pass can be interrupted with "Stop":
+Indexing, CLIP and OCR run in a background thread. The index commits a batch a second (M29.1, see
+§ Indexing flow), CLIP and OCR hold one transaction per run. The DB can be read meanwhile (`WAL` +
+`SCHEMA_VERSION`), and the pass can be interrupted with "Stop":
 `Progress::cancel()` sets the flag, the workers check it between files (OCR — also inside a batch of
 documents), the started file is finished, the transaction is committed, and `Stats.cancelled` says
 "stopped". Resuming is the same pass again: unchanged `sha256` values are skipped, so "Resume (N)"

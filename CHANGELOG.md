@@ -126,6 +126,12 @@ maintainer needs. A release takes the `[Unreleased]` section, gives it a version
 - The module budget has no exceptions: the last four files and functions were split, `BUDGET_EXEMPT`
   is empty, and `docs/ARCHITECTURE.md` § Measurements records the closing numbers [M27.8].
 
+### Fixed
+
+- Saving a name, a tag or a decision on a duplicate during indexing no longer fails with “database
+  is locked”: the index commits in batches and gives the lock back within a second, and a power cut
+  now costs the batch being written instead of the whole run [M29.1].
+
 ## [0.1.0] — the first release, 2026-11-29
 
 ### Added

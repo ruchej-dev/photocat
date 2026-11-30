@@ -46,10 +46,13 @@ pub fn open(db: &Path) -> Result<Connection> {
 pub(super) const SCHEMA_VERSION: i64 = 10;
 
 pub(super) fn init(c: &Connection) -> Result<()> {
+    // `busy_timeout` has to outlast an index batch (M29.1): the writer gives the write lock back at
+    // most every 2 s, and a connection that arrives at the start of a batch waits that interval
+    // plus the commit itself. 2 s was exactly the interval, so the wait was refused at the edge.
     c.execute_batch(
         "PRAGMA journal_mode=WAL;
          PRAGMA synchronous=NORMAL;
-         PRAGMA busy_timeout=2000;",
+         PRAGMA busy_timeout=5000;",
     )?;
     let version: i64 = c.query_row("PRAGMA user_version", [], |r| r.get(0))?;
     if version >= SCHEMA_VERSION {

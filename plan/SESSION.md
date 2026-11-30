@@ -1,97 +1,55 @@
-# SESSION — M13: a revision of the owner's interface
+# SESSION — M29: a pass stops owning the window
 
-> Done: **M19: albums in the DB** (a tree, an order, rows only; ADR 0034), **M20: the album export
-> as copies**, **M15.4/M15.5: the tag dictionary**, **M9: the "Integrity" screen**, **M10:
-> the check reminder by a due date** (a banner without an automatic start; ADR 0037) and **M11: a
-> fast search of similar shots** (a block index instead of a BK-tree; ADR 0038), **M12: the CLIP
-> model catalogue** (SigLIP 768, schema 7; ADR 0039). Before them — **M18: multiple selection of
-> tiles**, **M17: the grid layout and the sort order**, **M16: the interface after the PhotoPrism
-> model** (`plan/M16-interface.md`, ADR 0033). **M15.6 — the multilingual SigLIP 2 model and the
-> calibration of the tag weight** is done as well (ADR 0041). **M15.7 — a blind labelled check on two
-> folders** is done too (`photocat eval`, 240 labelled shots; ADR 0042), and the open tail of M15.6 is
-> closed: the fp16 towers cost no tag quality (ADR 0043), so SigLIP 2 stays opt-in. The queue: the
-> owner's re-read of the M15.7 labels.
-> The owner cancelled renaming the originals (2026-11-23). The entry point: `plan/STATUS.md`.
-> Below is the historical log of M13–M14c, not the current status.
+> Entry point: `plan/STATUS.md` (`STATE:` line) and `plan/BACKLOG.md` § M29. The M13–M14c log that
+> used to stand here is kept in `plan/STATUS.md` § M13 / § M13b / § M13c.
 
-Taken from the remarks after a review (the full list — `plan/BACKLOG.md` § M13).
-The state: done, see `plan/STATUS.md`.
+## M29.1 — the index commits in batches (done 2026-11-30)
 
-## What was done
+**Goal.** The database is writable between batches, and a crash costs a batch, never the run.
 
-| Step | File | The essence |
+**The defect it fixed.** The writer thread opened one transaction for the whole run
+(`crates/photocat-engine/src/index.rs`), so a name saved from the window waited `busy_timeout` (2 s) and
+failed with `database is locked`; after `kill -9` the whole run was lost.
+
+**What was done.**
+
+1. `index::Batch { rows: 500, every: 1 s }` — the writer commits on whichever comes first and once
+   more when the pool drops its sender. `PHOTOCAT_INDEX_BATCH_HZ` overrides the rate (a measurement
+   hook, the same style as `PHOTOCAT_BENCH_DB`).
+2. `HAND_OVER` — 250 ms of free lock after every batch. Without it a commit frees the lock for
+   microseconds only (the next queued row takes it back) and a second connection waits out the whole
+   batch: SQLite's busy handler retries at most every 100 ms.
+3. `PRAGMA busy_timeout` 2000 → 5000 in `db/schema.rs`.
+4. Tests: three unit tests on the writer in `index.rs`; `crates/photocat/tests/index_batches.rs` — a
+   real `photocat index`, `SIGKILL` mid-run, `integrity_check`, and the next run skipping the kept
+   rows — plus its `#[ignore]`d measurement twin (`PHOTOCAT_BENCH_CORPUS`).
+5. The archive guard of `check.sh` names its subject: the production sources. An integration test may
+   clear the tree it made under the OS temp dir.
+
+**Measured (corpus, 2 230 files / 21.2 GiB, a fresh cache per run, release).**
+
+| Run | Wall time | Longest wait of a second connection |
 |---|---|---|
-| 1 | `crates/photocat-ui/src/app.rs` | `Viewer`: a modal full screen, a background decode of 1920 px, ←/→, a slideshow, zoom, the OCR text, a return to the same view |
-| 2 | `crates/photocat-ui/src/app.rs` | a double click in `draw_cell`, the "Open full screen" button; a portioned decode of textures (8 per frame) and smooth scrolling |
-| 3 | `crates/photocat-ui/src/app.rs` | the right panel closes with "Hide"/"Details"; the calendar "Year/Month/Week" |
-| 4 | `crates/photocat-ui/src/app.rs`, `crates/photocat-data/src/db/`, `crates/photocat-ml/src/faces/` | faces: a click leads to the day, "pick" on crops, a batch name, "Photo where everyone is together" |
-| 5 | `crates/photocat-ui/src/app.rs` | explanations at "keep", "Export the plan", "Compute tags"; the full OCR text |
-| 6 | `crates/photocat-ui/src/app.rs`, `crates/photocat-data/src/db/` | folders: `settings.roots`, the built-in folder picker, indexing of several, removing from the index |
-| 7 | `crates/photocat-data/src/db/`, `crates/photocat-data/src/recycle.rs`, `Cargo.toml` | the trash: `trashed_at`, the "Trash" view, the OS trash on a confirmation |
-| 8 | `crates/photocat-data/src/storage.rs`, `crates/photocat-ui/src/app.rs` | the used space, a cleanup of previews/faces, an index reset |
-| 9 | `crates/photocat-ml/src/embed/`, `crates/photocat-data/src/db/`, `crates/photocat-ui/src/app.rs` | 14 CLIP hints, "Compute tags", own tags `user_tags` |
-| 10 | `docs/`, `check.sh`, `AGENTS.md` | the UI rules, the schema, ADR 0025/0026, the exception for `storage.rs` |
+| one transaction (the code before M29.1) | 57.1 s | every write refused after `busy_timeout` |
+| 1 batch a second (the default) | 56.6 s | 1.04 s |
+| 10 a second | 55.7 s | 0.11 s |
+| 100 a second | 58.3 s | 0.02 s |
 
-## Acceptance criteria
+No write was refused at 1, 10 or 100 batches a second (841 / 1 457 / 1 719 writes). The cost of the
+highest rate against the single transaction is **+2.1 %**.
 
-1. A double click opens the full screen; closing returns the view/filter/day — yes.
-2. The slideshow flips the current list; a video opens in the system player — yes.
-3. The right panel can be closed, the calendar is not cropped — yes.
-4. The calendar flips by a year/month/week — yes.
-5. A click on a face leads to the day, not to the common grid — yes.
-6. Several faces are assigned to one group; "everyone together" searches the intersection of the
-   groups — yes.
-7. Folders are added with a button and removed only from the index — yes.
-8. "To trash" does not touch the disk; emptying the trash — the system one only, with a
-   confirmation — yes.
-9. The used space and a cleanup of the cache/the index — yes, the archive is not touched.
-10. The tile size 100–260 px, scrolling is smooth — yes.
+## Checks (M29.1)
 
-## Checks
+- [x] `cargo test` — 374 passed, 0 failed, 19 ignored
+- [x] `cargo clippy --all-targets` — clean
+- [x] `cargo test --test source_language` — 3 checks
+- [x] `bash .pi/skills/enforce-architecture/scripts/check.sh` — 47 checks, 0 violations
+- [x] `rust-analyzer diagnostics .` — 0 errors
+- [x] numbers on the corpus, in `plan/STATUS.md` and `docs/ARCHITECTURE.md`
 
-- `cargo test` — 79 passed, 3 ignored, including the app trash and the batch assignment of faces.
-- `cargo clippy --all-targets` — clean.
-- `bash .pi/skills/enforce-architecture/scripts/check.sh` — 38 checks, 0 violations.
-- Migration of a copy of the real DB (`/tmp`, 22 MiB, 2230 files): schema 2 → 4, `files` 2230,
-  `trashed_at` and `user_tags` in place.
-- `timeout 6 photocat gui --db /tmp/photocat-test.db` — code 124, no crashes.
+## Next: M29.2 — the status line keeps the last message
 
-## Limitations
-
-- Above 100% zoom there is no panning: the frame is centred and cropped.
-- Own tags are manual; CLIP does not create them, the 14 hints are fixed.
-- Video — the system player, inside egui only the cover frame.
-- There were no separate albums then: a click on a face leads to a calendar day. Albums — M19
-  (`plan/M19-albums.md`).
-- Clearing the models is not done: they are downloaded only with consent.
-
-## M13b — after the owner's review
-
-| Problem | Cause | The fix |
-|---|---|---|
-| The full screen loads for seconds | it waited for the full decode + there was no placeholder preview | the 320 px preview at once, the 1920 px frame in the background, a preload of the selected one, the old stream is dropped |
-| A video has no preview | the old DB did not walk videos after M4 | the incremental indexing recomputes videos without `thumb`/`duration_s`; 258/258 |
-| Video does not play | there was only the system player | "Watch the video" launches ffplay: video and sound in a separate window |
-| The calendar is cropped on the right | 7 columns were wider because of `item_spacing` | a 4 px step, the width from it; the week header too |
-| Two tag buttons, photos disappeared | separate passes + a filter by the top tag only | one button; a filter by any weight above the threshold |
-| An empty day from "Faces" | the old search/filter hid the shot | `open_from_faces` resets the filters |
-| It is unclear how to index a folder | adding did not start a pass | "Add and index", an automatic start, the field on top is filled |
-| Indexing is slow | every file was read every time | a skip by path+size+mtime; a repeat 0.024 s, videos 10.2 s |
-
-Measurements: a copy of the DB of 2230 files, `index --jobs 16`: 1971 unchanged, 259 processed (258
-videos
-+ 1 broken JPEG), 10.2 s; a repeat — 0.024 s. Decoding a 36 MB JPEG — 1.3 s (the preview is visible
-at once),
-12–14 MB — 0.5 s.
-
-## M13c — no blur while flipping, a normal slideshow
-
-- One background decoder with a queue (the current, the next, the previous, +1), a cache of 4 frames,
-  a queue of 8.
-- While the next frame is not ready, the previous sharp one is shown; the 320 px thumbnail only in
-  the centre
-  and is not stretched.
-- JPEG on Linux: the TurboJPEG DCT scale (108 MP — 0.52 s instead of 1.33 s).
-- The slideshow: an interval of 3/5/10 s, space, in a loop, it waits for a ready frame; ←/→ reset
-  the timer.
-- Video: "Watch the video" launches ffplay (video and sound in a separate window).
+The other half of the owner's report: an error is written into `self.status` and the status bar shows
+the pass word instead of it, and the error vanishes by itself. Two slots in the bar (the pass word and
+the last message), an error that stays until the next action or a dismissal, and every failure path of
+the frame tests covered.

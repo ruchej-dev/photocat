@@ -47,9 +47,11 @@ What is checked:
 2. The heavy dependency trees live in one crate: `egui`/`eframe` only in `photocat-ui`, `ort`/
    `tokenizers` only in `photocat-ml`, `rff-*`/`cpal` only in `photocat-player`, `ureq` only in
    `photocat-ml`.
-3. There is no `fs::remove_file`, `fs::remove_dir`, `fs::remove_dir_all`, `fs::rename` in
-   `crates/` — archive originals are untouchable (ADR 0005). The single exception is
-   `crates/photocat-data/src/storage.rs`, which cleans `<cache>/photocat/` only.
+3. There is no `fs::remove_file`, `fs::remove_dir`, `fs::remove_dir_all`, `fs::rename` in the
+   production sources of `crates/` — archive originals are untouchable (ADR 0005). The single
+   exception there is `crates/photocat-data/src/storage.rs`, which cleans `<cache>/photocat/` only.
+   An integration test (`crates/*/tests/*.rs`) may clear the tree it made under the OS temp dir;
+   a unit-test module inside a production file is still production code for this rule.
 4. The network is only for model weights: one HTTP client (`ureq`, ADR 0047), used only in
    `crates/photocat-ml/src/embed/download.rs`, GET requests only — no second client and no data
    leaving the machine (ADR 0015).

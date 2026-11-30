@@ -3473,6 +3473,7 @@ name = "photocat"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "image",
  "photocat-cli",
  "photocat-core",
  "photocat-data",
@@ -3480,6 +3481,7 @@ dependencies = [
  "photocat-ml",
  "photocat-player",
  "photocat-ui",
+ "rusqlite",
 ]
 
 [[package]]

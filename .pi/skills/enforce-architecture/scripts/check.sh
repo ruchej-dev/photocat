@@ -92,8 +92,11 @@ done
 echo "3. no deleting or renaming files"
 # The exception is the storage module: it deletes only the contents of <cache>/photocat (the path is
 # checked inside). The app trash goes through the `trash` crate, never through `fs::remove_*`.
+# An integration test (`crates/*/tests/*.rs`) may clear the tree it made under the OS temp dir: the
+# rule is about what the app does to the owner's archive, and a test is not the app.
 bad=$(grep -rnE '\b(fs::remove_file|fs::remove_dir|fs::remove_dir_all|fs::rename|remove_file|remove_dir_all)' crates --include='*.rs' 2>/dev/null \
-  | grep -v '^crates/photocat-data/src/storage.rs:' || true)
+  | grep -v '^crates/photocat-data/src/storage.rs:' \
+  | grep -vE '^crates/[^/]+/tests/' || true)
 if [[ -n $bad ]]; then
   err "the source deletes or renames files (ADR 0005):"
   echo "$bad" | sed 's/^/      /'

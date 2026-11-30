@@ -9,6 +9,62 @@ use rayon::prelude::*;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc;
+use std::time::{Duration, Instant};
+
+/// How long the write lock stays free after a batch (M29.1).
+///
+/// A commit alone frees the lock for microseconds: the next row is already queued, so the writer
+/// takes it back at once and a second connection is left waiting. SQLite's busy handler retries at
+/// most every 100 ms, so a shorter window is a lottery — 250 ms is several retries. The pause costs
+/// the run nothing, because decoding and not writing sets the pace (measured on the corpus:
+/// 57.1 s in one transaction, 56.6 s in one-second batches with it).
+const HAND_OVER: Duration = Duration::from_millis(250);
+
+/// How the writing thread commits (M29.1): `rows` rows or `every`, whichever comes first.
+///
+/// One transaction for the whole run held the write lock for minutes, so a name saved from the
+/// window waited `busy_timeout` and failed, and a crash lost the whole run. A batch gives the lock
+/// back: a second connection writes within one interval (measured on the corpus: at most 1.04 s),
+/// and a power cut costs the batch being written, never the run. The interval is what that wait is
+/// — 1 s keeps it under the two seconds the plan asks for — and the row limit bounds a single
+/// transaction on a machine that commits slower than it indexes.
+#[derive(Clone, Copy, Debug)]
+pub struct Batch {
+    pub rows: usize,
+    pub every: Duration,
+}
+
+impl Default for Batch {
+    fn default() -> Self {
+        Batch {
+            rows: 500,
+            every: Duration::from_secs(1),
+        }
+    }
+}
+
+impl Batch {
+    /// A commit rate instead of the row limit: `per_second` commits a second (a measurement hook).
+    pub fn per_second(per_second: u32) -> Self {
+        let per_second = per_second.max(1) as u64;
+        Batch {
+            rows: Batch::default().rows,
+            // Never a zero interval: `recv_timeout(0)` would spin on an idle pool.
+            every: Duration::from_millis((1000 / per_second).max(1)),
+        }
+    }
+
+    /// The default, or the rate `PHOTOCAT_INDEX_BATCH_HZ` names (the cost check of M29.1).
+    pub fn from_env() -> Self {
+        match std::env::var("PHOTOCAT_INDEX_BATCH_HZ")
+            .ok()
+            .and_then(|hz| hz.parse::<u32>().ok())
+        {
+            Some(hz) => Batch::per_second(hz),
+            None => Batch::default(),
+        }
+    }
+}
 
 pub struct Stats {
     pub total: usize,
@@ -110,17 +166,8 @@ pub fn run(
     let (tx, rx) = mpsc::channel::<FileRow>();
     let writer = {
         let db_path = db_path.to_path_buf();
-        std::thread::spawn(move || -> Result<usize> {
-            let mut conn = db::open(&db_path)?;
-            let tx = conn.transaction()?;
-            let mut n = 0usize;
-            for rec in rx {
-                db::insert(&tx, &rec)?;
-                n += 1;
-            }
-            tx.commit()?;
-            Ok(n)
-        })
+        let batch = Batch::from_env();
+        std::thread::spawn(move || write_batches(&db_path, rx, batch))
     };
 
     let bytes = std::sync::atomic::AtomicI64::new(0);
@@ -194,6 +241,51 @@ pub fn run(
         cancelled: progress.as_ref().is_some_and(|p| p.cancelled()),
         lang: Lang::default(),
     })
+}
+
+/// The writer: rows arrive from the pool and are committed in batches (M29.1).
+///
+/// The last batch is committed when the pool drops the sender, and a `Stop` keeps every batch
+/// that was already committed — the remaining files are simply not read.
+fn write_batches(db_path: &Path, rx: mpsc::Receiver<FileRow>, batch: Batch) -> Result<usize> {
+    let mut conn = db::open(db_path)?;
+    let rows = batch.rows.max(1);
+    let mut total = 0usize;
+    let mut in_batch = 0usize;
+    let mut deadline = Instant::now() + batch.every;
+    let mut tx = conn.transaction()?;
+    loop {
+        // Sleep at most until the batch deadline: the timer wakes the writer even when the pool
+        // is busy decoding one large file.
+        let wait = deadline.saturating_duration_since(Instant::now());
+        match rx.recv_timeout(wait) {
+            Ok(rec) => {
+                db::insert(&tx, &rec)?;
+                in_batch += 1;
+                total += 1;
+                if in_batch < rows {
+                    continue;
+                }
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                // The timer is the other half of the rule: a slow pass still gives the lock back.
+                if in_batch == 0 {
+                    deadline = Instant::now() + batch.every;
+                    continue;
+                }
+            }
+            Err(mpsc::RecvTimeoutError::Disconnected) => break,
+        }
+        // The batch is full or its time is up: commit, and keep the lock free long enough for a
+        // writer that is waiting for it (HAND_OVER).
+        tx.commit()?;
+        std::thread::sleep(HAND_OVER);
+        tx = conn.transaction()?;
+        in_batch = 0;
+        deadline = Instant::now() + batch.every;
+    }
+    tx.commit()?;
+    Ok(total)
 }
 
 /// What the index already holds for this path.
@@ -321,7 +413,11 @@ fn process(
 
 #[cfg(test)]
 mod tests {
-    use super::{Existing, can_skip};
+    use super::{Batch, Existing, can_skip, write_batches};
+    use photocat_data::db::{self, FileRow};
+    use std::path::{Path, PathBuf};
+    use std::sync::mpsc;
+    use std::time::{Duration, Instant};
 
     fn e() -> Existing {
         Existing {
@@ -357,5 +453,145 @@ mod tests {
         assert!(!can_skip(Some(&v), 10, 100, "video"));
         v.duration = true;
         assert!(can_skip(Some(&v), 10, 100, "video"));
+    }
+
+    // M29.1: the writing thread commits in batches, so the database is writable during a run and a
+    // power cut costs a batch. The three tests below are the three promises of that rule.
+
+    /// A fresh database per test: the file name carries the process, and nothing is deleted
+    /// (the archive guard of `check.sh` allows no `fs::remove_*` in a production source).
+    fn temp_db(name: &str) -> PathBuf {
+        std::env::temp_dir().join(format!(
+            "photocat-index-batch-{name}-{}.db",
+            std::process::id()
+        ))
+    }
+
+    fn row(path: &str) -> FileRow {
+        FileRow {
+            id: 0,
+            path: path.into(),
+            size: 1,
+            mtime: 1,
+            sha256: "0".repeat(64),
+            kind: "image".into(),
+            width: 1,
+            height: 1,
+            taken_at: None,
+            taken_src: "mtime".into(),
+            lat: None,
+            lon: None,
+            camera: None,
+            dhash: None,
+            sharpness: None,
+            duration_s: None,
+            thumb: None,
+            decision: None,
+            trashed_at: None,
+        }
+    }
+
+    fn count_rows(db_path: &Path) -> i64 {
+        let conn = db::open(db_path).expect("the database opens");
+        conn.query_row("SELECT COUNT(*) FROM files", [], |r| r.get(0))
+            .expect("the rows are counted")
+    }
+
+    #[test]
+    fn a_batch_is_committed_before_the_run_ends() {
+        let path = temp_db("lands");
+        let (tx, rx) = mpsc::channel();
+        let writer = {
+            let path = path.clone();
+            std::thread::spawn(move || {
+                write_batches(
+                    &path,
+                    rx,
+                    Batch {
+                        rows: 1000,
+                        every: Duration::from_millis(50),
+                    },
+                )
+            })
+        };
+        tx.send(row("/a.jpg")).unwrap();
+        tx.send(row("/b.jpg")).unwrap();
+        // The timer alone commits them: the pool is still running and the channel is still open.
+        std::thread::sleep(Duration::from_millis(300));
+        assert_eq!(count_rows(&path), 2, "the rows are readable during the run");
+        drop(tx);
+        assert_eq!(writer.join().unwrap().unwrap(), 2);
+    }
+
+    #[test]
+    fn a_second_connection_writes_between_batches() {
+        let path = temp_db("waits");
+        let (tx, rx) = mpsc::channel();
+        let feeder = std::thread::spawn(move || {
+            for i in 0..60 {
+                std::thread::sleep(Duration::from_millis(5));
+                if tx.send(row(&format!("/f{i}.jpg"))).is_err() {
+                    break;
+                }
+            }
+        });
+        let writer = {
+            let path = path.clone();
+            std::thread::spawn(move || {
+                write_batches(
+                    &path,
+                    rx,
+                    Batch {
+                        rows: 1000,
+                        every: Duration::from_millis(20),
+                    },
+                )
+            })
+        };
+        // The owner saving a name while the run goes: the same write, from another connection.
+        let mut slowest = Duration::ZERO;
+        let mut written = 0usize;
+        for _ in 0..20 {
+            std::thread::sleep(Duration::from_millis(10));
+            let conn = db::open(&path).expect("a second connection opens");
+            let t0 = Instant::now();
+            written += conn
+                .execute("UPDATE files SET decision='keep' WHERE path LIKE '/f%'", [])
+                .expect("the write is not refused with 'database is locked'");
+            slowest = slowest.max(t0.elapsed());
+        }
+        feeder.join().unwrap();
+        writer.join().unwrap().unwrap();
+        assert!(written > 0, "the write lands on the rows that were committed");
+        assert!(
+            slowest < Duration::from_secs(2),
+            "the write waits out one batch, not the run: {slowest:?}"
+        );
+    }
+
+    #[test]
+    fn a_stopped_run_keeps_the_rows_it_committed() {
+        let path = temp_db("stop");
+        let (tx, rx) = mpsc::channel();
+        let writer = {
+            let path = path.clone();
+            std::thread::spawn(move || {
+                write_batches(
+                    &path,
+                    rx,
+                    Batch {
+                        rows: 1000,
+                        every: Duration::from_millis(20),
+                    },
+                )
+            })
+        };
+        tx.send(row("/a.jpg")).unwrap();
+        tx.send(row("/b.jpg")).unwrap();
+        std::thread::sleep(Duration::from_millis(120));
+        // "Stop": the pool sends nothing more and the channel closes.
+        drop(tx);
+        assert_eq!(writer.join().unwrap().unwrap(), 2);
+        assert_eq!(count_rows(&path), 2, "the committed batches survive a stop");
     }
 }
