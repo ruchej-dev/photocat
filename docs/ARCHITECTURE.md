@@ -89,7 +89,11 @@ src/
                            album_dialogs (step 6a), settings/ (step 6b: mod, model, tags,
                            storage, programs), folders (step 6c)
                  actions/  mod.rs, pump.rs — the prologue of a frame and the fourteen pumps
-                           of the background passes (step 6d)
+                           of the background passes (step 6d) — and the rest of `impl App`:
+                           library.rs (rows, catalogs, pins, filters), albums.rs (the tree,
+                           dialogs, export, picker), selection.rs (scope, keys, view filters),
+                           passes.rs (index, CLIP, OCR, search), face_actions.rs (the face
+                           passes and the quarantine), init.rs (`App::new`) (step 6f)
                  window.rs  the chrome of the frame: the strip, the status line, the panels,
                            the dialogs and the "Integrity" form (step 6d)
                  content/  mod.rs (the taken rows, the title and the per-view bodies) and

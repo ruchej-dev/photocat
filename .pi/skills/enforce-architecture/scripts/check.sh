@@ -199,11 +199,14 @@ BUDGET_EXEMPT=(
   # left the list, and only the 769-line `ui` was left of the frame. Step 6e moved the content of
   # the frame into `ui/content/` (`mod.rs`: the state, the title and the per-view bodies;
   # `press.rs`: the presses applied after the borrows): → 2 816, and `impl eframe::App` is a
-  # 16-line router, so the `ui` function left the list too.
-  "src/ui/app.rs|file|-|2816"
-  "src/ui/app.rs|impl|App|1811"
+  # 16-line router, so the `ui` function left the list too. Step 6f moved the helpers of
+  # `impl App` — the rows and the filters, the albums, the selection, the passes, the faces and
+  # `new` — into `ui/actions/` (`library`, `albums`, `selection`, `passes`, `face_actions`,
+  # `init`): `app.rs` is → 1 003 and has no `impl App` at all, so that entry left the list; the
+  # 282-line `reload` moved with the rows to `ui/actions/library.rs` and keeps its number.
+  "src/ui/app.rs|file|-|1003"
   "src/ui/icon.rs|fn|paint_icon|475"
-  "src/ui/app.rs|fn|reload|282"
+  "src/ui/actions/library.rs|fn|reload|282"
   "src/derive.rs|file|-|776"
   "src/organize/export.rs|file|-|987"
 )

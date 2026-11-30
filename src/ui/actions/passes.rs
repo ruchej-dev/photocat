@@ -1,0 +1,277 @@
+//! The passes a screen starts: indexing, CLIP, OCR and the word search.
+
+use crate::db::{self, Progress};
+use crate::i18n::t;
+use crate::ui::app::*;
+use crate::{embed, i18n, index, ocr};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::mpsc;
+
+impl App {
+    pub(crate) fn start_embed(&mut self) {
+        let lang = self.settings.lang;
+        if self.embed_rx.is_some() {
+            return;
+        }
+        let db_path = self.db_path.clone();
+        let progress = Arc::new(Progress::default());
+        self.embed_progress = Some(progress.clone());
+        let (tx, rx) = mpsc::channel();
+        self.embed_rx = Some(rx);
+        self.status = t(lang, "CLIP: computing the embeddings and the tags…").into();
+        std::thread::spawn(move || {
+            let r = embed::embed_and_retag(&db_path, 8, 8, Some(progress));
+            let _ = tx.send(r);
+        });
+    }
+
+    /// `Some(id)` — this photo only (the main action), `None` — a batch pass over the candidates.
+    pub(crate) fn start_ocr(&mut self, file: Option<i64>) {
+        let lang = self.settings.lang;
+        if self.ocr_rx.is_some() || self.tesseract.is_none() {
+            return;
+        }
+        let db_path = self.db_path.clone();
+        let progress = Arc::new(Progress::default());
+        self.ocr_progress = Some(progress.clone());
+        let (tx, rx) = mpsc::channel();
+        self.ocr_rx = Some(rx);
+        self.status = match file {
+            Some(id) => {
+                let name = self
+                    .items
+                    .iter()
+                    .find(|r| r.id == id)
+                    .and_then(|r| {
+                        Path::new(&r.path)
+                            .file_name()
+                            .and_then(|s| s.to_str())
+                            .map(str::to_string)
+                    })
+                    .unwrap_or_else(|| t(lang, "the selected photo").into());
+                i18n::fill(lang, "OCR: recognizing the text of {}…", &[name])
+            }
+            None => i18n::fill(
+                lang,
+                "OCR: a batch pass over {} candidates…",
+                &[self.ocr_candidates.to_string()],
+            ),
+        };
+        std::thread::spawn(move || {
+            let r = match file {
+                Some(id) => ocr::run_files(&db_path, &[id], Some(progress)),
+                None => {
+                    let jobs = std::thread::available_parallelism()
+                        .map(|n| n.get())
+                        .unwrap_or(4)
+                        .clamp(2, 8);
+                    ocr::run(&db_path, jobs, false, Some(progress))
+                }
+            };
+            let _ = tx.send(r);
+        });
+    }
+
+    pub(crate) fn start_search(&mut self) {
+        let lang = self.settings.lang;
+        let q = self.semantic_query.trim().to_string();
+        if q.is_empty() {
+            self.semantic_hits = None;
+            self.ocr_snippets.clear();
+            return;
+        }
+        self.ocr_snippets.clear();
+        if self.search_ocr {
+            let t = std::time::Instant::now();
+            let res = db::open(&self.db_path).and_then(|c| db::search_ocr(&c, &q, 200));
+            match res {
+                Ok(hits) => {
+                    self.status = i18n::fill(
+                        lang,
+                        "text search “{}”: {} files in {} ms",
+                        &[
+                            q.to_string(),
+                            hits.len().to_string(),
+                            t.elapsed().as_millis().to_string(),
+                        ],
+                    );
+                    self.ocr_snippets = hits.iter().cloned().collect();
+                    self.semantic_hits = Some(hits.into_iter().map(|(id, _)| id).collect());
+                }
+                Err(e) => {
+                    self.status = i18n::fill(lang, "the text search failed: {}", &[e.to_string()])
+                }
+            }
+            return;
+        }
+        if !embed::model_present(&self.settings) {
+            self.status = t(
+                lang,
+                "the word search is unavailable: the model is not downloaded (see the Settings)",
+            )
+            .into();
+            return;
+        }
+        if let Some(model) = self.ml_model.as_mut() {
+            let t = std::time::Instant::now();
+            match embed::search(&self.db_path, model, &q, 200) {
+                Ok(hits) => {
+                    self.status = i18n::fill(
+                        lang,
+                        "word search “{}”: {} files in {} ms",
+                        &[
+                            q.to_string(),
+                            hits.len().to_string(),
+                            t.elapsed().as_millis().to_string(),
+                        ],
+                    );
+                    self.semantic_hits = Some(hits.into_iter().map(|(id, _)| id).collect());
+                }
+                Err(e) => self.status = i18n::fill(lang, "the search failed: {}", &[e.to_string()]),
+            }
+            return;
+        }
+        if self.search_rx.is_some() {
+            return;
+        }
+        let db_path = self.db_path.clone();
+        let settings = self.settings.clone();
+        let (tx, rx) = mpsc::channel();
+        self.search_rx = Some(rx);
+        self.status = i18n::fill(
+            lang,
+            "CLIP: loading the model for the query “{}”…",
+            std::slice::from_ref(&q),
+        );
+        std::thread::spawn(move || {
+            let t = std::time::Instant::now();
+            let res = embed::Model::load(&settings, 8).and_then(|mut model| {
+                let hits = embed::search(&db_path, &mut model, &q, 200)?;
+                let ms = t.elapsed().as_secs_f32() * 1000.0;
+                Ok((model, hits, ms))
+            });
+            let _ = tx.send(res);
+        });
+    }
+
+    pub(crate) fn start_index(&mut self) {
+        let roots = self.roots.clone();
+        self.index_roots(roots);
+    }
+
+    /// Index exactly these catalogs (M26.7): "Re-index" of the catalog menu passes every root and
+    /// "Index this catalog" of the folder list passes one. Paths are typed nowhere any more — the
+    /// picker and the folder list own them.
+    pub(crate) fn index_roots(&mut self, roots: Vec<String>) {
+        let lang = self.settings.lang;
+        let mut roots: Vec<PathBuf> = roots.into_iter().map(PathBuf::from).collect();
+        if roots.is_empty() {
+            self.status = t(
+                lang,
+                "connect a catalog first: the “+” above the catalog pill, or “Connect a catalog…” in its menu",
+            )
+            .into();
+            return;
+        }
+        // A switched-off folder is skipped: no new rows, and switching it back on needs no pass
+        // because the rows are still there (M26.1).
+        let closed: Vec<String> = roots
+            .iter()
+            .filter(|r| self.settings.root_off(&r.to_string_lossy()))
+            .map(|r| r.display().to_string())
+            .collect();
+        roots.retain(|r| !self.settings.root_off(&r.to_string_lossy()));
+        if roots.is_empty() {
+            self.status = i18n::fill(
+                lang,
+                "every folder is switched off: {} — switch one on in the folder list",
+                &[closed.join(", ")],
+            );
+            return;
+        }
+        let missing: Vec<String> = roots
+            .iter()
+            .filter(|r| !r.is_dir())
+            .map(|r| r.display().to_string())
+            .collect();
+        roots.retain(|r| r.is_dir());
+        if roots.is_empty() {
+            self.status = i18n::fill(lang, "not a folder: {}", &[missing.join(", ").to_string()]);
+            return;
+        }
+        let db_path = self.db_path.clone();
+        let tools = self.settings.tools.clone();
+        let jobs = self.settings.index_jobs;
+        let lang = self.settings.lang;
+        let progress = Arc::new(Progress::default());
+        self.progress = Some(progress.clone());
+        let (tx, rx) = mpsc::channel();
+        self.rx = Some(rx);
+        self.status = if roots.len() == 1 {
+            i18n::fill(lang, "indexing {}…", &[roots[0].display().to_string()])
+        } else {
+            i18n::fill(lang, "indexing {} folders…", &[roots.len().to_string()])
+        };
+        if !missing.is_empty() {
+            self.status.push_str(&i18n::fill(
+                lang,
+                " (skipped: {})",
+                &[missing.join(", ").to_string()],
+            ));
+        }
+        if !closed.is_empty() {
+            self.status.push_str(&i18n::fill(
+                lang,
+                " (switched off: {})",
+                &[closed.join(", ")],
+            ));
+        }
+        std::thread::spawn(move || {
+            let t0 = std::time::Instant::now();
+            let mut total = 0usize;
+            let mut indexed = 0usize;
+            let mut skipped = 0usize;
+            let mut errors = missing.len();
+            let mut bytes = 0i64;
+            let mut cancelled = false;
+            for root in roots {
+                progress.reset();
+                match index::run(&root, jobs, &db_path, &tools, lang, Some(progress.clone())) {
+                    Ok(st) => {
+                        total += st.total;
+                        indexed += st.indexed;
+                        skipped += st.skipped;
+                        errors += st.errors;
+                        bytes += st.bytes;
+                        cancelled |= st.cancelled;
+                        if st.cancelled {
+                            break;
+                        }
+                    }
+                    Err(e) => {
+                        errors += 1;
+                        eprintln!(
+                            "{}",
+                            i18n::fill(
+                                lang,
+                                "indexing {}: {}",
+                                &[root.display().to_string(), e.to_string()],
+                            )
+                        );
+                    }
+                }
+            }
+            let _ = tx.send(Ok(index::Stats {
+                total,
+                indexed,
+                skipped,
+                errors,
+                bytes,
+                seconds: t0.elapsed().as_secs_f64(),
+                cancelled,
+                lang,
+            }));
+        });
+    }
+}

@@ -101,6 +101,10 @@ maintainer needs. A release takes the `[Unreleased]` section, gives it a version
   `App`, draws the ribbon, the view of the moment and the selection bar, and `ui/content/press.rs`
   applies what was pressed after the borrows are released; `impl eframe::App` is a 16-line
   router and `app.rs` is 2 816 production lines, from 3 581 [M27.6].
+- The last helpers of `impl App` are files too: the rows and the filters (`ui/actions/library.rs`),
+  the albums (`albums.rs`), the selection (`selection.rs`), the passes (`passes.rs`), the faces
+  (`face_actions.rs`) and the construction (`init.rs`); `app.rs` keeps the struct and the tests and
+  is 1 003 production lines [M27.6].
 
 ## [0.1.0] — the first release, 2026-11-29
 

@@ -27,8 +27,9 @@ window is identical; steps 1–4 moved the theme, the text, the icons, the butto
 helpers, the widgets and the frame metrics, then the shell, then the grid and the cells, then the
 inspector and the viewer; step 6c moved the folder list (`ui/screens/folders.rs`); step 6d moved
 the pass pumps to `ui/actions/` and the chrome to `ui/window.rs`; step 6e moved the content of the
-frame to `ui/content/`, so `impl eframe::App` is a 16-line router; the `impl App` helpers still in
-`app.rs` are what is left) → planned:M27.7–M27.8 (modules first, then seven crates); the product builds the 2026-11-27 plan asked
+frame to `ui/content/`, so `impl eframe::App` is a 16-line router; step 6f moved the rest of
+`impl App` — the rows, the albums, the selection, the passes, the faces and `new` — to
+`ui/actions/`, so `app.rs` holds only the struct and the tests) → planned:M27.7–M27.8 (modules first, then seven crates); the product builds the 2026-11-27 plan asked
 for (ADR 0056) shipped as the release pipeline of 2026-11-29 — ADR 0053 and 0054 — with one
 difference: the man page is still missing.
 → done:M28.3 (AUR: the PKGBUILD AUR carries is built from the release tarball with a real checksum, `push-to-aur.sh` commits the PKGBUILD and its `.SRCINFO`, and the name `photocat` was free; the channel: an `announce` job posts a plain-text message with the version and the release link, guarded by two secrets) → released:0.1.0 (2026-11-29 — the tag `v0.1.0` published a `.deb` 19 616 072 B, an Arch package
@@ -75,6 +76,19 @@ four skills are deleted, every English document lost its "Russian version" line,
 `src/i18n/terms/`, the CLI help and report strings, `CHANGELOG.ru.md`, `README.ru.md`,
 `docs/index.ru.md`, the package readme and the channel post — because nothing reads a development
 document in Russian except the owner, who reads the source in English.
+
+**M27.6, step 6f (done).** The rest of `impl App` left `app.rs` for `src/ui/actions/`: `library.rs`
+(495 — `reload`, the catalogs and their facts, the pins, `filtered`/`ordered`, the preview cache and
+the missing set), `albums.rs` (479 — the tree, the open node, the dialogs, the export plan and its
+start, `album_apply`, the picker, `init_calendar`), `selection.rs` (262 — `save_settings`, the
+filters that reset the pick, the scope, `select_one`/`pick_clicked`/`pick_all`, the keys, the cell
+style), `passes.rs` (243 — index, CLIP, OCR and the word search), `face_actions.rs` (188 — the face
+pass, the groups, the split and the quarantine) and `init.rs` (209 — `App::new`). `app.rs` is now
+**1 003** production lines, from 2 816, and holds the struct, `impl eframe::App` (16 lines), the
+small types, `score_percentile` and the tests; there is no `impl App` in it at all, so that entry
+left `BUDGET_EXEMPT` (5 items now, from 6). The 282-line `reload` moved with the rows and keeps its
+number under the new path. The window is identical: `cargo test` 367 + 3, clippy clean, `check.sh`
+242 / 0, `rust-analyzer diagnostics` 0 errors.
 
 **M27.6, step 6e (done).** The content of the frame left `app.rs` for `src/ui/content/`: `mod.rs`
 (654) holds `ContentState` — the rows, the groups, the albums and the faces taken out of `App`, the
