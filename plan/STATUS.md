@@ -29,7 +29,10 @@ inspector and the viewer; step 6c moved the folder list (`ui/screens/folders.rs`
 the pass pumps to `ui/actions/` and the chrome to `ui/window.rs`; step 6e moved the content of the
 frame to `ui/content/`, so `impl eframe::App` is a 16-line router; step 6f moved the rest of
 `impl App` — the rows, the albums, the selection, the passes, the faces and `new` — to
-`ui/actions/`, so `app.rs` holds only the struct and the tests) → planned:M27.7–M27.8 (modules first, then seven crates); the product builds the 2026-11-27 plan asked
+`ui/actions/`; step 6g moved the vocabulary of the window to `ui/model.rs`, the month heading to
+`ui/screens/month_heading.rs` and the `WordButton` widget to `ui/buttons.rs`, so `app.rs` is 492
+production lines and under the budget; what is left of the step is the test module, still in
+`app.rs`) → planned:M27.7–M27.8 (modules first, then seven crates); the product builds the 2026-11-27 plan asked
 for (ADR 0056) shipped as the release pipeline of 2026-11-29 — ADR 0053 and 0054 — with one
 difference: the man page is still missing.
 → done:M28.3 (AUR: the PKGBUILD AUR carries is built from the release tarball with a real checksum, `push-to-aur.sh` commits the PKGBUILD and its `.SRCINFO`, and the name `photocat` was free; the channel: an `announce` job posts a plain-text message with the version and the release link, guarded by two secrets) → released:0.1.0 (2026-11-29 — the tag `v0.1.0` published a `.deb` 19 616 072 B, an Arch package
@@ -76,6 +79,17 @@ four skills are deleted, every English document lost its "Russian version" line,
 `src/i18n/terms/`, the CLI help and report strings, `CHANGELOG.ru.md`, `README.ru.md`,
 `docs/index.ru.md`, the package readme and the channel post — because nothing reads a development
 document in Russian except the owner, who reads the source in English.
+
+**M27.6, step 6g (done).** The last production code left `app.rs`, which is now **492** production
+lines, from 1 003 and under the 700-line budget, so its `BUDGET_EXEMPT` entry is gone (4 items now,
+from 5). `ui/model.rs` (335) holds the vocabulary of a window — the reply types of the background
+passes, `View`, `KindFilter`, `YearPick`, `StorageAction`, the viewer's records, `SettingsTab`,
+`AlbumPick`, `PickScope`, the three hints, the sort table and `pick_kind`/`sort_label`/
+`cmp_date_none_last`; `ui/screens/month_heading.rs` (150) holds the month groups and the pinned
+heading (`month_groups`, `MonthHead`, `month_header`, `draw_sticky_month`); the `WordButton` widget
+implementation joined its type in `ui/buttons.rs` (246, from 179). `app.rs` re-exports all of them,
+so not one call site or test body changed. The window is identical: `cargo test` 367 + 3, clippy
+clean, `check.sh` 248 / 0, `rust-analyzer diagnostics` 0 errors.
 
 **M27.6, step 6f (done).** The rest of `impl App` left `app.rs` for `src/ui/actions/`: `library.rs`
 (495 — `reload`, the catalogs and their facts, the pins, `filtered`/`ordered`, the preview cache and

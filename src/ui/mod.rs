@@ -11,6 +11,7 @@ pub mod content;
 pub mod frame;
 pub mod icon;
 pub mod image;
+pub mod model;
 pub mod screens;
 pub mod shell;
 pub mod text;

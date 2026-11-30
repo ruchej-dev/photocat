@@ -79,7 +79,9 @@ src/
   embed/         model.rs, download.rs, tags.rs, search.rs, kmeans.rs
   faces/         detect.rs, align.rs, embed.rs, clusters.rs, matches.rs
   verify/        compare.rs, manifest.rs
-  ui/            theme.rs, text.rs, icon.rs, buttons.rs, image.rs, widgets.rs, frame.rs, app.rs,
+  ui/            theme.rs, text.rs, icon.rs, buttons.rs, image.rs, widgets.rs, frame.rs,
+                 model.rs (the views, the filters, the scope and the reply types, step 6g),
+                 app.rs (the struct `App`, `run`, the router and the tests)
                  shell/    top_strip, left_panel, ribbon, status_bar, selection, catalog,
                            chips, years, tags, faces_block, model_block
                  screens/  grid, cards, album_cards (step 3); inspector, card_tags (step 4a);
@@ -87,7 +89,7 @@ src/
                            (step 4b); dupes, faces, people, albums, album_tree, calendar,
                            calendar_layers, trash, integrity, integrity_report (step 5);
                            album_dialogs (step 6a), settings/ (step 6b: mod, model, tags,
-                           storage, programs), folders (step 6c)
+                           storage, programs), folders (step 6c), month_heading (step 6g)
                  actions/  mod.rs, pump.rs — the prologue of a frame and the fourteen pumps
                            of the background passes (step 6d) — and the rest of `impl App`:
                            library.rs (rows, catalogs, pins, filters), albums.rs (the tree,

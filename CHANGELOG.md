@@ -105,6 +105,9 @@ maintainer needs. A release takes the `[Unreleased]` section, gives it a version
   the albums (`albums.rs`), the selection (`selection.rs`), the passes (`passes.rs`), the faces
   (`face_actions.rs`) and the construction (`init.rs`); `app.rs` keeps the struct and the tests and
   is 1 003 production lines [M27.6].
+- The vocabulary of the window is `ui/model.rs`, the month heading is
+  `ui/screens/month_heading.rs` and the `WordButton` widget lives with its type in `ui/buttons.rs`;
+  `app.rs` is 492 production lines and under the 700-line budget [M27.6].
 
 ## [0.1.0] — the first release, 2026-11-29
 

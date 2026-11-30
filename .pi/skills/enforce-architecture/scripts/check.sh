@@ -203,8 +203,11 @@ BUDGET_EXEMPT=(
   # `impl App` — the rows and the filters, the albums, the selection, the passes, the faces and
   # `new` — into `ui/actions/` (`library`, `albums`, `selection`, `passes`, `face_actions`,
   # `init`): `app.rs` is → 1 003 and has no `impl App` at all, so that entry left the list; the
-  # 282-line `reload` moved with the rows to `ui/actions/library.rs` and keeps its number.
-  "src/ui/app.rs|file|-|1003"
+  # 282-line `reload` moved with the rows to `ui/actions/library.rs` and keeps its number. Step 6g
+  # moved the vocabulary of a window (the views, the filters, the scope, the reply types and the
+  # dialog payloads) into `ui/model.rs`, the month heading into `ui/screens/month_heading.rs` and
+  # the `WordButton` widget implementation into `ui/buttons.rs`; `app.rs` is → 492 and under the
+  # budget, so the last `app.rs` entry left the list.
   "src/ui/icon.rs|fn|paint_icon|475"
   "src/ui/actions/library.rs|fn|reload|282"
   "src/derive.rs|file|-|776"

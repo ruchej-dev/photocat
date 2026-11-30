@@ -177,3 +177,70 @@ impl WordButton {
 pub(crate) fn word_button(ui: &mut egui::Ui, icon: Icon, text: impl Into<String>) -> egui::Response {
     ui.add(WordButton::new(icon, text))
 }
+
+impl egui::Widget for WordButton {
+    fn ui(self, ui: &mut egui::Ui) -> egui::Response {
+        let (w, h, icon_size, font) = self.size(ui);
+        let (rect, resp) = ui.allocate_exact_size(egui::vec2(w, h), egui::Sense::click());
+        #[cfg(test)]
+        crate::ui::app::note_target(&self.text, rect.intersect(ui.clip_rect()));
+        let th = theme(ui);
+        let visuals = if self.selected {
+            ui.style().interact_selectable(&resp, true)
+        } else {
+            *ui.style().interact(&resp)
+        };
+        // Every role reads its tones from the palette, never from a literal colour.
+        let (fill, stroke, color) = match self.kind {
+            WordKind::Primary => (
+                if resp.hovered() {
+                    th.accent_hover
+                } else {
+                    th.accent
+                },
+                egui::Stroke::NONE,
+                th.on_accent,
+            ),
+            WordKind::Danger => (
+                egui::Color32::TRANSPARENT,
+                egui::Stroke::new(1.0, th.danger),
+                th.danger,
+            ),
+            WordKind::Normal if self.selected => (
+                ui.visuals().selection.bg_fill,
+                egui::Stroke::NONE,
+                ui.visuals().selection.stroke.color,
+            ),
+            WordKind::Normal => (visuals.weak_bg_fill, visuals.bg_stroke, visuals.fg_stroke.color),
+        };
+        let color = if ui.is_enabled() {
+            color
+        } else {
+            th.text_dim
+        };
+        if ui.is_rect_visible(rect) {
+            let p = ui.painter();
+            p.rect(
+                rect,
+                egui::CornerRadius::same(RADIUS_CTRL as u8),
+                fill,
+                stroke,
+                egui::StrokeKind::Inside,
+            );
+            let pad = if self.small { 6.0 } else { 10.0 };
+            let icon_c = egui::pos2(rect.left() + pad + icon_size * 0.5, rect.center().y);
+            paint_icon(p, icon_c, icon_size * 0.34, self.icon, color);
+            p.text(
+                egui::pos2(icon_c.x + icon_size * 0.5 + 6.0, rect.center().y),
+                egui::Align2::LEFT_CENTER,
+                &self.text,
+                egui::FontId::proportional(font),
+                color,
+            );
+        }
+        if resp.hovered() && ui.is_enabled() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        }
+        resp
+    }
+}
