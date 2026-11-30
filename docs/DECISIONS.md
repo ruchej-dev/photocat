@@ -1708,3 +1708,42 @@ who built it, unusable for anyone else, and a way to ship a binary without its `
 (it is read from `Cargo.toml`); an install path outside the system prefix (`/usr/bin/photocat`,
 `/usr/share/…/photocat`, `~/.cache/photocat` at runtime); a macOS recipe that claims to work from
 Linux.
+
+## 0057. The machine's facts are one file of our own code, not `sysinfo` (accepted)
+
+**Status: accepted by the owner (M30, 2026-11-30); the first step is M30.1.** The numbers are read
+by `crates/photocat-core/src/sysinfo.rs`; `photocat doctor` prints them.
+
+**The question.** The app has to know the cores and the RAM of the machine before it can take at
+most 80 % of them (M30). Two ways: the `sysinfo` crate (MIT) or our own code.
+
+**Decision: our own code.** `MachineFacts { cores, ram_total, ram_available }` and one
+`read()` — `std::thread::available_parallelism` for the cores, then one pair of platform branches:
+Linux reads `/proc/meminfo` (`MemTotal`, `MemAvailable`, the pre-3.14
+free + buffers + cache fallback), Windows calls `GlobalMemoryStatusEx` from kernel32, macOS asks
+`sysctl(3)` for `hw.memsize`/`hw.pagesize` and `host_statistics64` (`HOST_VM_INFO64`, the call
+behind `vm_stat(1)`) for the free and inactive pages. The macOS branch sits under `#[cfg(unix)]`
+next to the Linux one; the Windows branch is `#[cfg(windows)]`. No other file in the tree has a
+platform branch about the machine's resources.
+
+**Why not `sysinfo`.** It is the right crate for a long-running monitor: process lists, per-disk
+usage, temperatures, a refresh thread. We need three numbers, twice per session. The crate would add
+its own dependency tree (`ntapi`, `windows`, `rayon` transitively on some targets) to every build,
+including the release pipeline of ADR 0053, and it would put a mutable `System` handle next to code
+that wants a plain value. The cost of the desktop APIs is a `struct` layout and a `SAFETY` comment
+per call — measurable, reviewable and impossible to update out from under us.
+
+**Licence.** `sysinfo` is MIT, and MIT is compatible with Apache-2.0, so this is not a licence
+refusal: it is a "we do not need it" refusal. Our code is Apache-2.0 like the rest of the tree.
+`crates/photocat-core/src/sysinfo.rs` is 308 lines, 245 of them production and 63 tests.
+
+**What we would do without our code.** Use `sysinfo` with a single `System::refresh_memory()` and
+`available_parallelism`, and lose control over what "available" means on each system. If the
+platform calls ever need a worker that a plain struct cannot express (per-process numbers, live
+per-core load), `sysinfo` is the crate to revisit: the module's public surface is one struct, so the
+call sites do not change.
+
+**Forbids:** a second reader of `/proc/meminfo` or a second FFI declaration of the same system call
+elsewhere in `crates/`; a background thread that samples the machine "just in case" (M30.4 adds the
+one sampler the status bar needs, and only then); reporting a RAM number the OS did not give (a
+failed read is zero, and the caller decides what "unknown" means).

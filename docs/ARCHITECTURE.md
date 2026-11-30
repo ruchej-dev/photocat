@@ -7,7 +7,7 @@ L3  photocat (the binary), photocat-cli, photocat-ui
 L2  photocat-engine (index, dupes, organize, verify)
     photocat-ml (embed, faces, ocr, eval)      photocat-player
 L1  photocat-data (db, storage, recycle)
-L0  photocat-core (i18n, derive, tools, flags)
+L0  photocat-core (i18n, derive, tools, flags, sysinfo)
 ```
 
 The crates are the layer map (ADR 0055): `photocat-data` cannot name `photocat-ui`, because the
@@ -22,6 +22,7 @@ the budget).
 | `photocat-core` | `derive` | files, `image`, `image_hasher`, `kamadak-exif`, `sha2`, `tools` | DB, UI, parallelism |
 | `photocat-core` | `tools` | `std::process`, `PATH`, `anyhow` | DB, UI, decoding |
 | `photocat-core` | `flags` | `std` only; `--name value`, `--name=value`, a number, a switch | DB, UI, decoding |
+| `photocat-core` | `sysinfo` | `std` only; `MachineFacts { cores, ram_total, ram_available }` and `read()`, the 80 % default budget; `/proc/meminfo`, `GlobalMemoryStatusEx`, `hw.memsize` + `host_statistics64` behind one `#[cfg(unix)]`/`#[cfg(windows)]` pair (ADR 0057) | DB, UI, decoding |
 | `photocat-data` | `db` | `rusqlite`, `anyhow`, `tools` (the settings type), `i18n` (the language type) | decoding, egui |
 | `photocat-data` | `storage` | `db` for the DB paths, `walkdir`; removes only `<cache>/photocat/` | archive, egui |
 | `photocat-data` | `recycle` | `db`, `i18n`, the `trash` crate; moves to the OS trash after confirmation | previews, egui |
@@ -58,18 +59,19 @@ scrolled the whole file, and the layer map above was a `grep` in `check.sh` rath
 the compiler knows. M27 walked to the target of ADR 0055 in two moves — modules first (M27.2–M27.6),
 crates second (M27.7) — and every step kept the behaviour and the tests identical.
 
-**The crates (M27.7, done 2026-11-30; the M27.8 splits included).** `Cargo.toml` is a virtual
-manifest; the code lives in `crates/`. Eight crates, `crates/*/src` is 56 181 lines in 181 files:
+**The crates (M27.7, done 2026-11-30; the M27.8 splits included, re-measured 2026-11-30 with
+M30.1).** `Cargo.toml` is a virtual manifest; the code lives in `crates/`. Eight crates,
+`crates/*/src` is 59 004 lines in 185 files:
 
 | Crate | Holds | Lines | May depend on |
 |---|---|---|---|
-| `photocat-core` | `derive`, `tools`, `i18n`, `flags` | 4 650 | nothing of ours |
-| `photocat-data` | `db`, `storage`, `recycle` | 5 113 | core |
-| `photocat-engine` | `index`, `dupes`, `organize`, `verify` | 4 682 | core, data |
-| `photocat-ml` | `embed`, `faces`, `ocr`, `eval` | 5 434 | core, data (`ort`, `tokenizers` live here alone) |
+| `photocat-core` | `derive`, `tools`, `i18n`, `flags`, `sysinfo` | 5 237 | nothing of ours |
+| `photocat-data` | `db`, `storage`, `recycle` | 5 234 | core |
+| `photocat-engine` | `index`, `dupes`, `organize`, `verify` | 5 140 | core, data |
+| `photocat-ml` | `embed`, `faces`, `ocr`, `eval` | 5 441 | core, data (`ort`, `tokenizers` live here alone) |
 | `photocat-player` | `player` | 1 857 | core (the `rff-*` decoders and `cpal` live here alone) |
-| `photocat-ui` | `ui/**` | 32 138 | every crate below, `egui`/`eframe` |
-| `photocat-cli` | `cli/**` | 2 237 | every crate below, no `egui` |
+| `photocat-ui` | `ui/**` | 33 762 | every crate below, `egui`/`eframe` |
+| `photocat-cli` | `cli/**` | 2 263 | every crate below, no `egui` |
 | `photocat` | `main.rs` | 70 | all |
 
 Two modules moved from the table ADR 0055 proposed, for the reason their imports name:
@@ -88,8 +90,8 @@ crates/
   photocat/src/main.rs   the dispatch match and nothing else
   photocat-cli/src/      lib.rs declares one module per subcommand, flags re-exported from core
   photocat-core/src/     derive/ (hash.rs, exif.rs, preview.rs, video.rs, text.rs, vision.rs),
-                         tools.rs, flags.rs, i18n/ (lang.rs, table.rs, terms/ with one file
-                         per area), lib.rs
+                         tools.rs, flags.rs, sysinfo.rs (the machine's cores and RAM, ADR 0057),
+                         i18n/ (lang.rs, table.rs, terms/ with one file per area), lib.rs
   photocat-data/src/     db/ (schema.rs with the CREATE/ALTER, SCHEMA_VERSION, init and open,
                          settings.rs, files.rs, albums.rs, tags.rs, faces.rs, progress.rs,
                          human.rs), storage.rs, recycle.rs
@@ -1051,6 +1053,7 @@ not with a different labelled set.
 | 2026-11-30 | the corpus, 2 230 files / 21.2 GiB, a fresh cache and DB on the home disk for every run, release build (M29.6) | `index --jobs 16` with the mark of the run written and moved, four runs; then `SIGKILL` 12 s into a run and the same pass again on the same cache | **67.7 / 63.0 / 61.8 / 62.9 s** against the **59.6–65.7 s** of the M29.5 runs — the mark (one `settings` upsert per batch, one per second when a resumed run writes no rows) costs nothing measurable. After the kill: **384 rows** in the file and `settings.index_run` = `{"count":384,"root":"…/Фотографии с телефона","started":"2026-11-30T13:48:41Z"}` — the count and the rows agree; the next run says **1 846 indexed + 384 unchanged** in 62.0 s and leaves no mark |
 | 2026-11-30 | the corpus, 2 230 files / 21.2 GiB, a fresh cache and DB for every run, release build (M29.7) | the guard `crates/photocat/tests/archive_untouched.rs` (`--ignored`, `PHOTOCAT_BENCH_CORPUS`): snapshot every path, size, mtime and sha256, `SIGKILL` the index run at a random point, then the same pass again | **2 231 entries hashed in 18.7 s** (the folder plus 2 230 files, 21.2 GiB); the run killed at **737 rows** 38.3 s in; the archive identical and no `.part` beside an original; the next run **1 493 indexed + 737 unchanged + 1 error** (the known broken JPEG) in **38.8 s**, after which no `.part` and no `.tmp` is left anywhere under the tree or the cache. The two ordinary tests cost **9.2 s** of the suite |
 | 2026-11-30 | the corpus, 2 230 files / 21.2 GiB, a fresh cache and DB for every run, release build (M29.1) | `photocat index` with one transaction for the whole run (the code before M29.1) and with `PHOTOCAT_INDEX_BATCH_HZ` 1, 10 and 100; in parallel a second connection repeats `UPDATE files SET decision='keep'` every 50 ms | the run **57.1 s** in one transaction, **56.6 s** at 1 batch a second, **55.7 s** at 10, **58.3 s** at 100 (+2.1 %); the competing write waits **1.04 / 0.11 / 0.02 s** at most with **0** refusals in 841 / 1 457 / 1 719 writes (before M29.1 every write in that window failed after `busy_timeout`); `SIGKILL` mid-run leaves `integrity_check` = `ok`, the committed rows in place and the next run reporting them as "unchanged" |
+| 2026-11-30 | this machine (Arch Linux, 16 cores of an AMD CPU, 15.4 GiB RAM), release build (M30.1) | `MachineFacts::read()` a thousand times (`cargo test --release -- --ignored machine_facts_measurement --nocapture`) | **22.4 µs per read** (16 cores, 16 484 749 312 B total, 12 825 079 808 B available at that moment) — one `/proc/meminfo` read here, so reading at start and again on every opening of the Resources page costs a frame nothing; `doctor` prints the same numbers and the 80 % budget they resolve to (12 of 16 threads, 9.6 GiB of the 12.0 GiB available) |
 
 Rule: numbers without a corpus and a date do not enter the table.
 
@@ -1113,8 +1116,11 @@ installed, downloaded or opened; the press is repeated after the install.
 
 **`doctor`** prints for each program the version, where the path comes from (settings or `PATH`),
 the file it found, why it is needed and what breaks without it; then the tesseract languages against
-`settings.ocr_lang` (`rus+eng` by default), the CLIP model and the DB size. A missing program is a
-state, not a crash: only its own kind of work is disabled.
+`settings.ocr_lang` (`rus+eng` by default), the CLIP model and the DB size. Since M30.1 it opens
+with the machine itself — cores, RAM and the RAM available now, then the 80 % default budget that
+M30.2 will hand to the passes — read once by `core::sysinfo::MachineFacts` (22 µs on the 16-core
+machine of 2026-11-30, ADR 0057). A missing program is a state, not a crash: only its own kind of
+work is disabled.
 
 ## Cross-platform
 

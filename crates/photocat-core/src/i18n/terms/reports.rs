@@ -262,6 +262,8 @@ pub const TERMS: &[(&str, &str)] = &[
     ("OCR languages: {} — missing {}; install the tesseract language packs for them", "языки OCR: {} — нет {}; установите языковые пакеты tesseract для них"),
     ("  available: {}", "  доступны: {}"),
     ("OCR languages: cannot check — tesseract not found", "языки OCR: не проверить — tesseract не найден"),
+    ("machine: {} cores · {} RAM · {} available", "машина: {} ядер · {} ОЗУ · {} свободно"),
+    ("default budget: {} threads · {} RAM (80 % of the cores and of the available RAM)", "бюджет по умолчанию: {} потоков · {} ОЗУ (80 % ядер и свободной ОЗУ)"),
     ("CLIP model: {} · {} · {}", "модель CLIP: {} · {} · {}"),
     ("not downloaded — semantic search and tags are unavailable", "не скачана — смысловой поиск и теги недоступны"),
     ("face model: {} · {} · {}", "модель лиц: {} · {} · {}"),

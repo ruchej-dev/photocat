@@ -6,6 +6,7 @@ use photocat_core::derive;
 use photocat_ml::embed;
 use photocat_ml::faces;
 use photocat_core::flags::flag_str;
+use photocat_core::sysinfo;
 use photocat_core::tools;
 use anyhow::Result;
 use std::path::PathBuf;
@@ -18,6 +19,31 @@ pub fn run(args: &[String]) -> Result<()> {
     db::ensure_lang(&conn)?;
     let settings = db::load_settings(&conn);
     let lang = settings.lang;
+
+    let facts = sysinfo::MachineFacts::read();
+    println!(
+        "{}",
+        i18n::fill(
+            lang,
+            "machine: {} cores · {} RAM · {} available",
+            &[
+                facts.cores.to_string(),
+                db::human_in(lang, facts.ram_total as i64),
+                db::human_in(lang, facts.ram_available as i64),
+            ]
+        )
+    );
+    println!(
+        "{}",
+        i18n::fill(
+            lang,
+            "default budget: {} threads · {} RAM (80 % of the cores and of the available RAM)",
+            &[
+                facts.default_threads().to_string(),
+                db::human_in(lang, facts.default_ram_limit() as i64),
+            ]
+        )
+    );
 
     println!(
         "{}",

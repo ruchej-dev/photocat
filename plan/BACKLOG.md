@@ -3673,6 +3673,35 @@ licence and what we would do without it.
 3. `photocat doctor` prints the three numbers and the resulting default budget.
 **Files.** `crates/photocat-core/src/sysinfo.rs`, `docs/DECISIONS.md` (a new ADR), `crates/photocat-cli/src/doctor.rs`.
 
+**Done (2026-11-30).** `core::sysinfo` is the one reader: `MachineFacts { cores, ram_total,
+ram_available }`, `read()`, and the two defaults M30.2 will spend — `default_threads()` (80 % of the
+cores, never zero) and `default_ram_limit()` (80 % of the RAM available now, not of the total).
+Cores come from `std::thread::available_parallelism` (affinity included), RAM from one pair of
+branches: `/proc/meminfo` on Linux (`MemAvailable`, with the free + buffers + cache fallback for
+kernels before 3.14), `GlobalMemoryStatusEx` from kernel32 on Windows, and `sysctl(3)` `hw.memsize`
++ `host_statistics64` (`HOST_VM_INFO64`) on macOS under `#[cfg(unix)]`; each system call is named in
+a `SAFETY` comment and a failed read returns zero rather than a guess. ADR 0057 records the choice:
+our own 308-line file (63 of them tests) instead of `sysinfo` (MIT, licence-compatible), because
+three numbers twice per session do not justify a dependency tree and a mutable `System` handle.
+`photocat doctor` opens with two lines — `machine: 16 cores · 15.4 GiB RAM · 12.0 GiB available`
+and `default budget: 12 threads · 9.6 GiB RAM (80 % of the cores and of the available RAM)` — in
+both languages. One read costs **22.4 µs** on this 16-core machine (`machine_facts_measurement`,
+release), so the read at start and on the Resources page costs a frame nothing. The App-level read
+lands with the page that shows it (M30.3); today the callers are `doctor` and, from M30.2, the
+budget the passes ask for. Tests: +2 passing, +1 `#[ignore]`d measurement; the machine test asserts
+cores ≥ 1, RAM > 0 on the three systems and available ≤ total.
+
+**Checks.** `cargo test -p photocat-core`, `cargo test -p photocat-core --release -- --ignored
+machine_facts_measurement --nocapture`, `cargo clippy --all-targets`, `cargo test --test
+source_language`, `bash .pi/skills/enforce-architecture/scripts/check.sh`, `rust-analyzer
+diagnostics .`; the two foreign branches compile: `cargo check -p photocat-core --target
+x86_64-pc-windows-msvc` and `--target aarch64-apple-darwin`; `doctor` run in both languages on a
+fresh cache; the numbers in `plan/STATUS.md` and `docs/ARCHITECTURE.md` § Measurements.
+
+**Files.** `crates/photocat-core/src/sysinfo.rs`, `crates/photocat-core/src/lib.rs`,
+`crates/photocat-core/src/i18n/terms/reports.rs`, `crates/photocat-cli/src/doctor.rs`,
+`docs/DECISIONS.md` (ADR 0057), `docs/ARCHITECTURE.md`, `CHANGELOG.md`, `CHANGELOG.ru.md`.
+
 **M30.2 — one budget for every pass.**
 **Goal.** A pass asks the budget for threads and memory and gets what the machine can give.
 **Acceptance criteria.**

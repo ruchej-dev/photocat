@@ -30,6 +30,9 @@ maintainer needs. A release takes the `[Unreleased]` section, gives it a version
   — the folder, the start time and the count — and a window opened after it shows one line, “the last
   pass was interrupted after N files”, with one button that runs the same pass over the same folder
   again and a “×” that drops the note; no pass starts by itself [M29.6].
+- `photocat doctor` opens with the machine itself: the cores, the RAM, the RAM available now and the
+  80 % default budget the passes may take; the numbers come from one module on Linux, Windows and
+  macOS, with no new dependency [M30.1].
 
 ### Changed
 
