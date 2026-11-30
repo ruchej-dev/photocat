@@ -137,6 +137,10 @@ maintainer needs. A release takes the `[Unreleased]` section, gives it a version
   action stands in the danger tone until the owner acts or drops it with its "×", and the end of a
   pass no longer erases it; a long message is cut to one line with the whole text in its hint
   [M29.2].
+- Every file the app creates — a preview, a video cover, a face crop, a showcase or export copy — is
+  written beside its target as `<name>.part` and renamed into place, so a crash or a power cut leaves
+  whole files instead of half-written ones; the next pass clears the leftovers and rebuilds a preview
+  that is gone [M29.5].
 
 ### Fixed
 

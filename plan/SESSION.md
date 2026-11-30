@@ -53,9 +53,18 @@ These three are logged in `plan/STATUS.md` § “Where we are” with their numb
 slots and the danger tone (M29.2), the face-group name saved on a thread with the spinner on the
 button (M29.3), and the four actions a run disables with the reason in their hint (M29.4).
 
-## Next: M29.5 — a crash never leaves a half-file
+## M29.5 — a crash never leaves a half-file (done 2026-11-30)
 
-A preview, a video cover and an exported copy are written to `<name>.tmp` / `<name>.part` and
-renamed into place; a stale temporary file is removed by the next pass and never read as a preview;
-the preview is not registered in `files.thumb` until the rename succeeded; `organize --apply` and
-`export --apply` are covered by a test that kills the process mid-copy.
+Logged in full in `plan/STATUS.md` § “Where we are” and `plan/BACKLOG.md` § M29.5. In one line:
+`photocat_core::atomic` writes everything into `<name>.part` and renames it into place, the next pass
+sweeps the leftovers, `files.thumb` is a promise the file keeps (`index::preview_ok`), and two
+integration tests freeze a run mid-copy with `SIGSTOP` and kill it. Index cost measured at nothing
+(62.8 / 65.7 s before, 59.6 / 60.8 s after); the `fsync` of the first version cost 8–14 % and was
+dropped for the cache.
+
+## Next: M29.6 — an interrupted run leaves a mark
+
+`settings.index_run` holds the started time, the root and the count; it is cleared on a normal end
+and on `Stop`. A window opened on a stale mark shows one line — “the last pass was interrupted after
+N files” — and offers the same run again; no pass starts by itself. The mark survives a `kill -9`,
+and the test of M29.1 is the test of this one.

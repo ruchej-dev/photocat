@@ -20,8 +20,14 @@ pub fn save_thumb(src: &Path, thumbs_dir: &Path, key: &str, max_side: u32) -> Re
     let rel = format!("{sub}/{key}.jpg");
     let path = thumbs_dir.join(&rel);
     if !path.exists() {
-        small.to_rgb8().save_with_format(&path, image::ImageFormat::Jpeg)
-            .with_context(|| format!("writing the preview {}", path.display()))?;
+        // Into `<name>.part` and renamed when it is whole: a killed run leaves no preview that
+        // looks complete (M29.5).
+        let part = crate::atomic::part_path(&path);
+        if let Err(e) = small.to_rgb8().save_with_format(&part, image::ImageFormat::Jpeg) {
+            crate::atomic::discard(&part);
+            return Err(e).with_context(|| format!("writing the preview {}", path.display()));
+        }
+        crate::atomic::commit_part(&part, &path)?;
     }
     Ok(rel)
 }

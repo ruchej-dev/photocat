@@ -187,6 +187,9 @@ pub(crate) fn apply_export_in(
         p.set_total(plan.items.len());
         p.set_msg(i18n::t(lang, "exporting the album"));
     }
+    // A killed pass left `<name>.part` files in the target: they are ours and are removed first,
+    // so the folder listing the decision reads is the real one (M29.5).
+    photocat_core::atomic::sweep_parts(&plan.out);
     let cache_key = format!("{}-{:08x}", plan.root_id, path_hash(&plan.out));
     let mut cache = load_export_cache(cache_dir, &cache_key);
     let mut hashes: HashMap<PathBuf, String> = HashMap::new();
@@ -248,7 +251,7 @@ pub(crate) fn apply_export_in(
                     report.skipped += 1;
                     report.stale += 1;
                 }
-                ExportOutcome::Copy { dst, renamed } => match std::fs::copy(&item.src, &dst) {
+                ExportOutcome::Copy { dst, renamed } => match photocat_core::atomic::copy(&item.src, &dst) {
                     Ok(bytes) => {
                         report.copied += 1;
                         report.bytes += bytes;

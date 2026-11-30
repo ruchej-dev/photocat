@@ -3529,6 +3529,7 @@ name = "photocat-engine"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "image",
  "photocat-core",
  "photocat-data",
  "rayon",

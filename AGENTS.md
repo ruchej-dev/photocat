@@ -16,7 +16,10 @@ owner, do not "slightly" break it.
   the app "Trash" marks a file in the DB, and "Empty trash" moves it to the **OS** trash after
   confirmation (`crates/photocat-data/src/recycle.rs`). There is no permanent deletion in the app. The cache
   (`<cache>/photocat/`) is cleaned only by `crates/photocat-data/src/storage.rs`, and only after confirmation; that code
-  never touches the archive.
+  never touches the archive. A file the app itself is writing is a `<name>.part` beside its target and
+  becomes the real file by one rename (`crates/photocat-core/src/atomic.rs`) — that module renames and
+  removes only `.part` files and the file they complete, never an original, and the next pass sweeps
+  the parts of a killed run.
 - **Rust + egui/eframe only.** No Electron, Tauri, webview, JS/TS — neither as a dependency nor as
   a build step.
 - **Network only for external assets and only with consent.** The app may download models and

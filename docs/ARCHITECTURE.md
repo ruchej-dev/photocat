@@ -327,6 +327,26 @@ walkdir → Vec<PathBuf> → rayon(par_iter, jobs threads)
   skips them on the next run (`crates/photocat/tests/index_batches.rs`). `busy_timeout` is 5 s for
   the same reason — a writer that arrives at the start of a batch waits the interval plus the
   commit, and must not be refused in that window.
+- **A file the app creates is either there or not there (M29.5).** `photocat_core::atomic` is the
+  one place that finishes a write: the bytes go into `<name>.<pid>-<n>.part` beside the target and
+  the part is renamed into place, one atomic step inside one folder. The part carries a name of its
+  own because two identical photos are one `sha256` and therefore one preview path: two threads
+  writing it at once must not fight over one part file (they did, and the loser's rename failed). A preview
+  (`derive::analyze_image`, `derive::save_thumb`), a video cover (`derive::extract_frame`, ffmpeg
+  writes the part and the frame is renamed after the process ends), a face crop
+  (`faces::clusters`) and a showcase/export copy (`atomic::copy`) all go through it, so a killed
+  run leaves whole files and at most one `.part`. The next pass sweeps the leftovers
+  (`atomic::sweep_parts`: the thumbs folder at the start of an index run, the faces folder at the
+  start of a face pass, the target at the start of an export), and a `.part` is never read as a
+  preview. `files.thumb` is written only after the rename; `index::preview_ok` also checks that
+  the named preview exists and is not empty, so a preview whose bytes were lost with the power is
+  rebuilt instead of leaving a hole no pass would fill. The cache paths are not fsynced: an
+  `fsync` per preview cost **8–14 %** of an indexing run on the corpus (62.8 / 65.7 s without,
+  71.2 / 71.6 s with) and a re-created preview is cheap; a copy of an original is flushed, because
+  it is not derived data. The rename and the part removal are the only such operations outside
+  `photocat-data/src/storage.rs`, and the guard of `check.sh` names that exception
+  (`crates/photocat/tests/crash_writes.rs` freezes a run with `SIGSTOP` mid-copy, kills it and
+  asserts the target holds no half file and the source tree is byte-identical).
 - One decode per file: dimensions, dHash, sharpness and the preview come from a single
   `DynamicImage` (`derive::analyze_image`).
 - **A repeated pass does not read unchanged files.** The key is path + size + mtime. If the row is
@@ -663,8 +683,10 @@ does not know `position`, on disk they go alphabetically, and the order stays in
 visible through the file numbers. Planning only reads the DB and creates nothing.
 
 `organize::apply_export` is the only place where the app writes into a user directory outside
-`organize --apply`: copies via `std::fs::copy`, not links and not hardlinks (the inode differs);
-`export` has no `--mode`. Files in the app trash do not enter the plan. Nothing in the target is
+`organize --apply`: copies, not links and not hardlinks (the inode differs); `export` has no
+`--mode`. A copy goes through `photocat_core::atomic::copy` — `<name>.part`, a flush, a rename — and
+the pass sweeps the `.part` files a killed run left in the target before it reads that folder's
+listing (M29.5). Files in the app trash do not enter the plan. Nothing in the target is
 overwritten or deleted: a name taken by other content gets `-2`; a file with the same `sha256` is
 skipped (the run is idempotent); the same snapshot under an old number is "target order is stale"
 (reordering does not rename what has already been exported). The name sanitiser is the shared
@@ -997,6 +1019,7 @@ not with a different labelled set.
 | 2026-11-30 | a copy of the corpus DB, 2 237 files, 2 498 faces, 637 groups | the writes of the window under 1240×840 frames (`tests/faces.rs`, M29.3) | the name save: the press **0.05 ms**, 10 frames while the thread ran, the worst **9.5 ms** — the answer frame, which reads the labels and the proposals; the full `reload` it replaced cost **198 ms** in one frame, most of it decoding the thumbnails again; an own tag **0.36 ms**, a decision on a duplicate **0.23 ms** |
 | 2026-11-30 | a copy of the corpus DB, 2 235 files (`PHOTOCAT_BENCH_DB=<copy>`, release, `tests/busy.rs`, M29.4) | the headless frame of three screens (grid, People, Integrity with the settings dialog) at 1240×840 and 700×600 in both languages, with an index pass running | the worst frame is **4.37 / 4.30 ms** (English, 1240×840 / 700×600) and **4.35 / 4.18 ms** (Russian) — 4.18–4.41 ms across three runs; the guard costs the frame the four reasons it builds, **1.6 µs** for all four together; the reason is a string per blocked button, at most four a frame |
 | 2026-11-30 | a headless frame at 1240×840 (`tests/shell.rs`, M29.2) | a failure in the status bar: a short one, then a 780-character one, with a pass running and after its report | the message is cut at the room the counters leave (260 px stay for them), and the 16 px “×” and the counters stay inside the window; a pass does not hide the message and the end of a pass does not erase it |
+| 2026-11-30 | the corpus, 2 230 files / 21.2 GiB, a fresh cache and DB on the home disk for every run, release build (M29.5) | `index --jobs 16` before the change (HEAD `b197726`) and after it, two runs each, so the price of the `.part` + rename is measured and not guessed | **62.8 / 65.7 s** before, **59.6 / 60.8 s** after — the rename costs nothing measurable. An `fsync` per preview was measured too and rejected: **71.2 / 71.6 s** (+8–14 %), so only the copy of an original is flushed. A killed run leaves no half file: `SIGKILL` 12 s into a corpus index left 382 previews on disk and **1 `.part`**, every preview a decodable JPEG; the next run swept the part, kept 360 rows as "unchanged" and finished with **0 parts, 0 zero-length, 0 undecodable** previews. On btrfs a copy is a reflink: 200 album files, 1 425 MB, exported in **0.01 s** with the same tree and no part left |
 | 2026-11-30 | the corpus, 2 230 files / 21.2 GiB, a fresh cache and DB for every run, release build (M29.1) | `photocat index` with one transaction for the whole run (the code before M29.1) and with `PHOTOCAT_INDEX_BATCH_HZ` 1, 10 and 100; in parallel a second connection repeats `UPDATE files SET decision='keep'` every 50 ms | the run **57.1 s** in one transaction, **56.6 s** at 1 batch a second, **55.7 s** at 10, **58.3 s** at 100 (+2.1 %); the competing write waits **1.04 / 0.11 / 0.02 s** at most with **0** refusals in 841 / 1 457 / 1 719 writes (before M29.1 every write in that window failed after `busy_timeout`); `SIGKILL` mid-run leaves `integrity_check` = `ok`, the committed rows in place and the next run reporting them as "unchanged" |
 
 Rule: numbers without a corpus and a date do not enter the table.

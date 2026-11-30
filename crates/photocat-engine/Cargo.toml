@@ -14,3 +14,8 @@ photocat-data.workspace = true
 anyhow.workspace = true
 rayon.workspace = true
 walkdir.workspace = true
+
+[dev-dependencies]
+# The index tests build a real image file; `image` is already in the build graph through
+# `photocat-core`, so no new dependency enters it.
+image.workspace = true

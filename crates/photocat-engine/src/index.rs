@@ -118,6 +118,8 @@ pub fn run(
     let root = std::fs::canonicalize(root)?;
     let thumbs_dir = db::cache_dir().join("thumbs");
     std::fs::create_dir_all(&thumbs_dir)?;
+    // A killed run leaves `<name>.part` behind; it is never read as a preview and goes now (M29.5).
+    photocat_core::atomic::sweep_parts(&thumbs_dir);
     // A repeated indexing does not re-read unchanged files: the key is path + size + mtime.
     let existing: std::collections::HashMap<String, Existing> = {
         let conn = db::open(db_path)?;
@@ -131,7 +133,7 @@ pub fn run(
                         size: r.size,
                         mtime: r.mtime,
                         sha_ok: !r.sha256.is_empty(),
-                        thumb: r.thumb.is_some(),
+                        thumb: preview_ok(&thumbs_dir, r.thumb.as_deref()),
                         duration: r.duration_s.is_some(),
                         kind: r.kind,
                     },
@@ -298,6 +300,19 @@ pub struct Existing {
     pub kind: String,
 }
 
+/// Whether the preview the row names is really there and not empty.
+///
+/// The row is written after the rename (M29.5), so a name in `files.thumb` means a complete file —
+/// unless the bytes themselves were lost with the power or the cache was emptied by hand. Such a
+/// file is processed again instead of showing a hole that no pass would ever fill.
+fn preview_ok(thumbs_dir: &Path, rel: Option<&str>) -> bool {
+    rel.is_some_and(|rel| {
+        std::fs::metadata(thumbs_dir.join(rel))
+            .map(|m| m.is_file() && m.len() > 0)
+            .unwrap_or(false)
+    })
+}
+
 /// The file is unchanged — no need to read and decode it again.
 /// A video without a cover frame or a duration is processed again: that is an old index.
 pub fn can_skip(e: Option<&Existing>, size: i64, mtime: i64, kind: &str) -> bool {
@@ -428,6 +443,64 @@ mod tests {
             duration: true,
             kind: "image".into(),
         }
+    }
+
+    /// M29.5: a row names a preview only while that preview is a whole file on disk.
+    #[test]
+    fn a_row_whose_preview_is_gone_is_read_again() {
+        let dir = std::env::temp_dir().join(format!(
+            "photocat-index-preview-{}",
+            std::process::id()
+        ));
+        let thumbs = dir.join("thumbs");
+        let sub = thumbs.join("ab");
+        std::fs::create_dir_all(&sub).expect("a cache folder");
+        let rel = "ab/0123456789abcdef01234567.jpg";
+        let path = thumbs.join(rel);
+        assert!(!super::preview_ok(&thumbs, None), "no row, no preview");
+        assert!(
+            !super::preview_ok(&thumbs, Some(rel)),
+            "a name without a file is not a preview"
+        );
+        std::fs::write(&path, b"").expect("a zero-length file: the bytes were lost with the power");
+        assert!(
+            !super::preview_ok(&thumbs, Some(rel)),
+            "an empty file is not a preview"
+        );
+        std::fs::write(&path, b"jpeg").expect("a whole preview");
+        assert!(super::preview_ok(&thumbs, Some(rel)));
+    }
+
+    /// M29.5: a preview is written into `<name>.part` and renamed. A write that cannot be put
+    /// into place leaves no `thumb` in the row, so the next pass rebuilds it instead of showing a
+    /// broken picture forever.
+    #[test]
+    fn a_preview_that_is_not_written_is_not_registered() {
+        let dir = std::env::temp_dir().join(format!(
+            "photocat-index-thumb-{}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&dir).expect("a temp folder");
+        let img = dir.join("shot.png");
+        image::RgbImage::from_pixel(30, 20, image::Rgb([9, 9, 9]))
+            .save(&img)
+            .expect("the fixture");
+        // A file where the cache folder should be: `create_dir_all` refuses, so nothing is written.
+        let blocker = dir.join("not-a-folder");
+        std::fs::write(&blocker, b"x").expect("a file in the way");
+        let (row, _, soft) = super::process(
+            &img,
+            &dir,
+            &blocker.join("thumbs"),
+            &photocat_core::tools::Tools::default(),
+            photocat_core::i18n::Lang::En,
+        )
+        .expect("the file is indexed even when its preview is not");
+        assert!(
+            row.thumb.is_none(),
+            "a preview that was not put into place is not registered"
+        );
+        assert!(soft, "the failure is counted as a soft error");
     }
 
     #[test]

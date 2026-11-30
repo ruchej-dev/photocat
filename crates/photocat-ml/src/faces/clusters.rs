@@ -192,6 +192,8 @@ pub fn run(
     let model = Arc::new(Mutex::new(FaceModel::load(&settings, jobs)?));
     let faces_dir = db::cache_dir().join("faces");
     std::fs::create_dir_all(&faces_dir)?;
+    // The half-written crops of a killed face pass are never read again (M29.5).
+    photocat_core::atomic::sweep_parts(&faces_dir);
     if let Some(p) = &progress {
         p.set_total(todo.len());
         p.set_msg(i18n::fill(
@@ -313,9 +315,14 @@ fn scan_one(
             std::fs::create_dir_all(dir)
                 .with_context(|| format!("cannot create {}", dir.display()))?;
         }
-        d.aligned
-            .save_with_format(&path, image::ImageFormat::Jpeg)
-            .with_context(|| format!("writing the face {}", path.display()))?;
+        // The crop goes through `<name>.part`: a killed face pass leaves no half JPEG that the
+        // row would point at (M29.5).
+        let part = photocat_core::atomic::part_path(&path);
+        if let Err(e) = d.aligned.save_with_format(&part, image::ImageFormat::Jpeg) {
+            photocat_core::atomic::discard(&part);
+            return Err(e).with_context(|| format!("writing the face {}", path.display()));
+        }
+        photocat_core::atomic::commit_part(&part, &path)?;
         rows.push(FaceRow {
             id: 0,
             x: d.x,

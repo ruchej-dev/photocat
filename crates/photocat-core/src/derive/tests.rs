@@ -152,6 +152,37 @@ fn letterbox_keeps_the_proportions_and_fills_the_margins_with_the_mean_colour() 
     assert_eq!(out.get_pixel(10, 17), &image::Rgb([0, 0, 255]));
 }
 
+/// M29.5: the preview is written into `<name>.part` and renamed, so a refused write reports an
+/// error instead of a preview that is half a JPEG — and it leaves no part behind.
+#[test]
+fn a_preview_that_cannot_be_put_into_place_is_an_error() {
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let dir = std::env::temp_dir().join(format!(
+        "photocat-part-{}-{stamp}",
+        std::process::id()
+    ));
+    let thumbs = dir.join("thumbs");
+    std::fs::create_dir_all(&thumbs).expect("a cache folder");
+    let src = dir.join("shot.png");
+    image::RgbImage::from_pixel(20, 10, image::Rgb([10, 20, 30]))
+        .save(&src)
+        .expect("the fixture");
+    // A folder where the preview should go: the rename cannot replace it.
+    let key = "0123456789abcdef01234567";
+    let blocker = thumbs.join(&key[..2]).join(format!("{key}.jpg"));
+    std::fs::create_dir_all(&blocker).expect("a folder in the way");
+    assert!(
+        analyze_image(&src, &thumbs, key, 320).is_err(),
+        "a preview that cannot be renamed must not be reported as written"
+    );
+    let part = crate::atomic::part_path(&blocker);
+    assert!(!part.exists(), "a refused write leaves no part: {}", part.display());
+    // The folder stays: the architecture check forbids deleting files in `src/`.
+}
+
 #[test]
 fn the_clip_input_gives_two_frames_of_one_size() {
     // The temporary file is overwritten but not removed: the archive is untouchable,

@@ -67,6 +67,10 @@ pub(super) fn parse_probe(out: &[u8], src: &Path) -> Result<VideoMeta> {
 }
 
 /// A cover frame from a video: 10% into the duration, a fast seek to the keyframe reads only what it needs.
+///
+/// ffmpeg writes into `<name>.part` and the frame is renamed into place when the process is done
+/// (M29.5): a killed run never leaves half a JPEG where a cover should be. `-f image2` is needed
+/// because a `.part` extension says nothing about the container.
 fn extract_frame(
     tools: &tools::Tools,
     src: &Path,
@@ -75,25 +79,27 @@ fn extract_frame(
     max_side: u32,
 ) -> Result<()> {
     let vf = format!("scale={max_side}:{max_side}:force_original_aspect_ratio=decrease");
+    let part = crate::atomic::part_path(dst);
     let out = tools
         .command(Tool::Ffmpeg)
         .args(["-nostdin", "-v", "error", "-ss", &format!("{seek:.3}"), "-i"])
         .arg(src)
-        .args(["-frames:v", "1", "-vf", &vf, "-q:v", "3", "-y"])
-        .arg(dst)
+        .args(["-frames:v", "1", "-vf", &vf, "-q:v", "3", "-f", "image2", "-y"])
+        .arg(&part)
         .output()
         .with_context(|| format!("running ffmpeg for {}", src.display()))?;
     if !out.status.success() {
+        crate::atomic::discard(&part);
         anyhow::bail!(
             "ffmpeg {}: {}",
             src.display(),
             String::from_utf8_lossy(&out.stderr).trim()
         );
     }
-    if !dst.exists() {
+    if !part.exists() {
         anyhow::bail!("ffmpeg produced no frame for {}", src.display());
     }
-    Ok(())
+    crate::atomic::commit_part(&part, dst)
 }
 
 /// The full pass over a video: ffprobe, the cover frame, dHash and sharpness over that frame.

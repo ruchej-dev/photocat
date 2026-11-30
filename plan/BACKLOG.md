@@ -3559,6 +3559,21 @@ renamed into place; a stale `.tmp`/`.part` is removed by the next pass and never
 2. The preview is not registered in `files.thumb` until the rename succeeded.
 3. `organize --apply` and `export --apply` are covered by a test that kills the process mid-copy and
 finds no `.part` file, no truncated copy and the same source tree (size, mtime, sha256).
+**Done (2026-11-30).** `photocat_core::atomic` owns the rule: `<name>.part`, then a rename. It
+finishes the preview, the video cover (ffmpeg writes the part with `-f image2`), the face crop and
+both copies (`atomic::copy`), and `sweep_parts` removes the leftovers — over the thumbs folder at the
+start of an index, the faces folder at the start of a face pass, the export target before its
+listing is read, and the folders a showcase plan writes into. `files.thumb` is written after the
+rename and `index::preview_ok` also demands a non-empty file, so a preview lost with the power is
+rebuilt. One suffix instead of the plan's two: `.part`. The `fsync` of the first version cost 8–14 %
+of an indexing run (71.2 / 71.6 s against 62.8 / 65.7 s) and was dropped for the cache; a copy of
+an original is still flushed. Measured: `index` 62.8 / 65.7 s → **59.6 / 60.8 s**; `SIGKILL` 12 s
+into a corpus run → 382 previews, **1 `.part`**, 0 undecodable, and the next run 0 parts. Tests:
+`atomic.rs` (4), `derive/tests.rs` (1), `index.rs` (2), `crates/photocat/tests/crash_writes.rs` (2,
+`SIGSTOP` mid-copy then `SIGKILL`); `cargo test` 389 passed, 0 failed, 21 ignored, clippy clean,
+`check.sh` 47 / 0, `rust-analyzer` 0. `check.sh` names `atomic.rs` as the one module besides
+`storage.rs` that may rename or remove a file.
+
 **Files.** `crates/photocat-core/src/derive/`, `crates/photocat-engine/src/organize/apply.rs`, `crates/photocat-engine/src/organize/export/`, `crates/photocat-data/src/storage.rs`.
 
 **M29.6 — an interrupted run leaves a mark.**

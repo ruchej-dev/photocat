@@ -49,10 +49,17 @@ pub fn analyze_image(
         .ok()
         .and_then(|r| r.into_dimensions().ok());
     if cached != Some((nw, nh)) {
-        small
+        // The preview is written into `<name>.part` and renamed when it is whole (M29.5), so a
+        // killed run leaves no half JPEG that `files.thumb` would point at.
+        let part = crate::atomic::part_path(&path);
+        if let Err(e) = small
             .to_rgb8()
-            .save_with_format(&path, image::ImageFormat::Jpeg)
-            .with_context(|| format!("writing the preview {}", path.display()))?;
+            .save_with_format(&part, image::ImageFormat::Jpeg)
+        {
+            crate::atomic::discard(&part);
+            return Err(e).with_context(|| format!("writing the preview {}", path.display()));
+        }
+        crate::atomic::commit_part(&part, &path)?;
     }
     Ok(ImageInfo { width: w, height: h, dhash, sharpness, thumb: rel })
 }

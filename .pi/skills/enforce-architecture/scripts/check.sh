@@ -92,17 +92,21 @@ done
 echo "3. no deleting or renaming files"
 # The exception is the storage module: it deletes only the contents of <cache>/photocat (the path is
 # checked inside). The app trash goes through the `trash` crate, never through `fs::remove_*`.
+# The second exception is `photocat-core/src/atomic.rs` (M29.5): a new file is written into
+# `<name>.part` and renamed into place once it is whole, and the leftover parts of a killed run are
+# removed by the next pass. It only ever renames or removes a `.part` and the file it completes —
+# never an original.
 # An integration test (`crates/*/tests/*.rs`) may clear the tree it made under the OS temp dir: the
 # rule is about what the app does to the owner's archive, and a test is not the app.
 bad=$(grep -rnE '\b(fs::remove_file|fs::remove_dir|fs::remove_dir_all|fs::rename|remove_file|remove_dir_all)' crates --include='*.rs' 2>/dev/null \
-  | grep -v '^crates/photocat-data/src/storage.rs:' \
+  | grep -vE '^crates/photocat-data/src/storage.rs:|^crates/photocat-core/src/atomic.rs:' \
   | grep -vE '^crates/[^/]+/tests/' || true)
 if [[ -n $bad ]]; then
   err "the source deletes or renames files (ADR 0005):"
   echo "$bad" | sed 's/^/      /'
 else
   pass
-  note "ok" "the archive is not deleted or renamed; the cache — only storage.rs"
+  note "ok" "the archive is not deleted or renamed; the cache — storage.rs; the parts — atomic.rs"
 fi
 
 # ---------------------------------------------------------------- 4. network
