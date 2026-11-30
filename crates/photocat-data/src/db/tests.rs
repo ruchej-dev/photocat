@@ -777,6 +777,32 @@ fn the_upgrade_pins_the_old_automatic_matches() {
     assert!(load_face_proposals(&c).unwrap().is_empty());
 }
 
+/// M36.1: a DB of 0.1.0 kept Windows' verbatim paths, which no folder the owner picked could
+/// match. Schema 11 rewrites them once, on the way in, and leaves the rest of the row alone.
+#[test]
+fn the_verbatim_prefix_leaves_the_paths_on_the_upgrade() {
+    let c = Connection::open_in_memory().unwrap();
+    init(&c).unwrap();
+    let verbatim = r"\\?\C:\Users\alx\Pictures\a.jpg";
+    let mut r = row(verbatim, "aa", 0.0);
+    r.taken_at = Some("2024-05-01T10:00:00".into());
+    insert(&c, &r).unwrap();
+    insert(&c, &row("/mnt/disk/b.jpg", "bb", 0.0)).unwrap();
+    // The state of a schema 10 DB.
+    c.pragma_update(None, "user_version", 10).unwrap();
+    init(&c).unwrap();
+    let paths: Vec<String> = load_all(&c).unwrap().into_iter().map(|r| r.path).collect();
+    assert!(
+        paths.iter().any(|p| p == r"C:\Users\alx\Pictures\a.jpg"),
+        "the rewritten path is missing: {paths:?}"
+    );
+    assert!(
+        paths.iter().any(|p| p == "/mnt/disk/b.jpg"),
+        "a POSIX path changed: {paths:?}"
+    );
+    assert_eq!(paths.len(), 2, "no row was added or lost");
+}
+
 #[test]
 fn video_duration_survives_roundtrip() {
     let c = Connection::open_in_memory().unwrap();

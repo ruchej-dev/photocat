@@ -43,7 +43,7 @@ pub fn open(db: &Path) -> Result<Connection> {
 /// The schema version. It changes together with the DDL below: old DBs catch up once.
 /// While the version matches, `open` writes nothing — the DB can be read in parallel
 /// with a long pass (indexing, OCR) without hitting a lock.
-pub(super) const SCHEMA_VERSION: i64 = 10;
+pub(super) const SCHEMA_VERSION: i64 = 11;
 
 pub(super) fn init(c: &Connection) -> Result<()> {
     // `busy_timeout` has to outlast an index batch (M29.1): the writer gives the write lock back at
@@ -302,6 +302,14 @@ fn migrate(c: &Connection, version: i64) -> Result<()> {
     if version < 8 {
         c.execute("UPDATE files SET thumb = NULL WHERE kind = 'image'", [])?;
     }
+    // Schema 11: a path has one spelling (M36.1). `canonicalize` on Windows answers with a
+    // verbatim path (`\\?\C:\Users\…`), and 0.1.0 stored it: those rows could not be compared
+    // with the folder the owner picked (`C:\Users\…`), so the folder switch and the per-catalog
+    // passes matched nothing. The rows are rewritten once, here, before anything reads them; a new
+    // index writes the stripped form anyway.
+    if version < 11 {
+        normalize_paths(c)?;
+    }
     // Schema 10: the matching step no longer moves a face into a named group by itself — it
     // leaves the face where it is and writes a proposal into `face_matches` that waits for the
     // owner's confirmation (M26.17). The faces an older version placed automatically stay where
@@ -410,6 +418,23 @@ fn ensure_column(c: &Connection, table: &str, column: &str, decl: &str) -> Resul
     };
     if !exists {
         c.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN {column} {decl}"))?;
+    }
+    Ok(())
+}
+
+/// Strip Windows' verbatim prefix from every stored path once (M36.1). The archive keeps its
+/// files; only the spelling in the DB changes, and only where it differs.
+fn normalize_paths(c: &Connection) -> Result<()> {
+    let rows: Vec<(i64, String)> = {
+        let mut st = c.prepare("SELECT id, path FROM files WHERE path LIKE '\\\\?\\%'")?;
+        let mapped = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        mapped.collect::<rusqlite::Result<Vec<_>>>()?
+    };
+    for (id, path) in rows {
+        let clean = photocat_core::path::strip_verbatim(&path).into_owned();
+        if clean != path {
+            c.execute("UPDATE files SET path=?2 WHERE id=?1", rusqlite::params![id, clean])?;
+        }
     }
     Ok(())
 }

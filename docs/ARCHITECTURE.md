@@ -7,7 +7,7 @@ L3  photocat (the binary), photocat-cli, photocat-ui
 L2  photocat-engine (index, dupes, organize, verify)
     photocat-ml (embed, faces, ocr, eval)      photocat-player
 L1  photocat-data (db, storage, recycle)
-L0  photocat-core (i18n, derive, tools, flags, sysinfo)
+L0  photocat-core (i18n, path, derive, tools, flags, sysinfo)
 ```
 
 The crates are the layer map (ADR 0055): `photocat-data` cannot name `photocat-ui`, because the
@@ -22,6 +22,7 @@ the budget).
 | `photocat-core` | `derive` | files, `image`, `image_hasher`, `kamadak-exif`, `sha2`, `tools` | DB, UI, parallelism |
 | `photocat-core` | `tools` | `std::process`, `PATH`, `anyhow` | DB, UI, decoding |
 | `photocat-core` | `flags` | `std` only; `--name value`, `--name=value`, a number, a switch | DB, UI, decoding |
+| `photocat-core` | `path` | `std` only; the one spelling of a path (M36.1): `strip_verbatim` (`\\?\C:\a` → `C:\a`, `\\?\UNC\srv\share` → `\\srv\share`), `display`, `under(path, root)` — a component-wise prefix that ignores the verbatim form and the case of a Windows path | DB, UI, decoding |
 | `photocat-core` | `sysinfo` | `std` only; `MachineFacts { cores, ram_total, ram_available }` and `read()`, and the `Budget { threads, mem_limit }` a pass spends with `acquire(bytes) -> Guard` (M30.2, ADR 0058); `/proc/meminfo` (with the cgroup v2 `memory.max` ceiling), `GlobalMemoryStatusEx`, `hw.memsize` + `host_statistics64` behind one `#[cfg(unix)]`/`#[cfg(windows)]` pair (ADR 0057) | DB, UI, decoding |
 | `photocat-data` | `db` | `rusqlite`, `anyhow`, `tools` (the settings type), `i18n` (the language type) | decoding, egui |
 | `photocat-data` | `storage` | `db` for the DB paths, `walkdir`; removes only `<cache>/photocat/` | archive, egui |
@@ -595,6 +596,14 @@ zero. `dhash` and `sharpness` are computed from the saved frame; the preview lie
 under `sha256[..24]` as the photos. An `ffmpeg`/`ffprobe` error is soft: the row lands in the DB
 without a preview and the `errors` counter grows. The console window is suppressed on Windows
 (`CREATE_NO_WINDOW`), on Unix it is a plain `Command`.
+
+**A path has one spelling (M36.1).** `std::fs::canonicalize` on Windows answers with a verbatim
+path (`\\?\C:\Users\…`), 0.1.0 stored it, and the prefix then leaked into the file card, the viewer
+and every report — worse, a row spelled that way could not be compared with the folder the owner
+picked in the folder list (`C:\Users\…`), so the folder switch and the per-catalog passes matched
+no row at all. Now `core::path` owns the shapes: `index` stores the stripped form, schema 11 rewrites
+the rows of an older DB once on the way in, `db::under_root` and the album export's target check
+compare through `path::under`, and a fresh walk, a stored row and a typed folder are one string.
 
 **Video playback.** Since M14 a video plays in the built-in player (`crates/photocat-player/src/player/`, ADR 0030): the
 frame is drawn in the app window, the sound goes through `cpal`. External programs are no longer

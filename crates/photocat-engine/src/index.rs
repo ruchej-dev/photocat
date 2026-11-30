@@ -120,7 +120,11 @@ pub fn run(
     progress: Option<Arc<Progress>>,
 ) -> Result<Stats> {
     let t0 = std::time::Instant::now();
+    // One spelling of a path (M36.1): `canonicalize` on Windows answers with a verbatim path and
+    // every row written from this walk used to carry `\\?\` — a row no folder the owner picked
+    // could match, and a string the file card showed as-is.
     let root = std::fs::canonicalize(root)?;
+    let root = std::path::PathBuf::from(photocat_core::path::display(&root.to_string_lossy()).into_owned());
     let thumbs_dir = db::cache_dir().join("thumbs");
     std::fs::create_dir_all(&thumbs_dir)?;
     // A killed run leaves `<name>.part` behind; it is never read as a preview and goes now (M29.5).
@@ -199,7 +203,7 @@ pub fn run(
             if progress.as_ref().is_some_and(|p| p.cancelled()) {
                 return;
             }
-            let key = path.to_string_lossy().to_string();
+            let key = photocat_core::path::display(&path.to_string_lossy()).into_owned();
             let meta = std::fs::metadata(path);
             let size = meta.as_ref().map(|m| m.len() as i64).unwrap_or(0);
             let mtime = meta
@@ -474,7 +478,7 @@ fn process(
 
     let row = FileRow {
         id: 0,
-        path: p.to_string_lossy().to_string(),
+        path: photocat_core::path::display(&p.to_string_lossy()).into_owned(),
         size,
         mtime,
         sha256: sha,

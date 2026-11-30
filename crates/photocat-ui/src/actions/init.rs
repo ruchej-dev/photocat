@@ -185,6 +185,7 @@ impl App {
             roots: Vec::new(),
             root_counts: BTreeMap::new(),
             roots_open: false,
+            picker_role: crate::app::FolderPick::AddRoot,
             picker_open: false,
             picker_current: std::env::var_os("USERPROFILE")
                 .or_else(|| std::env::var_os("HOME"))

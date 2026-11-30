@@ -71,11 +71,11 @@ pub fn check_out_dir(out: &Path, roots: &[String]) -> Result<()> {
     if !out.is_dir() {
         anyhow::bail!("the target is not a folder: {}", out.display());
     }
+    // The one spelling (M36.1): `canonicalize` on Windows answers with `\\?\C:\…` and the roots
+    // come from the folder list as the owner typed them.
     let canon = out.canonicalize().unwrap_or_else(|_| out.to_path_buf());
     for root in roots {
-        if let Ok(root_canon) = Path::new(root).canonicalize()
-            && (canon == root_canon || canon.starts_with(&root_canon))
-        {
+        if photocat_core::path::under(&canon.to_string_lossy(), root) {
             anyhow::bail!(
                 "an export inside the archive folder is forbidden: {} — choose a folder outside {}",
                 out.display(),

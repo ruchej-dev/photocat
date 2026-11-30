@@ -241,6 +241,7 @@ impl App {
         let mut name = self.export_name.clone();
         let mut show_plan = false;
         let mut start = false;
+        let mut pick = false;
         let mut close = false;
         let mut copy = false;
         let title = self
@@ -289,11 +290,19 @@ impl App {
                 .spacing([8.0, 6.0])
                 .show(ui, |ui| {
                     ui.label(t(lang, "Folder:"));
-                    ui.add(
-                        egui::TextEdit::singleline(&mut out)
-                            .hint_text(t(lang, "/mnt/disk/export — the folder exists already"))
-                            .desired_width((ui.available_width() - 110.0).clamp(120.0, 440.0)),
-                    );
+                    ui.horizontal(|ui| {
+                        // The folder is chosen, not typed (M36.2): the picker of M24.4 knows the
+                        // drives on Windows, and a Linux example in a hint was the owner's
+                        // complaint — the field must say nothing rather than something wrong.
+                        ui.add(
+                            egui::TextEdit::singleline(&mut out)
+                                .hint_text(t(lang, "not picked yet"))
+                                .desired_width((ui.available_width() - 170.0).clamp(90.0, 400.0)),
+                        );
+                        if word_button(ui, Icon::Folder, t(lang, "Choose the folder…")).clicked() {
+                            pick = true;
+                        }
+                    });
                     ui.end_row();
                     ui.label(t(lang, "File name:"));
                     ui.add(
@@ -387,6 +396,9 @@ impl App {
         }
         self.export_out = out;
         self.export_name = name;
+        if pick {
+            self.open_export_picker();
+        }
         if show_plan {
             self.export_show_plan();
         }

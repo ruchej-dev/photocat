@@ -234,6 +234,26 @@ impl App {
         }
     }
 
+    /// The folder picker in its export role (M36.2): it starts where the chosen folder is, or next
+    /// to the archive, or at the home folder — a person exporting an album is never sent to `/`.
+    pub(crate) fn open_export_picker(&mut self) {
+        let start = PathBuf::from(self.export_out.trim());
+        self.picker_current = if start.is_dir() {
+            start
+        } else {
+            self.settings
+                .roots
+                .first()
+                .map(PathBuf::from)
+                .and_then(|r| r.parent().map(PathBuf::from))
+                .or_else(|| std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")).map(PathBuf::from))
+                .unwrap_or_else(|| PathBuf::from(std::path::MAIN_SEPARATOR.to_string()))
+        };
+        self.picker_role = crate::app::FolderPick::ExportTarget;
+        self.picker_open = true;
+        self.refresh_picker();
+    }
+
     /// Build the plan from the current fields. DB reads and a `--out` check only.
     pub(crate) fn export_build(&self) -> Result<organize::ExportPlan> {
         let lang = self.settings.lang;

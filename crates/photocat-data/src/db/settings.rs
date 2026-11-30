@@ -324,13 +324,12 @@ fn trim_root(root: &str) -> &str {
     if trimmed.is_empty() { root } else { trimmed }
 }
 
-/// Whether `path` lies inside `root` (M26.1). A component-wise prefix, not a string one:
-/// `/archive2` is not inside `/archive`. A trailing separator on either side is ignored.
+/// Whether `path` lies inside `root` (M26.1, M36.1). A component-wise prefix, not a string one:
+/// `/archive2` is not inside `/archive`, and Windows' `\\?\` prefix on either side is the same
+/// folder — before M36.1 a row stored as `\\?\C:\photos\a.jpg` never matched the folder the owner
+/// picked (`C:\photos`), so the folder switch and the per-catalog passes matched no row at all.
 pub fn under_root(path: &str, root: &str) -> bool {
-    if root.is_empty() {
-        return false;
-    }
-    std::path::Path::new(trim_root(path)).starts_with(std::path::Path::new(trim_root(root)))
+    photocat_core::path::under(path, root)
 }
 
 impl Settings {

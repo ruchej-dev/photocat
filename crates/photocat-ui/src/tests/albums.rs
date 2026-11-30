@@ -2,6 +2,41 @@
 
 use super::*;
 
+/// M36.2: the folder an album is exported into is chosen with the picker, and the picker's export
+/// role fills that field and nothing else — a catalog is never connected by an export.
+#[test]
+fn the_export_folder_comes_from_the_picker_and_adds_no_catalog() {
+    let dir = std::env::temp_dir().join("photocat-test-export-picker");
+    std::fs::create_dir_all(dir.join("dump")).expect("a temporary folder");
+    let mut app = App::new(std::path::PathBuf::from("/tmp/photocat-test-export-picker.db"));
+    app.settings.lang = i18n::Lang::En;
+    app.roots = vec!["/archive".into()];
+    app.settings.roots = app.roots.clone();
+    app.picker_current = dir.join("dump");
+    app.picker_role = crate::app::FolderPick::ExportTarget;
+    app.picker_open = true;
+    app.picker_choose();
+    assert_eq!(
+        app.export_out,
+        dir.join("dump").to_string_lossy(),
+        "the chosen folder is the export target"
+    );
+    assert!(!app.picker_open, "the picker closes with the choice");
+    assert_eq!(app.picker_role, crate::app::FolderPick::AddRoot, "the role goes back");
+    assert_eq!(app.roots, vec!["/archive".to_string()], "an export connected a catalog");
+    assert_eq!(app.settings.roots, vec!["/archive".to_string()]);
+
+    // The catalog role still adds one, from the same picker.
+    app.picker_current = dir.clone();
+    app.picker_add(false);
+    assert!(
+        app.roots.iter().any(|r| r == &dir.to_string_lossy()),
+        "the catalog role must still add a folder: {:?}",
+        app.roots
+    );
+}
+
+
 /// The albums screen on the real DB: a root album with eight sub-albums whose covers are real
 /// previews, sixteen 1240×840 frames. The numbers go to `docs/ARCHITECTURE.md` § Measurements.
 /// `PHOTOCAT_BENCH_DB=<db> cargo test --release -- --ignored albums_measurement --nocapture`.

@@ -164,6 +164,11 @@ maintainer needs. A release takes the `[Unreleased]` section, gives it a version
 - `photocat play` reports what a frame costs in the decoder and in the conversion, `doctor` names the
   window's renderer, and the window draws a video at the file's own rate (a 60 fps clip is no longer
   shown at 30) [M37.4a]
+- Paths have one spelling: no `\\?\` in the file card, the viewer or a report, and on Windows the
+  folder switch and the per-catalog passes work again (a stored path could not be compared with the
+  folder you picked) [M36.1]
+- The album export asks for a folder with a “Choose the folder…” button instead of a Linux example
+  in an empty field [M36.2]
 - Saving a name, a tag or a decision on a duplicate during indexing no longer fails with “database
   is locked”: the index commits in batches and gives the lock back within a second, and a power cut
   now costs the batch being written instead of the whole run [M29.1].

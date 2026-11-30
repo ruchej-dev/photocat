@@ -1867,3 +1867,40 @@ the device was still opening.
 open; pulling an ffmpeg binary in as the default player (ADR 0030 stands); guessing the range of an
 untagged stream by luma statistics instead of the codec's own convention; starting the audio thread
 when no decoder for its format exists; a stream with no timestamps presented without a counter.
+
+## 0060. A path has one spelling, and one picker serves two fields (accepted)
+
+The owner's report on the Windows build of 2026-11-30: the file card showed `\\?\C:\Users\…`, and the
+album export's folder field carried a Linux example — `/mnt/disk/выгрузка — каталог уже существует`
+— with no way to choose a folder at all. The first is not cosmetic: the same prefix sat in
+`files.path`, so a row could not be compared with the folder the owner picked (`C:\Users\…`), and on
+Windows the folder switch (`settings.roots_off`, M26.1) and the per-catalog passes (M26.9) matched
+**no row**.
+
+**Decision.** `crates/photocat-core/src/path.rs` owns the shapes and nothing else does:
+
+| Piece | Why |
+|---|---|
+| `strip_verbatim` (`\\?\C:\a` → `C:\a`, `\\?\UNC\srv\share` → `\\srv\share`) | `canonicalize` on Windows answers with a verbatim path; it is legal for a system call and wrong everywhere else |
+| `display` | the one form shown to a person — the one they type in a folder field |
+| `under(path, root)` | a component-wise prefix that ignores the verbatim form and the case of a Windows path; `/archive2` is not inside `/archive` |
+
+`index` stores the stripped form, so a fresh DB is clean. An existing DB is rewritten **once**, by
+schema 11 in `db::init` — only the rows whose path carries the prefix. That is a deliberate exception
+to “the rows are the identity of a file”: without it a Windows DB keeps a spelling that no folder can
+match, and a re-index would insert a second row for every file (the path is `UNIQUE`). The rewrite
+touches `path` alone; sizes, hashes, decisions, tags, faces and albums are untouched.
+
+**One picker, two endings.** The built-in folder picker of M24.4 (drives, path field, sub-folder list)
+gained a role — `FolderPick::AddRoot` and `FolderPick::ExportTarget` — instead of a second dialog
+over the same job. The export role fills the album export's folder and ends with “Choose this
+folder”; it can never add a catalog, because a person exporting an album is not editing the folder
+list. The export field starts empty with the hint “not picked yet”, typing and pasting still work,
+and the folder must exist (creating it is the owner's call, `check_out_dir` says so).
+
+**Licence and dependencies.** None: `std` only. What we would do without it: a `canonicalize` wrapper
+at every call site that remembers to strip, and a second picker for the export — the state of
+2026-11-29.
+
+**Forbids:** a verbatim path in a DB row, a report or a field; a second folder picker; an export
+target chosen by hand-typed text alone; creating the export folder for the owner.

@@ -289,8 +289,9 @@ pub fn purge_file(db: &Path, file_id: i64) -> Result<()> {
 pub fn remove_root(db: &Path, root: &str) -> Result<usize> {
     let mut conn = open(db)?;
     let root = root.trim_end_matches(['/', '\\']);
+    // The one spelling (M36.1): a verbatim path from `canonicalize` would never match a row.
     let root = std::fs::canonicalize(root)
-        .map(|p| p.to_string_lossy().to_string())
+        .map(|p| photocat_core::path::display(&p.to_string_lossy()).into_owned())
         .unwrap_or_else(|_| root.to_string());
     let like = format!("{}{}%", escape_like(&root), std::path::MAIN_SEPARATOR);
     let ids: Vec<i64> = {

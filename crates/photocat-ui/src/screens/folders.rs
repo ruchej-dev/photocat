@@ -4,7 +4,7 @@
 
 use photocat_data::db;
 use photocat_core::i18n::{self, t};
-use crate::app::{dialog_width, App};
+use crate::app::{dialog_width, App, FolderPick};
 use crate::buttons::{word_button, WordButton};
 use crate::icon::{icon_button, Icon};
 use crate::text::num;
@@ -457,6 +457,7 @@ impl App {
         let mut nav: Option<PathBuf> = None;
         let mut add = false;
         let mut add_and_index = false;
+        let mut choose = false;
         let mut path = self.picker_path_input.clone();
         let mut go = false;
         let current = self.picker_current.clone();
@@ -465,9 +466,19 @@ impl App {
         let error = self.picker_error.clone();
         let modal = egui::Modal::new(egui::Id::unique("photocat-picker"))
             .frame(dialog_frame(ctx));
+        // The role decides the title and the ending: the same picker fills a catalog list and an
+        // album's export folder (M36.2).
+        let export = self.picker_role == FolderPick::ExportTarget;
         let resp = modal.show(ctx, |ui| {
             ui.set_min_width(dialog_width(ctx, 520.0));
-            ui.label(egui::RichText::new(t(lang, "Add a folder")).size(14.0));
+            ui.label(
+                egui::RichText::new(if export {
+                    t(lang, "The folder to export into")
+                } else {
+                    t(lang, "Add a folder")
+                })
+                .size(14.0),
+            );
             ui.label(
                 egui::RichText::new(current.display().to_string())
                     .size(11.0)
@@ -509,16 +520,26 @@ impl App {
                 {
                     nav = Some(parent.to_path_buf());
                 }
-                let b = WordButton::primary(Icon::Add, t(lang, "Add and index"));
-                if ui
-                    .add(b)
-                    .clicked()
-                {
-                    add = true;
-                    add_and_index = true;
-                }
-                if word_button(ui, Icon::Add, t(lang, "Add without indexing")).clicked() {
-                    add = true;
+                if export {
+                    // An export never connects a catalog: "Choose" takes the folder on screen and
+                    // closes, nothing else happens.
+                    if ui
+                        .add(WordButton::primary(Icon::Check, t(lang, "Choose this folder")))
+                        .clicked()
+                    {
+                        choose = true;
+                    }
+                } else {
+                    if ui
+                        .add(WordButton::primary(Icon::Add, t(lang, "Add and index")))
+                        .clicked()
+                    {
+                        add = true;
+                        add_and_index = true;
+                    }
+                    if word_button(ui, Icon::Add, t(lang, "Add without indexing")).clicked() {
+                        add = true;
+                    }
                 }
                 if word_button(ui, Icon::Close, t(lang, "Cancel")).clicked() {
                     close = true;
@@ -546,6 +567,7 @@ impl App {
         }
         if close {
             self.picker_open = false;
+            self.picker_role = FolderPick::AddRoot;
         }
         if go {
             let typed = PathBuf::from(path.trim());
@@ -563,21 +585,38 @@ impl App {
             self.picker_current = p;
             self.refresh_picker();
         }
+        if choose {
+            self.picker_choose();
+        }
         if add {
-            let path = self.picker_current.to_string_lossy().to_string();
-            if !self.roots.iter().any(|r| r == &path) {
-                self.roots.push(path.clone());
-                self.settings.roots = self.roots.clone();
-                self.refresh_root_counts();
-                self.save_settings();
-                self.status = format!("{}: {path}", t(lang, "folder added"));
-            }
-            self.picker_open = false;
-            if add_and_index {
-                // Only the catalog that was just connected: the others are not walked again
-                // (M26.7; the skip rule would make that pass cheap, but it is still a pass).
-                self.index_roots(vec![path]);
-            }
+            self.picker_add(add_and_index);
+        }
+    }
+
+    /// The export role's ending (M36.2): the folder on screen becomes the album export's target and
+    /// nothing else happens — this role never adds a catalog.
+    pub(crate) fn picker_choose(&mut self) {
+        self.export_out = self.picker_current.to_string_lossy().to_string();
+        self.picker_open = false;
+        self.picker_role = FolderPick::AddRoot;
+    }
+
+    /// The catalog role's ending (M24.4): the folder joins the list, and optionally starts indexing
+    /// — only the folder just connected, not the others (M26.7).
+    pub(crate) fn picker_add(&mut self, index: bool) {
+        let lang = self.settings.lang;
+        let path = self.picker_current.to_string_lossy().to_string();
+        if !self.roots.iter().any(|r| r == &path) {
+            self.roots.push(path.clone());
+            self.settings.roots = self.roots.clone();
+            self.refresh_root_counts();
+            self.save_settings();
+            self.status = format!("{}: {path}", t(lang, "folder added"));
+        }
+        self.picker_open = false;
+        self.picker_role = FolderPick::AddRoot;
+        if index {
+            self.index_roots(vec![path]);
         }
     }
 }

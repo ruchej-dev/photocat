@@ -325,6 +325,10 @@ fn the_layout_survives_a_narrow_window() {
     app.roots_open = false;
     app.picker_open = true;
     assert_dialog_fits(&mut app, size, "picker", |app, c| app.picker_modal(c));
+    // The same picker in its export role (M36.2): other words, the same frame.
+    app.picker_role = crate::app::FolderPick::ExportTarget;
+    assert_dialog_fits(&mut app, size, "picker (export)", |app, c| app.picker_modal(c));
+    app.picker_role = crate::app::FolderPick::AddRoot;
     app.picker_open = false;
     app.storage_confirm = Some(StorageAction::Thumbs);
     assert_dialog_fits(&mut app, size, "storage", |app, c| app.storage_modal(c));

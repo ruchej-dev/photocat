@@ -4303,7 +4303,7 @@ start (that is a 400 MiB read for nothing); a checksum in the DB that would age 
 
 ---
 
-## M36 — a path reads the same on every system, and the export folder is picked, not typed (planned 2026-11-30)
+## M36 — a path reads the same on every system, and the export folder is picked, not typed (done 2026-11-30)
 
 **Goal.** A path is one string from the walk to the screen: no `\\?\` in the inspector, no Linux
 example in a Windows dialog, and the folder an album is exported into is *chosen* with the picker
@@ -4332,7 +4332,7 @@ that already exists instead of being typed and created by hand.
    — a Linux example shown on every system, and no way to choose a folder: the path is typed by hand
    and the folder has to exist already (`organize::check_out_dir`).
 
-**M36.1 — one form of a path, from the walk to the screen.**
+**M36.1 — one form of a path, from the walk to the screen. ✅ (done 2026-11-30)**
 **Goal.** The same folder and the same file have one spelling in the DB, in the settings and on
 screen, on every system.
 **Acceptance criteria.**
@@ -4349,8 +4349,10 @@ screen, on every system.
 4. The switch and the passes bite on Windows: `Settings::path_hidden` and `pass_allows` compare
    through `under`, so a row stored with the prefix against a root without it (and the reverse) is
    the same folder. A test covers all four combinations without a Windows machine.
-5. No row is rewritten (see “Not doing”): a DB indexed by 0.1.0 starts reading correctly the moment
-   the comparison and the display go through the helper — the paths stay as they are on disk.
+5. ✅ A DB of 0.1.0 is rewritten once, by schema 11, for the rows whose path carries the prefix: the
+   alternative (comparing and displaying through the helper only) left a spelling no folder could
+   match, and a re-index would have added a second row per file (the path is `UNIQUE`). Only `path`
+   changes; the files on disk are untouched.
 6. `check.sh` green, the new module under the 700-line budget, English only in it.
 
 **Files.** `crates/photocat-core/src/path.rs` (new), `crates/photocat-core/src/lib.rs`,
@@ -4359,7 +4361,7 @@ screen, on every system.
 `crates/photocat-ui/src/screens/{inspector,viewer,viewer_media,viewer_face_panel}.rs`,
 `crates/photocat-cli/src/**`.
 
-**M36.2 — the export folder is chosen with the picker.**
+**M36.2 — the export folder is chosen with the picker. ✅ (done 2026-11-30)**
 **Goal.** The export dialog asks for a folder the way the folder list already does, and the field is
 honest about being empty.
 **Acceptance criteria.**
@@ -4386,8 +4388,8 @@ honest about being empty.
 `crates/photocat-ui/src/actions/{init,albums}.rs`, `crates/photocat-core/src/i18n/terms/**`,
 `crates/photocat-ui/src/tests/{dialogs,folders}.rs`, `docs/UI.md`.
 
-**Not doing.** An `UPDATE files SET path` migration (45 941 rows changed for a display bug — the rows
-are the identity of a file and stay as they are; see M36.1.5); a dependency on the system folder
+**Not doing.** A rewrite of the rows on every open (schema 11 runs it once and only for the prefixed
+rows); a dependency on the system folder
 dialog (`rfd` and friends — the built-in picker already reaches every drive, ADR of M24.4); creating
 the export folder for the owner (`check_out_dir` refuses politely; the picker points at existing
 folders only); touching originals — §1 of `AGENTS.md` stands.

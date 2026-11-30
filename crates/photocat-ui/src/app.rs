@@ -157,6 +157,15 @@ fn renderer_name(cc: &eframe::CreationContext<'_>) -> String {
     )
 }
 
+/// What the folder picker is for (M36.2). `AddRoot` connects a catalog, `ExportTarget` fills the
+/// album export's folder and nothing else — it must never add a catalog by itself.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub(crate) enum FolderPick {
+    #[default]
+    AddRoot,
+    ExportTarget,
+}
+
 pub(super) struct App {
     pub(super) db_path: PathBuf,
     pub(super) thumbs_dir: PathBuf,
@@ -420,6 +429,9 @@ pub(super) struct App {
     /// when the index or the folder list changes, not on every frame of the dialog (M22.10).
     pub(super) root_counts: BTreeMap<String, usize>,
     pub(super) roots_open: bool,
+    /// What the one folder picker is opened for: a catalog folder (M24.4) or the folder an album
+    /// is exported into (M36.2). The picker is one component with two endings, not two dialogs.
+    pub(super) picker_role: FolderPick,
     pub(super) picker_open: bool,
     pub(super) picker_current: PathBuf,
     /// The path typed or pasted into the picker; "Go" or Enter opens it (M24.4: on Windows the
