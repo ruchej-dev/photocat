@@ -62,6 +62,9 @@ pub(crate) struct FaceSettings<'a> {
     pub(crate) plan_at: Option<(f32, f32)>,
     /// The count is running; the row says so instead of showing an older number as the new one.
     pub(crate) plan_counting: bool,
+    /// Why "Rebuild groups" cannot start now (M29.4): a pass is writing the faces it reads. The
+    /// reason comes from `App::busy_reason` and is the button's hint while it is disabled.
+    pub(crate) recluster_reason: Option<String>,
 }
 
 impl FaceSettings<'_> {
@@ -247,17 +250,30 @@ impl FaceSettings<'_> {
                     {
                         press = FaceSettingsPress::FindFaces;
                     }
-                    if ui
+                    // Why it is unavailable, if it is: a pass writes the faces it would group,
+                    // or there is nothing to group yet (M29.4). An enabled button gets no
+                    // hint of this kind, so the string is made only when it is needed.
+                    let reason = match (&self.recluster_reason, self.faces) {
+                        (Some(reason), _) => Some(reason.clone()),
+                        (None, 0) => Some(
+                            t(lang, "there are no faces to group yet — run “Find faces” first")
+                                .to_string(),
+                        ),
+                        (None, _) => None,
+                    };
+                    let mut rebuild = ui
                         .add_enabled(
-                            self.faces > 0,
+                            reason.is_none(),
                             WordButton::new(Icon::Refresh, t(lang, "Rebuild groups")),
                         )
                         .on_hover_text(t(
                             lang,
                             "the threshold applies to faces; manual names and splits are kept",
-                        ))
-                        .clicked()
-                    {
+                        ));
+                    if let Some(reason) = &reason {
+                        rebuild = rebuild.on_disabled_hover_text(reason);
+                    }
+                    if rebuild.clicked() {
                         press = FaceSettingsPress::Recluster;
                     }
                 }

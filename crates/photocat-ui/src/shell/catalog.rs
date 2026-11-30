@@ -124,6 +124,7 @@ pub(crate) fn catalog_row(
         crate::app::note_target(
             &format!("catalog row: {}", info.name),
             resp.rect.intersect(ui.clip_rect()),
+            resp.enabled(),
         );
         if resp.clicked() {
             out.clicked = true;
@@ -183,6 +184,7 @@ impl App {
         crate::app::note_target(
             &i18n::fill(lang, "catalog: {}", std::slice::from_ref(&name)),
             rect.intersect(ui.clip_rect()),
+            resp.enabled(),
         );
         let hint = match &self.catalog_scope {
             Some(root) => i18n::fill(

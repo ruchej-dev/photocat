@@ -12,6 +12,50 @@ use std::sync::Arc;
 use std::sync::mpsc;
 
 impl App {
+    /// The one place that says what a running pass blocks (M29.4). `None` means the action works
+    /// now; otherwise the reason names the pass, what is left of it and the way out.
+    ///
+    /// The list is short on purpose: since M29.1 the database is writable during a run, so a pass
+    /// blocks only the four actions that write the same data it is writing. A button that is
+    /// unavailable for any other reason (nothing selected, no model) keeps its own hint.
+    pub(crate) fn busy_reason(&self, action: BusyAction) -> Option<String> {
+        let lang = self.settings.lang;
+        let (pass, progress) = self
+            .running_pass_list()
+            .into_iter()
+            .find(|(pass, _)| action.blocked_by(*pass))?;
+        let name = pass.label(lang).to_string();
+        // `VACUUM` reports nothing and cannot be stopped: promising a count or a "Stop" there
+        // would be a lie (M26.8).
+        if !pass.stoppable() {
+            return Some(i18n::fill(
+                lang,
+                "“{}” is running — this pass cannot be stopped, wait for it",
+                &[name],
+            ));
+        }
+        // The progress is known once the pass counted its work: before that the reason names the
+        // pass alone rather than inventing a number.
+        let left = progress
+            .map(|p| p.total().saturating_sub(p.done()))
+            .filter(|n| *n > 0);
+        Some(match left {
+            Some(n) => {
+                let noun = pass.noun().unwrap_or("file");
+                i18n::fill(
+                    lang,
+                    "“{}” is running, {} to go — wait, or press Stop",
+                    &[name, i18n::count(lang, n, noun)],
+                )
+            }
+            None => i18n::fill(
+                lang,
+                "“{}” is running — wait, or press Stop",
+                &[name],
+            ),
+        })
+    }
+
     pub(crate) fn start_embed(&mut self) {
         let lang = self.settings.lang;
         if self.embed_rx.is_some() {

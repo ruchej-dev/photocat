@@ -1660,22 +1660,34 @@ fn dialog_app(name: &str) -> App {
     app
 }
 
+/// One interactive target of a frame (M26.6): where it landed and whether it can be pressed. The
+/// enabled flag is what makes a dead button findable without a window (M29.4).
+pub(super) struct Target {
+    pub text: String,
+    pub rect: egui::Rect,
+    pub enabled: bool,
+}
+
 thread_local! {
     /// Every interactive target of the last frame a layout check asked for (M26.6).
-    static TARGETS: std::cell::RefCell<Option<Vec<(String, egui::Rect)>>> =
+    static TARGETS: std::cell::RefCell<Option<Vec<Target>>> =
         const { std::cell::RefCell::new(None) };
 }
 
 /// Records one interactive target while a layout check runs (M26.6). A window without a GUI has
 /// no other way to say where a button landed, so the widgets report their own rects.
-pub(super) fn note_target(text: &str, rect: egui::Rect) {
+pub(super) fn note_target(text: &str, rect: egui::Rect, enabled: bool) {
     // Only the visible part of a target counts: a row scrolled out of its area is not there.
     if rect.width() < 0.5 || rect.height() < 0.5 {
         return;
     }
     TARGETS.with_borrow_mut(|t| {
         if let Some(v) = t {
-            v.push((text.to_owned(), rect));
+            v.push(Target {
+                text: text.to_owned(),
+                rect,
+                enabled,
+            });
         }
     });
 }
@@ -1765,6 +1777,19 @@ fn modal_card(
 /// themselves while the check runs, because a layout without a GUI has no other way to say
 /// where a button landed.
 fn targets_at(app: &mut App, ctx: &egui::Context, size: egui::Vec2) -> Vec<(String, egui::Rect)> {
+    target_states_at(app, ctx, size)
+        .into_iter()
+        .map(|t| (t.text, t.rect))
+        .collect()
+}
+
+/// The same frame with the enabled state of every target: a button a pass disables is found by
+/// comparing a frame with the pass off and a frame with it on (M29.4).
+fn target_states_at(
+    app: &mut App,
+    ctx: &egui::Context,
+    size: egui::Vec2,
+) -> Vec<Target> {
     style(ctx);
     let raw = || egui::RawInput {
         screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
@@ -1861,6 +1886,7 @@ fn window_frame_rects(
 
 // Each screen's tests live in their own file (M27.6).
 mod albums;
+mod busy;
 mod calendar;
 mod dialogs;
 mod dupes;

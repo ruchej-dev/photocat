@@ -68,6 +68,20 @@ pub const TERMS: &[(&str, &str)] = &[
     ),
     ("{} passes", "{} проходов"),
     ("Dismiss the message", "Скрыть сообщение"),
+    // The reason of an action a running pass blocks (M29.4): the pass, what is left of it and
+    // the way out. The pass names come from the same table as the status bar.
+    (
+        "“{}” is running, {} to go — wait, or press Stop",
+        "«{}» выполняется, осталось: {} — подождите или нажмите «Стоп»",
+    ),
+    (
+        "“{}” is running — wait, or press Stop",
+        "«{}» выполняется — подождите или нажмите «Стоп»",
+    ),
+    (
+        "“{}” is running — this pass cannot be stopped, wait for it",
+        "«{}» выполняется — этот проход нельзя остановить, дождитесь его",
+    ),
     ("Ready", "Готов к работе"),
     ("Clear the search", "Очистить поиск"),
     (

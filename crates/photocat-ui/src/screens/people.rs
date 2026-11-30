@@ -46,6 +46,8 @@ pub(crate) struct FacesCtx<'a> {
     pub label_input: &'a mut String,
     /// The name of this group is being saved (M29.3): the button spins and takes no second press.
     pub name_pending: bool,
+    /// Why "Rebuild groups" cannot start now (M29.4): a pass is writing the faces it reads.
+    pub recluster_reason: Option<String>,
 }
 
 /// What the People screen reported this frame: the settings press and the actions on the faces.
@@ -113,6 +115,7 @@ pub(crate) fn faces_body(
                     plan: app.plan,
                     plan_at: app.plan_at,
                     plan_counting: app.plan_counting,
+                    recluster_reason: app.recluster_reason.clone(),
                 }
                 .draw(ui);
     if app.quarantine_open {

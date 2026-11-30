@@ -47,9 +47,15 @@ highest rate against the single transaction is **+2.1 %**.
 - [x] `rust-analyzer diagnostics .` — 0 errors
 - [x] numbers on the corpus, in `plan/STATUS.md` and `docs/ARCHITECTURE.md`
 
-## Next: M29.2 — the status line keeps the last message
+## M29.2, M29.3 and M29.4 (done 2026-11-30)
 
-The other half of the owner's report: an error is written into `self.status` and the status bar shows
-the pass word instead of it, and the error vanishes by itself. Two slots in the bar (the pass word and
-the last message), an error that stays until the next action or a dismissal, and every failure path of
-the frame tests covered.
+These three are logged in `plan/STATUS.md` § “Where we are” with their numbers: the status bar's two
+slots and the danger tone (M29.2), the face-group name saved on a thread with the spinner on the
+button (M29.3), and the four actions a run disables with the reason in their hint (M29.4).
+
+## Next: M29.5 — a crash never leaves a half-file
+
+A preview, a video cover and an exported copy are written to `<name>.tmp` / `<name>.part` and
+renamed into place; a stale temporary file is removed by the next pass and never read as a preview;
+the preview is not registered in `files.thumb` until the rename succeeded; `organize --apply` and
+`export --apply` are covered by a test that kills the process mid-copy.

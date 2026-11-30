@@ -13,7 +13,7 @@ use photocat_data::db;
 use photocat_engine::dupes::Group;
 use photocat_core::i18n::{self, t};
 use crate::app::{
-    draw_sticky_month, month_groups, month_header, App, MonthHead, View,
+    draw_sticky_month, month_groups, month_header, App, BusyAction, MonthHead, View,
 };
 use crate::buttons::word_button;
 use crate::frame::{Cells, PickClick};
@@ -597,6 +597,9 @@ impl App {
         cells: &mut Cells<'_>,
     ) {
         let lang = self.settings.lang;
+        // A pass that writes the faces keeps "Rebuild groups" out of reach (M29.4): the reason
+        // is the button's hint while it waits.
+        let recluster_reason = self.busy_reason(BusyAction::RebuildGroups);
         let mut faces_ctx = FacesCtx {
             lang,
             items: &state.items,
@@ -626,6 +629,7 @@ impl App {
             together: state.face_together,
             label_input: &mut state.face_label_input,
             name_pending: self.face_name_rx.is_some(),
+            recluster_reason,
         };
         let press = faces_body(ui, ctx, cells, &mut state.face_cells, &mut faces_ctx);
         state.face_press = press.settings;

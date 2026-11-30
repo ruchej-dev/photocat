@@ -3522,6 +3522,35 @@ groups” — everything else keeps working during a run.
 4. The frame test walks every screen and asserts that no disabled button lacks a reason.
 **Files.** `crates/photocat-ui/src/app.rs`, `crates/photocat-ui/src/shell/*`, `crates/photocat-ui/src/screens/*`, `crates/photocat-core/src/i18n/terms/*`.
 
+**Done (2026-11-30).** `App::busy_reason(BusyAction) -> Option<String>` is the one place: `PassKind`
+gained the labels, the counted noun and "can it be stopped", `running_pass_list` gives every pass
+with its `Progress`, so the status bar, the progress row and a reason read one table.
+`BusyAction::{Compact, ClearPreviews, ClearFaces, RebuildGroups}` name which passes block them —
+the compaction by all (it holds the file), the previews by the index, the face crops and the groups
+by the index and the People pass — and the reason is ““Indexing” is running, 412 files to go — wait,
+or press Stop”. A pass that has not counted its work says so without a number, and `VACUUM`
+promises neither a count nor a “Stop”. The four buttons are `add_enabled` + `on_disabled_hover_text`
+in `screens/settings/storage.rs` (three) and `screens/faces.rs` (one, its reason carried through
+`FacesCtx`). A confirmation that was opened before the pass started refuses the press with the same
+reason (`StorageAction::busy`), so the dialog cannot write underneath a run either. “Rebuild groups” is not disabled by its own pass: that row turns into “reclustering…”
+and “Stop”, so the way out stands where the action was. One deviation from the plan worth naming:
+the plan says “drawn inside `add_enabled_ui`”; `add_enabled` is the same call for a single widget
+and hands back the `Response` the hint attaches to.
+
+The guard is a frame test. `tests/busy.rs` walks the seven views and all seven settings sections
+(`settings_section` drawn alone at 1400 px so no button is scrolled away), compares the disabled
+targets with a run and without, and asserts that a run takes away exactly these four and that the
+People pass exactly two — the list stays honest and short. `no_button_a_pass_disables_lacks_a_reason`
+then hovers every one of them (the tooltip delay set to zero; `everything_is_visible` was the other
+way and paints every tooltip at once) and asserts the exact reason is painted, so a button that is
+dead and silent fails the build. The harness now records whether a target is enabled (`note_target`
+gained the flag) — that is what makes a dead button findable without a window. Measured on a copy of
+the corpus DB (2 235 files), release, headless: the worst frame **4.37 / 4.30 ms** (1240×840 /
+700×600) in English and **4.35 / 4.18 ms** in Russian with an index pass running (4.18–4.41 ms
+across three runs), the four reasons **1.6 µs**. Tests: +4 passing (four frame tests) and +1 `#[ignore]`d measurement. `cargo test` **381
+passed, 0 failed, 21 ignored**, clippy clean, `source_language` 3, `check.sh` 47 checks / 0
+violations, `rust-analyzer diagnostics .` 0 errors.
+
 **M29.5 — a crash never leaves a half-file.**
 **Goal.** What we write is either there or not there.
 **Acceptance criteria.**

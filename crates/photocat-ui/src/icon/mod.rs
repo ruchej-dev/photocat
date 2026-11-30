@@ -174,7 +174,7 @@ pub(crate) fn icon_button_tone(
 ) -> egui::Response {
     let (rect, resp) = ui.allocate_exact_size(egui::vec2(size, size), egui::Sense::click());
     #[cfg(test)]
-    crate::app::note_target(hint, rect.intersect(ui.clip_rect()));
+    crate::app::note_target(hint, rect.intersect(ui.clip_rect()), resp.enabled());
     let resp = resp
         .on_hover_text(hint)
         .on_hover_cursor(egui::CursorIcon::PointingHand);

@@ -458,6 +458,6 @@ impl eframe::App for App {
 /// The frame tests record every interactive target of a screen (M26.6); a widget that moved to
 /// `ui::icon` or `ui::widgets` still reports through this one door.
 #[cfg(test)]
-pub(crate) fn note_target(text: &str, rect: egui::Rect) {
-    super::tests::note_target(text, rect);
+pub(crate) fn note_target(text: &str, rect: egui::Rect, enabled: bool) {
+    super::tests::note_target(text, rect, enabled);
 }

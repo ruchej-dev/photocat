@@ -84,6 +84,105 @@ pub(crate) enum StorageAction {
     Compact,
 }
 
+/// The passes the top strip reports, one row each (M29.4). The list is the order of the progress
+/// rows, so a reason names the pass the owner sees first, and every pass has one place that names
+/// it: the status bar, the progress row and a blocked action.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum PassKind {
+    Index,
+    Clip,
+    Ocr,
+    People,
+    Trash,
+    Export,
+    Integrity,
+    Compact,
+}
+
+impl PassKind {
+    /// The word of the pass: the same string in the status bar, on its progress row and in the
+    /// reason of an action it blocks.
+    pub(crate) fn label(self, lang: i18n::Lang) -> &'static str {
+        t(
+            lang,
+            match self {
+                PassKind::Index => "Indexing",
+                // The model names are not translated: they are the model's own words.
+                PassKind::Clip => "CLIP",
+                PassKind::Ocr => "OCR",
+                PassKind::People => "People",
+                PassKind::Trash => "Trash",
+                PassKind::Export => "Export",
+                PassKind::Integrity => "Integrity",
+                PassKind::Compact => "Compact",
+            },
+        )
+    }
+
+    /// The noun its progress counts, so the reason of a blocked action reads like the pass row.
+    /// `None` for the compaction: `VACUUM` reports no count.
+    pub(crate) fn noun(self) -> Option<&'static str> {
+        match self {
+            PassKind::People => Some("photo"),
+            PassKind::Compact => None,
+            _ => Some("file"),
+        }
+    }
+
+    /// Whether the top strip offers a "Stop" for this pass. `VACUUM` cannot be stopped once it
+    /// started (M26.8), so a reason never promises it.
+    pub(crate) fn stoppable(self) -> bool {
+        self != PassKind::Compact
+    }
+}
+
+/// An action a running pass makes unavailable (M29.4): the database is writable during a run since
+/// M29.1, so this list is short and every item writes what a pass is writing at that moment.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum BusyAction {
+    /// `VACUUM` rebuilds the database file: every pass holds it for the length of the run.
+    Compact,
+    /// The previews: the index writes them and their `thumb` column.
+    ClearPreviews,
+    /// The face crops and the face rows: the index wipes the rows of a changed file and the
+    /// People pass writes them.
+    ClearFaces,
+    /// The groups: rebuilt from the faces the index and the People pass are changing.
+    RebuildGroups,
+}
+
+impl StorageAction {
+    /// The blocked action this confirmation would perform (M29.4): the compaction holds the file,
+    /// the two cleanings write what a pass is writing. The reset of the index has no guard — it is
+    /// not one of the four, and its own confirmation says what it drops.
+    pub(crate) fn busy(self) -> Option<BusyAction> {
+        match self {
+            StorageAction::Compact => Some(BusyAction::Compact),
+            StorageAction::Thumbs => Some(BusyAction::ClearPreviews),
+            StorageAction::Faces => Some(BusyAction::ClearFaces),
+            StorageAction::Index => None,
+        }
+    }
+}
+
+impl BusyAction {
+    /// Which passes make this action wait. The reason names the first of them that runs, in the
+    /// order of the progress rows.
+    pub(crate) fn blocked_by(self, pass: PassKind) -> bool {
+        // The compaction holds the whole database file, so it stands in the way of every one of
+        // the four; the rest names the pass that writes the same rows.
+        match self {
+            BusyAction::Compact => true,
+            BusyAction::ClearPreviews => {
+                matches!(pass, PassKind::Index | PassKind::Compact)
+            }
+            BusyAction::ClearFaces | BusyAction::RebuildGroups => {
+                matches!(pass, PassKind::Index | PassKind::People | PassKind::Compact)
+            }
+        }
+    }
+}
+
 /// The textures for the full screen: the current frame, the thumbnail and the previous sharp frame.
 pub(crate) struct ViewerTextures<'a> {
     pub(crate) full: Option<&'a (i64, egui::TextureHandle)>,

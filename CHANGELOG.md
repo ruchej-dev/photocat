@@ -129,6 +129,10 @@ maintainer needs. A release takes the `[Unreleased]` section, gives it a version
   on a thread, the "Save the name" button turns into a spinning arc until the answer is on the
   status bar, and the answer re-reads only the labels and the proposals instead of the whole index
   [M29.3].
+- An action a pass makes impossible is no longer a dead button: “Compact the database…”,
+  “Clear the previews…”, “Clear the face crops…” and “Rebuild groups” are disabled while a pass
+  writes the same data, and the hint names the pass, what is left of it and the way out (“or press
+  Stop”); everything else stays live during a run [M29.4].
 - The status bar keeps the last message next to the running pass instead of hiding it: a failed
   action stands in the danger tone until the owner acts or drops it with its "×", and the end of a
   pass no longer erases it; a long message is cut to one line with the whole text in its hint

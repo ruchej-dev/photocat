@@ -241,7 +241,7 @@ pub(crate) fn nav_item(
     let (rect, resp) =
         ui.allocate_exact_size(egui::vec2(ui.available_width(), NAV_H), egui::Sense::click());
     #[cfg(test)]
-    crate::app::note_target(text, rect.intersect(ui.clip_rect()));
+    crate::app::note_target(text, rect.intersect(ui.clip_rect()), resp.enabled());
     if ui.is_rect_visible(rect) {
         // The active item: the card tone, the text in the accent and a 2 px accent edge on the
         // left, radius 6 px (M22.11). The field tone of the drawn screen reads 4.07:1 under the
@@ -480,7 +480,7 @@ pub(crate) fn filter_chip(ui: &mut egui::Ui, text: &str, lang: Lang) -> bool {
         .add(egui::Button::new(egui::RichText::new(format!("{text} ×")).size(12.0)).small())
         .on_hover_text(t(lang, "remove the filter"));
     #[cfg(test)]
-    crate::app::note_target(text, resp.rect.intersect(ui.clip_rect()));
+    crate::app::note_target(text, resp.rect.intersect(ui.clip_rect()), resp.enabled());
     resp.clicked()
 }
 
@@ -508,7 +508,8 @@ pub(crate) fn toggle_chip(
     };
     let (rect, resp) = ui.allocate_exact_size(size, sense);
     #[cfg(test)]
-    crate::app::note_target(text, rect.intersect(ui.clip_rect()));
+    // A chip drawn as dead is dead: `enabled` is what a pass switched off, not the sense.
+    crate::app::note_target(text, rect.intersect(ui.clip_rect()), enabled && resp.enabled());
     if ui.is_rect_visible(rect) {
         let (fill, border, color) = if !enabled {
             (th.field, th.border, th.text_dim)

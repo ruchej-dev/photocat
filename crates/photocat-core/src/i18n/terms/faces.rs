@@ -34,6 +34,10 @@ pub const TERMS: &[(&str, &str)] = &[
         "the threshold applies to faces; manual names and splits are kept",
         "порог применяется к лицам; ручные подписи и разъединения сохраняются",
     ),
+    (
+        "there are no faces to group yet — run “Find faces” first",
+        "группировать пока нечего — сначала нажмите «Найти лица»",
+    ),
     ("Groups", "Группы"),
     ("All people", "Все лица"),
     ("no name", "без имени"),

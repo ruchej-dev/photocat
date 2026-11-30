@@ -6,7 +6,7 @@ use photocat_ml::embed;
 use photocat_ml::faces;
 use photocat_core::i18n::{self, t};
 use photocat_data::storage;
-use crate::app::{dialog_width, App, StorageAction};
+use crate::app::{dialog_width, App, BusyAction, StorageAction};
 use crate::buttons::{word_button, WordButton};
 use crate::icon::Icon;
 use crate::theme::dim;
@@ -88,6 +88,12 @@ impl App {
         }
         if confirmed {
             self.storage_confirm = None;
+            // The dialog can outlive the state it was opened in: a pass that started meanwhile
+            // takes the action back rather than writing underneath it (M29.4).
+            if let Some(reason) = action.busy().and_then(|a| self.busy_reason(a)) {
+                self.fail(reason);
+                return;
+            }
             if action == StorageAction::Compact {
                 // A rebuild of the file is a background pass (M26.8): the window stays live and
                 // the top strip shows its row.
@@ -218,7 +224,11 @@ impl App {
             )
         };
         stat_row(ui, t(lang, "Database file:"), &facts);
-        let can_compact = space.worth_compacting() && self.compact_rx.is_none();
+        // A run of any pass holds the database for the length of its batches, so the file cannot be
+        // rebuilt underneath it (M29.4): the button is disabled and says which pass and how much is
+        // left. The ordinary hint stays for the other reason — nothing to reclaim (M26.8).
+        let busy = self.busy_reason(BusyAction::Compact);
+        let can_compact = space.worth_compacting() && self.compact_rx.is_none() && busy.is_none();
         let hint = if can_compact {
             t(
                 lang,
@@ -232,14 +242,16 @@ impl App {
                 "nothing to reclaim — under 1 MiB or under 5 % of the file is free. Free pages are left by “Remove from the index”, a reset of the index, tags and faces wiped after a file changed and deleted album rows",
             )
         };
-        if ui
+        let mut compact = ui
             .add_enabled(
                 can_compact,
                 WordButton::new(Icon::Inventory, t(lang, "Compact the database…")),
             )
-            .on_hover_text(hint)
-            .clicked()
-        {
+            .on_hover_text(hint);
+        if let Some(reason) = &busy {
+            compact = compact.on_disabled_hover_text(reason);
+        }
+        if compact.clicked() {
             self.storage_confirm = Some(StorageAction::Compact);
         }
         ui.add_space(8.0);
@@ -248,21 +260,33 @@ impl App {
                 .size(11.0)
                 .color(dim(ui)),
         );
-        if ui
-            .add(WordButton::new(Icon::Cleaning, t(lang, "Clear the previews…")))
-            .on_hover_text(t(lang, "only <cache>/photocat/thumbs; the archive is untouched"))
-            .clicked()
-        {
+        let busy = self.busy_reason(BusyAction::ClearPreviews);
+        let mut previews = ui
+            .add_enabled(
+                busy.is_none(),
+                WordButton::new(Icon::Cleaning, t(lang, "Clear the previews…")),
+            )
+            .on_hover_text(t(lang, "only <cache>/photocat/thumbs; the archive is untouched"));
+        if let Some(reason) = &busy {
+            previews = previews.on_disabled_hover_text(reason);
+        }
+        if previews.clicked() {
             self.storage_confirm = Some(StorageAction::Thumbs);
         }
-        if ui
-            .add(WordButton::new(Icon::Cleaning, t(lang, "Clear the face crops…")))
+        let busy = self.busy_reason(BusyAction::ClearFaces);
+        let mut crops = ui
+            .add_enabled(
+                busy.is_none(),
+                WordButton::new(Icon::Cleaning, t(lang, "Clear the face crops…")),
+            )
             .on_hover_text(t(
                 lang,
                 "the crops and the face rows; after that “Find faces” runs again",
-            ))
-            .clicked()
-        {
+            ));
+        if let Some(reason) = &busy {
+            crops = crops.on_disabled_hover_text(reason);
+        }
+        if crops.clicked() {
             self.storage_confirm = Some(StorageAction::Faces);
         }
         if ui

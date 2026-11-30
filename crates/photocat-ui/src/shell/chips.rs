@@ -33,7 +33,7 @@ pub(crate) fn cloud_chip(ui: &mut egui::Ui, text: &str, selected: bool, height: 
     let size = egui::vec2(galley.size().x + 14.0, height);
     let (rect, resp) = ui.allocate_exact_size(size, egui::Sense::click());
     #[cfg(test)]
-    crate::app::note_target(text, rect.intersect(ui.clip_rect()));
+    crate::app::note_target(text, rect.intersect(ui.clip_rect()), resp.enabled());
     if ui.is_rect_visible(rect) {
         let (fill, border, color) = if selected {
             (th.accent_soft, th.accent, th.accent)

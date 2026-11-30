@@ -3,7 +3,7 @@
 use photocat_data::db;
 use photocat_ml::embed;
 use photocat_core::i18n::{self, t};
-use crate::app::{App, IntegrityJob, View};
+use crate::app::{App, IntegrityJob, PassKind, View};
 use crate::buttons::*;
 use crate::frame::*;
 use crate::icon::*;
@@ -164,36 +164,45 @@ impl App {
         );
     }
 
+    /// The running passes with their progress, in the order of their progress rows (M25.8,
+    /// M29.4): the status bar names them and `App::busy_reason` asks which one blocks an action.
+    pub(crate) fn running_pass_list(&self) -> Vec<(PassKind, Option<&db::Progress>)> {
+        let mut out = Vec::new();
+        if self.rx.is_some() {
+            out.push((PassKind::Index, self.progress.as_deref()));
+        }
+        if self.embed_rx.is_some() {
+            out.push((PassKind::Clip, self.embed_progress.as_deref()));
+        }
+        if self.ocr_rx.is_some() {
+            out.push((PassKind::Ocr, self.ocr_progress.as_deref()));
+        }
+        if self.face_rx.is_some() {
+            out.push((PassKind::People, self.face_progress.as_deref()));
+        }
+        if self.trash_rx.is_some() {
+            out.push((PassKind::Trash, self.trash_progress.as_deref()));
+        }
+        if self.export_rx.is_some() {
+            out.push((PassKind::Export, self.export_progress.as_deref()));
+        }
+        if self.integrity_rx.is_some() {
+            out.push((PassKind::Integrity, self.integrity_progress.as_deref()));
+        }
+        if self.compact_rx.is_some() {
+            out.push((PassKind::Compact, self.compact_progress.as_deref()));
+        }
+        out
+    }
+
     /// The background passes that are running, in the order of their progress rows (M25.8). The
     /// labels are the same strings `pass_rows` prints: "CLIP" and "OCR" are names, the rest are
     /// translated words.
     pub(crate) fn running_passes(&self, lang: i18n::Lang) -> Vec<&'static str> {
-        let mut out = Vec::new();
-        if self.rx.is_some() {
-            out.push(t(lang, "Indexing"));
-        }
-        if self.embed_rx.is_some() {
-            out.push("CLIP");
-        }
-        if self.ocr_rx.is_some() {
-            out.push("OCR");
-        }
-        if self.face_rx.is_some() {
-            out.push(t(lang, "People"));
-        }
-        if self.trash_rx.is_some() {
-            out.push(t(lang, "Trash"));
-        }
-        if self.export_rx.is_some() {
-            out.push(t(lang, "Export"));
-        }
-        if self.integrity_rx.is_some() {
-            out.push(t(lang, "Integrity"));
-        }
-        if self.compact_rx.is_some() {
-            out.push(t(lang, "Compact"));
-        }
-        out
+        self.running_pass_list()
+            .into_iter()
+            .map(|(pass, _)| pass.label(lang))
+            .collect()
     }
 
     /// The word of the status bar (M25.8): the running pass, "N passes" for two or more, `None`
