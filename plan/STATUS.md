@@ -26,8 +26,9 @@ then the settings dialog (`ui/screens/settings/`, step 6b) have left `app.rs` fo
 window is identical; steps 1–4 moved the theme, the text, the icons, the buttons, the image
 helpers, the widgets and the frame metrics, then the shell, then the grid and the cells, then the
 inspector and the viewer; step 6c moved the folder list (`ui/screens/folders.rs`); step 6d moved
-the pass pumps to `ui/actions/` and the chrome to `ui/window.rs`, so the content of the frame is
-what is left) → planned:M27.7–M27.8 (modules first, then seven crates); the product builds the 2026-11-27 plan asked
+the pass pumps to `ui/actions/` and the chrome to `ui/window.rs`; step 6e moved the content of the
+frame to `ui/content/`, so `impl eframe::App` is a 16-line router; the `impl App` helpers still in
+`app.rs` are what is left) → planned:M27.7–M27.8 (modules first, then seven crates); the product builds the 2026-11-27 plan asked
 for (ADR 0056) shipped as the release pipeline of 2026-11-29 — ADR 0053 and 0054 — with one
 difference: the man page is still missing.
 → done:M28.3 (AUR: the PKGBUILD AUR carries is built from the release tarball with a real checksum, `push-to-aur.sh` commits the PKGBUILD and its `.SRCINFO`, and the name `photocat` was free; the channel: an `announce` job posts a plain-text message with the version and the release link, guarded by two secrets) → released:0.1.0 (2026-11-29 — the tag `v0.1.0` published a `.deb` 19 616 072 B, an Arch package
@@ -46,8 +47,10 @@ card and the viewer; step 5 moved every screen — "Integrity", "Trash", "Duplic
 moved the album dialogs, step 6b the settings dialog with its seven panes, the storage
 confirmations and the limited-feature info, and step 6c the folder list with the built-in picker.
 Step 6d moved the prologue and the fourteen pumps to `ui/actions/` and the chrome to `ui/window.rs`;
-what is left in `app.rs` is the frame's content — `impl eframe::App` with its 769-line `ui`, the
-central block that borrows the rows and writes the presses back.
+step 6e moved the frame's content — the taken rows, the title, the per-view bodies and the presses —
+to `ui/content/`, so `impl eframe::App` is a 16-line router. What is left in `app.rs` is `impl App`
+with its helper methods — 1 811 production lines — and the file itself is 2 816, still over the
+700-line budget; moving those helpers by subject into `ui/actions/` is what remains of the step.
 
 **The queue after M27.8 (planned 2026-11-30).** `plan/BACKLOG.md` § "The queue after the
 refactoring" holds seven milestones, in dependency order: M29 (a pass stops owning the window —
@@ -72,6 +75,21 @@ four skills are deleted, every English document lost its "Russian version" line,
 `src/i18n/terms/`, the CLI help and report strings, `CHANGELOG.ru.md`, `README.ru.md`,
 `docs/index.ru.md`, the package readme and the channel post — because nothing reads a development
 document in Russian except the owner, who reads the source in English.
+
+**M27.6, step 6e (done).** The content of the frame left `app.rs` for `src/ui/content/`: `mod.rs`
+(654) holds `ContentState` — the rows, the groups, the albums and the faces taken out of `App`, the
+calendar, the filters, the ribbon and the ~45 presses — `content` (55: the tile cache leaves `App`
+too, so the drawing can still borrow the settings), `content_state` (1), `content_title` (85: the
+name and the facts of each view), `draw_content` (1: the one `CentralPanel` and its ribbon),
+`draw_view` (1: the dispatch) and the six bodies — `draw_grid`, `draw_albums`, `draw_dupes`,
+`draw_calendar`, `draw_faces`, `draw_trash` — each holding the borrows its screen needs; `press.rs`
+(415) holds `apply_content` and the eleven press groups — the rows come back first (`return_rows`),
+then the duplicates threshold, the view settings, the album requests, the chips, the tiles and the
+trash, the face settings, the quarantine and the face groups. `ContentState` is the context and the
+press struct the 6d note asked for. `impl eframe::App for App` is **16** production lines and `ui` is
+gone from `BUDGET_EXEMPT` (6 items now, from 7); `app.rs` is **2 816** production lines, from 3 581.
+The window is identical: `cargo test` 367 + 3, clippy clean, `check.sh` 231 / 0, `rust-analyzer
+diagnostics` 0 errors.
 
 **M27.6, step 6d (done).** The frame started to leave `app.rs`. `src/ui/actions/` (M27.6's
 `actions/` in the tree) holds what a frame does besides drawing: `mod.rs` (the note) and `pump.rs`

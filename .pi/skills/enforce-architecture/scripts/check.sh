@@ -196,10 +196,12 @@ BUDGET_EXEMPT=(
   # `roots_modal` is the rows, the footer and the presses applied, so it left the list too.
   # Step 6d moved the pass pumps into `ui/actions/pump.rs` and the chrome of the frame into
   # `ui/window.rs`: → 3 581; `impl eframe::App for App` fell to 771, under the 800 budget, so it
-  # left the list, and only the 769-line `ui` is left of the frame.
-  "src/ui/app.rs|file|-|3581"
+  # left the list, and only the 769-line `ui` was left of the frame. Step 6e moved the content of
+  # the frame into `ui/content/` (`mod.rs`: the state, the title and the per-view bodies;
+  # `press.rs`: the presses applied after the borrows): → 2 816, and `impl eframe::App` is a
+  # 16-line router, so the `ui` function left the list too.
+  "src/ui/app.rs|file|-|2816"
   "src/ui/app.rs|impl|App|1811"
-  "src/ui/app.rs|fn|ui|769"
   "src/ui/icon.rs|fn|paint_icon|475"
   "src/ui/app.rs|fn|reload|282"
   "src/derive.rs|file|-|776"

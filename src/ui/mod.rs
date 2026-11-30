@@ -7,6 +7,7 @@
 pub mod actions;
 pub mod app;
 pub mod buttons;
+pub mod content;
 pub mod frame;
 pub mod icon;
 pub mod image;

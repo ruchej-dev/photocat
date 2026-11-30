@@ -92,6 +92,9 @@ src/
                            of the background passes (step 6d)
                  window.rs  the chrome of the frame: the strip, the status line, the panels,
                            the dialogs and the "Integrity" form (step 6d)
+                 content/  mod.rs (the taken rows, the title and the per-view bodies) and
+                           press.rs (the presses applied after the borrows) — the central
+                           panel of a frame (step 6e)
 ```
 
 **The module budget.** Production code holds at most **700 lines per file**, an **`impl` block 800**,

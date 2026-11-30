@@ -97,6 +97,10 @@ maintainer needs. A release takes the `[Unreleased]` section, gives it a version
   passes are `ui/actions/` (`mod.rs`, `pump.rs`), the chrome of the window — the top strip, the
   status line, the panels, the dialogs and the "Integrity" form — is `ui/window.rs`; the window is
   identical, and `ui` itself is the last function over the budget [M27.6].
+- The content of a frame is a folder: `ui/content/mod.rs` takes the rows and the groups out of
+  `App`, draws the ribbon, the view of the moment and the selection bar, and `ui/content/press.rs`
+  applies what was pressed after the borrows are released; `impl eframe::App` is a 16-line
+  router and `app.rs` is 2 816 production lines, from 3 581 [M27.6].
 
 ## [0.1.0] — the first release, 2026-11-29
 

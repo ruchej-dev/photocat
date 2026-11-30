@@ -1,7 +1,7 @@
 //! A GUI on egui: the preview grid, duplicate groups, the timeline, starting an index pass.
 
 use crate::db::{self, FileRow, Progress};
-use crate::dupes::{self, Group};
+use crate::dupes::Group;
 use crate::embed;
 use crate::faces;
 use crate::i18n::{self, t};
@@ -20,23 +20,13 @@ pub(crate) use crate::ui::screens::cards::caption_name;
 pub(crate) use crate::ui::screens::viewer_frame::{
     clamp_pan, one_to_one_zoom, rotate_rect, rotated_size,
 };
-use crate::ui::screens::cards::FaceCells;
-use crate::ui::screens::calendar::calendar_body;
-use crate::ui::screens::albums::{albums_body, AlbumsCtx};
-use crate::ui::screens::dupes::dupes_body;
-use crate::ui::screens::people::{faces_body, FaceSettingsPress, FacesCtx};
-use crate::ui::screens::grid::draw_files;
 pub(super) use crate::ui::screens::albums::{AlbumAction, AlbumDialog};
 pub(crate) use crate::ui::screens::calendar::CalScale;
-pub(super) use crate::ui::screens::dupes::DupesPress;
 pub(super) use crate::ui::screens::integrity::{
     IntegrityJob, IntegrityOutcome, IntegrityReply,
 };
 #[cfg(test)]
 pub(super) use crate::ui::screens::integrity::IntegrityPlan;
-use crate::ui::shell::chips::FilterClear;
-use crate::ui::shell::ribbon::{ribbon, RibbonState};
-use crate::ui::shell::selection::selection_bar;
 use crate::ui::text::*;
 use crate::ui::theme::*;
 #[cfg(test)]
@@ -46,7 +36,7 @@ use crate::ui::screens::album_cards::{
 };
 #[cfg(test)]
 use crate::ui::shell::chips::shorten;
-use crate::ui::screens::calendar::{monday_of, parse_date, week_range};
+use crate::ui::screens::calendar::{monday_of, parse_date};
 #[cfg(test)]
 use crate::ui::screens::calendar::{
     days_in_month, first_weekday_monday, nearest_file_month, shift_month, shift_to_file_month,
@@ -393,7 +383,7 @@ pub(super) fn cmp_date_none_last(a: Option<&str>, b: Option<&str>, desc: bool) -
 
 /// Months in the chosen sort order; "No date" is always the last group (M17).
 /// Inside a group the order comes from `ordered`, there is no second sort key.
-fn month_groups(
+pub(super) fn month_groups(
     ordered: &[usize],
     items: &[db::FileRow],
     ascend: bool,
@@ -454,7 +444,7 @@ pub(super) fn dialog_height(ctx: &egui::Context, want: f32) -> f32 {
 
 /// A grid group heading: the month at 14 px, the file count and the volume at 11 px (as in PhotoPrism).
 /// A month without a date is a separate last group, not a junk key at the top of the list.
-fn month_header(ui: &mut egui::Ui, key: &str, files: usize, bytes: i64, lang: i18n::Lang) {
+pub(super) fn month_header(ui: &mut egui::Ui, key: &str, files: usize, bytes: i64, lang: i18n::Lang) {
     month_row(ui, key, files, bytes, lang);
     ui.add_space(4.0);
 }
@@ -496,19 +486,19 @@ fn month_row(ui: &mut egui::Ui, key: &str, files: usize, bytes: i64, lang: i18n:
 /// (M22.4) needs the places to know which group is under the top edge of the grid area.
 pub(super) struct MonthHead {
     /// The top of the heading in window coordinates (it moves up with the scroll).
-    top: f32,
+    pub(super) top: f32,
     /// The heading with its spacing: the height the pinned heading takes.
-    height: f32,
-    key: String,
-    files: usize,
-    bytes: i64,
+    pub(super) height: f32,
+    pub(super) key: String,
+    pub(super) files: usize,
+    pub(super) bytes: i64,
 }
 
 /// The month heading pinned at the top of the grid area (M22.4, the former M13e): while a group is
 /// on screen its heading stays at the top edge, and the next group's heading pushes it out. It is
 /// drawn over the grid on the canvas tone — not in a nested `ScrollArea`, so the grid keeps one
 /// scroll of its own.
-fn draw_sticky_month(ui: &mut egui::Ui, viewport: egui::Rect, heads: &[MonthHead], lang: i18n::Lang) {
+pub(super) fn draw_sticky_month(ui: &mut egui::Ui, viewport: egui::Rect, heads: &[MonthHead], lang: i18n::Lang) {
     if heads.is_empty() || viewport.height() <= 1.0 {
         return;
     }
@@ -1504,7 +1494,7 @@ impl App {
     }
 
     /// Close the album: the tree stays, the grid dims, the order returns to the date.
-    fn album_close(&mut self) {
+    pub(crate) fn album_close(&mut self) {
         self.album_selected = None;
         self.album_browse_all = false;
         self.album_files.clear();
@@ -1543,7 +1533,7 @@ impl App {
         out
     }
 
-    fn album_open_dialog(&mut self, dialog: AlbumDialog) {
+    pub(crate) fn album_open_dialog(&mut self, dialog: AlbumDialog) {
         let lang = self.settings.lang;
         let id = match self.album_selected {
             Some(id) => id,
@@ -1755,7 +1745,7 @@ impl App {
     }
 
     /// The actions of the "Albums" panel. Errors go to the status bar, no data is lost.
-    fn album_apply(&mut self, action: AlbumAction) {
+    pub(crate) fn album_apply(&mut self, action: AlbumAction) {
         let lang = self.settings.lang;
         // Opening an album and going back to the root need no open album: the root of the albums is
         // the card grid, and a card there must open its album (M22.21).
@@ -1934,7 +1924,7 @@ impl App {
         }
     }
 
-    fn reset_filters(&mut self) {
+    pub(crate) fn reset_filters(&mut self) {
         let lang = self.settings.lang;
         // The catalog scope is a filter too (M26.7): "Reset" brings every catalog back, and the
         // rows of the other roots return with it.
@@ -1955,7 +1945,7 @@ impl App {
 
     /// Going from a face to the photo: not into the common grid but into the calendar day it lies in.
     /// Without a date — the common grid with this file selected.
-    fn open_from_faces(&mut self, file_id: i64) {
+    pub(crate) fn open_from_faces(&mut self, file_id: i64) {
         let lang = self.settings.lang;
         // The old search and filter must not hide the photo inside a calendar day.
         self.reset_filters();
@@ -2114,7 +2104,7 @@ impl App {
 
     /// Clear the selection. The fact goes to the status bar only if there was something to
     /// clear: otherwise the action stays silent and does not overwrite someone else's message.
-    fn clear_picked(&mut self, message: &str) {
+    pub(crate) fn clear_picked(&mut self, message: &str) {
         if self.picked.is_empty() {
             return;
         }
@@ -2124,7 +2114,7 @@ impl App {
     }
 
     /// Select one file: it is also the last one selected for the inspector.
-    fn select_one(&mut self, id: i64) {
+    pub(crate) fn select_one(&mut self, id: i64) {
         self.selected = Some(id);
         self.picked.clear();
         self.picked.insert(id);
@@ -2133,7 +2123,7 @@ impl App {
 
     /// A click on a tile: a plain one selects one, Ctrl adds or removes, Shift takes a range
     /// in the current grid order (`order` — the ids in the order of `App::ordered`).
-    fn pick_clicked(&mut self, id: i64, click: PickClick, order: &[i64]) {
+    pub(crate) fn pick_clicked(&mut self, id: i64, click: PickClick, order: &[i64]) {
         let lang = self.settings.lang;
         match click {
             PickClick::Plain => self.select_one(id),
@@ -2174,7 +2164,7 @@ impl App {
     }
 
     /// "Select all": only what is visible now (filter, search and order come from `ordered`).
-    fn pick_all(&mut self) {
+    pub(crate) fn pick_all(&mut self) {
         let order: Vec<i64> = self
             .ordered(&self.filtered())
             .iter()
@@ -2231,7 +2221,7 @@ impl App {
     /// How the file grid is shown. On the Albums screen the "Cards / List" switch of the album
     /// control row drives the photos too, so one switch changes the album cards and its snapshots
     /// (M22.23); everywhere else the cell view of the ribbon decides.
-    fn grid_cell_style(&self) -> db::CellStyle {
+    pub(crate) fn grid_cell_style(&self) -> db::CellStyle {
         if self.view == View::Albums {
             if self.settings.album_list {
                 db::CellStyle::List
@@ -2428,7 +2418,7 @@ impl App {
         });
     }
 
-    fn start_faces(&mut self) {
+    pub(crate) fn start_faces(&mut self) {
         if self.face_rx.is_some() || !faces::model_present(&self.settings) {
             return;
         }
@@ -2454,7 +2444,7 @@ impl App {
         });
     }
 
-    fn start_face_clusters(&mut self) {
+    pub(crate) fn start_face_clusters(&mut self) {
         if self.face_rx.is_some() {
             return;
         }
@@ -2472,7 +2462,7 @@ impl App {
     /// One face leaves the open group into a new one (M26.10). The screen stays where it was:
     /// the open group is never switched to the new one, and a group the split left empty simply
     /// disappears from the list. `open` is the selection at the moment of the click.
-    fn split_face_keeping_view(&mut self, face_id: i64, open: Option<i64>) {
+    pub(crate) fn split_face_keeping_view(&mut self, face_id: i64, open: Option<i64>) {
         let lang = self.settings.lang;
         match faces::split(&self.db_path, face_id) {
             Ok(_cid) => {
@@ -2489,7 +2479,7 @@ impl App {
 
     /// Count what the matching sliders would propose (M26.16): the same step as a rebuild's last
     /// phase, in dry-run mode, off the UI thread. It reads the DB and writes nothing.
-    fn start_face_plan(&mut self) {
+    pub(crate) fn start_face_plan(&mut self) {
         if self.face_plan_rx.is_some() {
             return;
         }
@@ -2506,7 +2496,7 @@ impl App {
 
     /// Look for the named people only (M26.17): the cheap half of a rebuild, it rewrites the
     /// quarantine and moves no face. The groups stay as they are.
-    fn start_face_match(&mut self) {
+    pub(crate) fn start_face_match(&mut self) {
         if self.face_rx.is_some() {
             return;
         }
@@ -2523,7 +2513,7 @@ impl App {
 
     /// The owner answered the quarantine (M26.17): confirmed faces join the person they resemble
     /// and are pinned, turned-down ones stay where they are and are pinned too. Rows only.
-    fn answer_quarantine(&mut self, face_ids: &[i64], confirm: bool) {
+    pub(crate) fn answer_quarantine(&mut self, face_ids: &[i64], confirm: bool) {
         let lang = self.settings.lang;
         let result = if confirm {
             faces::confirm_matches(&self.db_path, face_ids)
@@ -2554,7 +2544,7 @@ impl App {
 
     /// Every ticked face leaves the open group into its own new one, in one DB action (M26.10):
     /// the ticks clear, the group stays open and the status says how many left.
-    fn split_picked_keeping_view(&mut self, open: Option<i64>) {
+    pub(crate) fn split_picked_keeping_view(&mut self, open: Option<i64>) {
         let ids: Vec<i64> = self.face_picked.iter().copied().collect();
         let lang = self.settings.lang;
         match faces::split_many(&self.db_path, &ids) {
@@ -2586,7 +2576,7 @@ impl App {
         }
     }
 
-    fn start_face_download(&mut self) {
+    pub(crate) fn start_face_download(&mut self) {
         if self.face_download_rx.is_some() || !self.face_download_consent {
             return;
         }
@@ -2812,763 +2802,8 @@ impl eframe::App for App {
         if self.draw_window_chrome(ui) {
             return;
         }
-        let visible = self.filtered();
-        // The tile order is computed here and nowhere else (M17): the grid, the full screen and the
-        // selection (M18) take the very same list.
-        let ordered = self.ordered(&visible);
-        // The order for Shift+click — the same ids in the same order as the tiles.
-        let pick_order: Vec<i64> = ordered.iter().map(|&i| self.items[i].id).collect();
-        // The snapshot of the filters is taken before the grid borrows `&mut self.textures`.
-        let chips = self.chips_snapshot();
-        let tag_filter_now = self.tag_filters.clone();
-        let tag_filter_raw = tag_filter_now
-            .iter()
-            .map(|t| self.tag_threshold(t))
-            .fold(0.0_f32, f32::max);
-        let items = std::mem::take(&mut self.items);
-        let grid_cell_style = self.grid_cell_style();
-        let mut cells = Cells {
-            textures: &mut self.textures,
-            missing: &mut self.missing,
-            thumbs_dir: &self.thumbs_dir,
-            selected: self.selected,
-            picked: &self.picked,
-            clicked: None,
-            open_clicked: None,
-            show_keep: self.view == View::Dupes,
-            keep_clicked: None,
-            trash_mode: self.view == View::Trash,
-            restore_clicked: None,
-            tile: self.tile_size,
-            lang: self.settings.lang,
-            budget: 8,
-            cell_style: grid_cell_style,
-            time_only: false,
-            // The background a tile lies on: the corner cuts of the preview paint exactly it.
-            // A duplicate group is a card, so its tiles lie on the card tone (M22.9).
-            bg: if self.view == View::Dupes {
-                theme(ui).card
-            } else {
-                theme(ui).canvas
-            },
-        };
-        let groups = std::mem::take(&mut self.groups);
-        let trash_items = std::mem::take(&mut self.trash_items);
-        let albums = std::mem::take(&mut self.albums);
-        let album_selected = self.album_selected;
-        let mut album_expanded = std::mem::take(&mut self.album_expanded);
-        let mut album_browse = self.album_browse_all;
-        let mut album_action: Option<AlbumAction> = None;
-        let mut album_dialog_request: Option<AlbumDialog> = None;
-        let mut album_export_request: Option<i64> = None;
-        let mut trash_clear = false;
-        let mut trash_restore_all = false;
-        let face_clusters = std::mem::take(&mut self.face_clusters);
-        let face_views = std::mem::take(&mut self.face_views);
-        // The quarantine (M26.17): the face → person proposals, drawn as their own list.
-        let face_proposals = std::mem::take(&mut self.face_proposals);
-        let face_quarantine = self.face_quarantine;
-        let mut face_picked = self.face_picked.clone();
-        let mut clear_picked = false;
-        let mut face_group_input = self.face_group_input.clone();
-        let mut face_cells = FaceCells {
-            textures: std::mem::take(&mut self.face_textures),
-            missing: std::mem::take(&mut self.face_missing),
-            dir: db::cache_dir().join("faces"),
-            selected_file: self.selected,
-            split_clicked: None,
-            confirmed: None,
-            rejected: None,
-            open_clicked: None,
-            viewer_clicked: None,
-            picked: face_picked.clone(),
-            tile: self.tile_size,
-        };
-        let face_selected = self.face_selected_cluster;
-        let face_together = self.face_together;
-        let face_picked_clusters = self.face_picked_clusters.clone();
-        let mut face_label_input = self.face_label_input.clone();
-        let face_total = self.face_faces;
-        let face_photos = self.face_photos;
-        let mut face_save_label: Option<String> = None;
-        let mut face_assign: Option<String> = None;
-        // The ticked strangers leave the open group in one press (M26.10).
-        let mut face_split_picked = false;
-        // The quarantine is answered per face, or all at once (M26.17).
-        let mut face_confirm: Vec<i64> = Vec::new();
-        let mut face_reject: Vec<i64> = Vec::new();
-        let mut face_confirm_all = false;
-        // The "all together" search switches off and on again on the page (M26.14).
-        let mut face_together_toggle = false;
-        // What the settings block of the People screen reported this frame (M26.14).
-        let mut face_press = FaceSettingsPress::None;
-        // What the settings block of the duplicates screen reported this frame (M26.18).
-        let mut dupes_press = DupesPress::None;
-        // The count of the matching sliders is started after the tiles release the borrows
-        // (M26.16).
-        let mut face_plan_request = false;
-        let mut reset = false;
-        let mut empty_click = false;
-        let mut album_pick_request = false;
-        let mut view_save = false;
-        let mut clear_chips = FilterClear::default();
-        let view = self.view;
-        let lang = self.settings.lang;
-        let files_n = |n: usize| i18n::count(lang, n,"file");
-        let mut cal_year = self.cal_year;
-        let mut cal_month = self.cal_month;
-        let mut cal_day = self.cal_day.clone();
-        let mut cal_scale = self.cal_scale;
-        let mut cal_week = self.cal_week;
-
-        let (title, count) = match view {
-            View::Grid => (
-                t(lang, "All files").to_string(),
-                if visible.len() == items.len() {
-                    files_n(items.len())
-                } else {
-                    {
-                            i18n::fill(lang, "{} of {} files", &[visible.len().to_string(), items.len().to_string()])
-                        }
-                },
-            ),
-            // M22.6: the heading names the view, not the open album — the album's own card header
-            // (the name at 14 px and its facts) is drawn above its sub-albums, so the name is not
-            // printed twice on one screen.
-            View::Albums => (
-                t(lang, "Albums").to_string(),
-                i18n::count(lang, albums.len(), "album"),
-            ),
-            View::Dupes => {
-                let waste: i64 = groups.iter().map(|g| g.waste).sum();
-                (
-                    t(lang, "Duplicates & series").to_string(),
-                    {
-                            i18n::fill(lang, "{}, {} spare", &[i18n::count(lang, groups.len(), "group"), db::human_in(lang, waste).to_string()])
-                        },
-                )
-            }
-            // The facts of the calendar name the layer: a year, a month or a day — the title of the
-            // screen stays "Calendar", so the tabs above the grid do not have to be read twice.
-            View::Calendar => (
-                t(lang, "Calendar").to_string(),
-                match cal_scale {
-                    CalScale::Year => t(lang, "the years of the archive").to_string(),
-                    CalScale::Month => format!("{cal_year}"),
-                    CalScale::Week => format!(
-                        "{} {}",
-                        i18n::month_name(lang, cal_month as usize),
-                        cal_year
-                    ),
-                    CalScale::Day => week_range(lang, cal_week),
-                },
-            ),
-            View::Faces => (
-                t(lang, "People").to_string(),
-                {
-                        i18n::fill(lang, "{} faces in {} photos", &[face_total.to_string(), face_photos.to_string()])
-                    },
-            ),
-            View::Trash => (
-                t(lang, "Trash").to_string(),
-                // The rows were taken from `self` above, before the title is built: the header
-                // must count the local list, otherwise it always says "0 files, 0 B".
-                i18n::fill(lang, "{} files, {}", &[trash_items.len().to_string(), db::human_in(lang, trash_items.iter().map(|r| r.size).sum()).to_string()]),
-            ),
-            // The "Integrity" screen is drawn before the grid (see `ui`); the branch is needed only
-            // for the enum match to be complete.
-            View::Integrity => (
-                t(lang, "Integrity").to_string(),
-                t(lang, "comparing copies and a sha256 manifest").to_string(),
-            ),
-        };
-
-        // M26.6: the ribbon reads and writes a copy of the grid's look — the tiles' cache below has
-        // already borrowed `App`, and the copy is applied to the settings after the frame.
-        let mut ribbon_state = RibbonState {
-            cell_style: self.settings.cell_style,
-            sort: self.settings.grid_sort,
-            layout: self.settings.grid_layout,
-            changed: false,
-        };
-        let searching = self.semantic_hits.is_some();
-        egui::CentralPanel::default().show(ui, |ui| {
-            // The content panel: the canvas background, the view heading and the row of chips.
-            egui::Frame::new()
-                .fill(theme(ui).canvas)
-                .inner_margin(egui::Margin::symmetric(12, 6))
-                .show(ui, |ui| {
-            // The content ribbon — one 44 px row, the mock-up's `h-11`: the view name and its
-            // facts on the left, the controls of the view on the right (M22.19). M26.6: the row is
-            // measured before it is drawn, and the title never runs under a control. The body lives
-            // in `ui/shell/ribbon.rs` (M27.6).
-            let album_scope_now = view == View::Albums && album_selected.is_some();
-            clear_chips = ribbon(
-                ui,
-                view,
-                lang,
-                &title,
-                &count,
-                album_scope_now,
-                searching,
-                &chips,
-                &mut ribbon_state,
-            );
-            ui.add_space(2.0);
-            ui.separator();
-            match view {
-            View::Grid => {
-                if items.is_empty() {
-                    ui.add_space(12.0);
-                    ui.label(t(
-                        lang,
-                        "Add a folder with the “+” of the catalog block, then “Re-index” in its menu.",
-                    ));
-                    return;
-                }
-                if visible.is_empty() {
-                    ui.add_space(12.0);
-                    match tag_filter_now.len() {
-                        0 => {
-                            ui.label(t(lang, "nothing found"));
-                        }
-                        1 => {
-                            ui.label(i18n::fill(
-                                lang,
-                                "no photos with the tag “{}” above the threshold {}% ({}) — lower the threshold slider in the left panel",
-                                &[
-                                    tag_filter_now[0].clone(),
-                                    self.settings.tag_show_pct.to_string(),
-                                    format!("{tag_filter_raw:.2}"),
-                                ],
-                            ));
-                        }
-                        _ => {
-                            ui.label(t(
-                                lang,
-                                "no photos carry all the picked tags above their thresholds — lower the threshold slider in the left panel",
-                            ));
-                        }
-                    }
-                    if word_button(ui, Icon::Close, t(lang, "Reset the filter")).clicked() {
-                        reset = true;
-                    }
-                    return;
-                }
-                // A click on an empty place clears the selection: the area is registered before the
-                // tiles, so a click on a tile stays a click on a tile.
-                let bg = ui.interact(
-                    ui.available_rect_before_wrap(),
-                    egui::Id::unique("grid-empty"),
-                    egui::Sense::click(),
-                );
-                let mut heads: Vec<MonthHead> = Vec::new();
-                let grid_out = egui::ScrollArea::vertical()
-                    .id_salt("grid")
-                    .auto_shrink([false, false])
-                    .show(ui, |ui| {
-                        // The order came from `App::ordered`; only the layout is here.
-                        // "Run" — one continuous grid without month headings.
-                        // In a semantic search the search sets the order, so the list is flat.
-                        if self.semantic_hits.is_some()
-                            || self.settings.grid_layout == db::GridLayout::Flat
-                        {
-                            let row: Vec<&FileRow> = ordered.iter().map(|&i| &items[i]).collect();
-                            draw_files(ui, ctx, &mut cells, &row);
-                            return;
-                        }
-                        // "By months": the months in sort order, "No date" as the last group in both
-                        // directions; inside a month — the `ordered` order.
-                        let ascend = self.settings.grid_sort == db::GridSort::DateAsc;
-                        for (key, ids) in month_groups(&ordered, &items, ascend) {
-                            let bytes: i64 = ids.iter().map(|&i| items[i].size).sum();
-                            let head_top = ui.cursor().top();
-                            month_header(ui, &key, ids.len(), bytes, lang);
-                            heads.push(MonthHead {
-                                top: head_top,
-                                height: ui.cursor().top() - head_top,
-                                key,
-                                files: ids.len(),
-                                bytes,
-                            });
-                            let row: Vec<&FileRow> = ids.iter().map(|&i| &items[i]).collect();
-                            draw_files(ui, ctx, &mut cells, &row);
-                            ui.add_space(24.0);
-                        }
-                    });
-                // M22.4: the heading of the group under the top edge stays in view.
-                draw_sticky_month(ui, grid_out.inner_rect, &heads, lang);
-                if bg.clicked() && cells.clicked.is_none() {
-                    empty_click = true;
-                }
-            }
-            View::Albums => {
-                let mut albums_ctx = AlbumsCtx {
-                    lang,
-                    items: &items,
-                    albums: &albums,
-                    visible: &visible,
-                    ordered: &ordered,
-                    selected: album_selected,
-                    expanded: &mut album_expanded,
-                    browse: &mut album_browse,
-                    filter: &mut self.album_filter,
-                    list: &mut self.settings.album_list,
-                    sort: &mut self.settings.album_sort,
-                    picked: &self.picked,
-                    album_set: &self.album_set,
-                    selected_file: self.selected,
-                    tile: self.tile_size,
-                };
-                let press = albums_body(ui, ctx, &mut cells, &mut albums_ctx);
-                if let Some(action) = press.action {
-                    album_action = Some(action);
-                }
-                if let Some(dialog) = press.dialog {
-                    album_dialog_request = Some(dialog);
-                }
-                if let Some(id) = press.export {
-                    album_export_request = Some(id);
-                }
-                view_save |= press.save;
-                empty_click |= press.empty_click;
-            }
-            View::Dupes => {
-                dupes_press = dupes_body(ui, ctx, &items, &groups, &mut self.max_dist, &mut cells, lang);
-            }
-            View::Calendar => {
-                let (year, month, day, scale, week) = calendar_body(
-                    ui, ctx, &mut cells, &items, &visible, lang, cal_year, cal_month,
-                    cal_day.clone(), cal_scale, cal_week,
-                );
-                cal_year = year;
-                cal_month = month;
-                cal_day = day;
-                cal_scale = scale;
-                cal_week = week;
-            }
-            View::Faces => {
-                let mut faces_ctx = FacesCtx {
-                    lang,
-                    items: &items,
-                    clusters: &face_clusters,
-                    views: &face_views,
-                    proposals: &face_proposals,
-                    settings: &mut self.settings,
-                    consent: &mut self.face_download_consent,
-                    plan: self.face_plan.as_ref(),
-                    plan_at: self.face_plan_at,
-                    plan_counting: self.face_plan_rx.is_some(),
-                    tuning_open: self.face_tuning_open,
-                    quarantine_open: face_quarantine,
-                    pass_running: self.face_rx.is_some(),
-                    pass_progress: self.face_progress.as_deref(),
-                    download_running: self.face_download_rx.is_some(),
-                    download_progress: self.face_download_progress.as_deref(),
-                    todo: self.face_todo as i64,
-                    images: self.face_images as i64,
-                    skipped: self.face_skipped as i64,
-                    faces_total: face_total,
-                    photos: face_photos,
-                    selected: face_selected,
-                    picked: &mut face_picked,
-                    group_input: &mut face_group_input,
-                    picked_clusters: &face_picked_clusters,
-                    together: face_together,
-                    label_input: &mut face_label_input,
-                };
-                let press = faces_body(ui, ctx, &mut cells, &mut face_cells, &mut faces_ctx);
-                face_press = press.settings;
-                face_plan_request |= press.plan_request;
-                face_save_label = press.save_label;
-                face_assign = press.assign;
-                face_split_picked = press.split_picked;
-                clear_picked |= press.unpicked;
-                face_confirm.extend(press.confirm);
-                face_reject.extend(press.reject);
-                face_confirm_all |= press.confirm_all;
-                face_together_toggle |= press.together_toggle;
-            }
-            View::Trash => {
-                let press = crate::ui::screens::trash::trash_body(ui, ctx, &trash_items, &mut cells, lang);
-                trash_clear |= press.clear;
-                trash_restore_all |= press.restore_all;
-            }
-            // Unreachable: the screen is drawn before the grid (see `ui`), but the enum must be
-            // matched completely.
-            View::Integrity => {}
-            }
-            // The selection bar of the mock-up: a floating pill at the bottom edge of the grid,
-            // where the eye is after picking a tile (M22.19). The body lives in
-            // `ui/shell/selection.rs` (M27.6); the presses are applied here.
-            if let Some(press) = selection_bar(ui, lang, &chips, visible.len(), albums.is_empty()) {
-                if press.add_album {
-                    album_pick_request = true;
-                }
-                if press.pick_all {
-                    clear_chips.pick_all = true;
-                }
-                if press.clear_pick {
-                    clear_chips.clear_pick = true;
-                }
-            }
-                });
-        });
-
-        self.items = items;
-        self.groups = groups;
-        self.trash_items = trash_items;
-        self.albums = albums;
-        self.album_expanded = album_expanded;
-        self.album_browse_all = album_browse;
-        self.face_clusters = face_clusters;
-        self.face_views = face_views;
-        self.face_proposals = face_proposals;
-        let face_split = face_cells.split_clicked;
-        let face_open = face_cells.open_clicked;
-        let face_viewer = face_cells.viewer_clicked;
-        self.face_textures = std::mem::take(&mut face_cells.textures);
-        self.face_missing = std::mem::take(&mut face_cells.missing);
-        self.face_label_input = face_label_input;
-        self.face_picked = if clear_picked {
-            HashSet::new()
-        } else {
-            face_cells.picked.clone()
-        };
-        self.face_group_input = face_group_input;
-        self.cal_year = cal_year;
-        self.cal_month = cal_month;
-        self.cal_day = cal_day;
-        self.cal_scale = cal_scale;
-        self.cal_week = cal_week;
-        let cell_open = cells.open_clicked;
-        let cell_click = cells.clicked;
-        let keep_click = cells.keep_clicked;
-        let restore_click = cells.restore_clicked;
-        // Release the borrows of self.textures/missing before open_viewer/reload.
-        #[allow(clippy::drop_non_drop)]
-        drop(cells);
-        // The settings of the duplicates screen (M26.18): the rows and the groups are back in
-        // `App`, so the threshold is saved and the pass or the plan runs over them.
-        if dupes_press != DupesPress::None {
-            let lang = self.settings.lang;
-            match dupes_press {
-                DupesPress::None => {}
-                DupesPress::Save => {
-                    self.settings.max_dist = self.max_dist;
-                    self.save_settings();
-                }
-                DupesPress::FindGroups => {
-                    let t0 = std::time::Instant::now();
-                    self.groups = dupes::find_groups(&self.items, self.max_dist);
-                    let waste: i64 = self.groups.iter().map(|g| g.waste).sum();
-                    self.status = i18n::fill(
-                        lang,
-                        "{}, {} duplicates, in {} s",
-                        &[
-                            i18n::count(lang, self.groups.len(), "group"),
-                            db::human_in(lang, waste),
-                            format!("{:.1}", t0.elapsed().as_secs_f32()),
-                        ],
-                    );
-                }
-                DupesPress::ExportPlan => {
-                    let path = db::cache_dir().join("plan.csv");
-                    let csv = dupes::plan_csv(&self.items, &self.groups, lang);
-                    let rows = csv.lines().count().saturating_sub(1);
-                    match std::fs::write(&path, &csv) {
-                        Ok(()) => {
-                            self.status = i18n::fill(
-                                lang,
-                                "the plan is written: {} ({} rows)",
-                                &[path.display().to_string(), rows.to_string()],
-                            )
-                        }
-                        Err(e) => {
-                            self.status = format!("{}: {e}", t(lang, "plan not written"));
-                        }
-                    }
-                }
-                DupesPress::CopyPlan => {
-                    ctx.copy_text(dupes::plan_csv(&self.items, &self.groups, lang));
-                    self.status = t(lang, "plan copied to the clipboard").into();
-                }
-            }
-        }
-        // The ribbon's copy of the look of the grid reaches the settings once the frame is over.
-        if ribbon_state.changed {
-            self.settings.cell_style = ribbon_state.cell_style;
-            self.settings.grid_sort = ribbon_state.sort;
-            self.settings.grid_layout = ribbon_state.layout;
-            view_save = true;
-        }
-        if view_save {
-            self.save_settings();
-        }
-        // The album dialog opens after the grid borrows are released (M19).
-        if let Some(dialog) = album_dialog_request {
-            self.album_open_dialog(dialog);
-        }
-        if let Some(action) = album_action {
-            self.album_apply(action);
-        }
-        if let Some(id) = album_export_request {
-            self.export_dialog_open(id);
-        }
-        // The "add to an album" dialog takes the selection as it was at the click (M22.20).
-        if album_pick_request {
-            let files: Vec<i64> = self.picked.iter().copied().collect();
-            self.album_pick_open(files);
-        }
-        // A chip removes exactly its own filter; the grid is recomputed on the next frame.
-        if clear_chips.query {
-            self.query.clear();
-        }
-        if clear_chips.catalog {
-            self.set_catalog_scope(None);
-        }
-        if let Some(i) = clear_chips.tag_at
-            && i < self.tag_filters.len()
-        {
-            self.tag_filters.remove(i);
-        }
-        if clear_chips.tags {
-            self.tag_filters.clear();
-        }
-        if clear_chips.year {
-            self.year_filter = None;
-        }
-        if clear_chips.no_date {
-            self.only_no_date = false;
-        }
-        if clear_chips.no_preview {
-            self.only_no_preview = false;
-        }
-        if clear_chips.kind {
-            self.kind_filter = KindFilter::All;
-        }
-        if clear_chips.hits {
-            self.semantic_hits = None;
-            self.ocr_snippets.clear();
-        }
-        if clear_chips.album {
-            self.album_close();
-        }
-        if clear_chips.pick_all {
-            self.pick_all();
-        } else if clear_chips.clear_pick {
-            self.clear_picked(t(lang, "the selection is cleared"));
-        }
-        if let Some(id) = cell_open {
-            self.open_viewer(id);
-        } else if let Some((id, kind)) = cell_click {
-            self.pick_clicked(id, kind, &pick_order);
-            self.prefetch_photo(id);
-        }
-        if empty_click && cell_click.is_none() {
-            self.clear_picked(t(lang, "the selection is cleared"));
-        }
-        if let Some(file_id) = face_viewer {
-            self.open_viewer(file_id);
-        }
-        if trash_restore_all {
-            let mut n = 0usize;
-            for r in &self.trash_items {
-                if db::untrash(&self.db_path, r.id).is_ok() {
-                    n += 1;
-                }
-            }
-            self.reload();
-            let lang = self.settings.lang;
-            self.status = format!(
-                "{}: {n}",
-                t(lang, "restored from the trash")
-            );
-        }
-        if let Some(id) = restore_click {
-            let lang = self.settings.lang;
-            match db::untrash(&self.db_path, id) {
-                Ok(()) => {
-                    self.reload();
-                    self.status = t(lang, "file restored from the trash").into();
-                }
-                Err(e) => self.status = format!("{}: {e}", t(lang, "file not restored")),
-            }
-        }
-        if trash_clear {
-            self.trash_confirm = true;
-        }
-        if let Some(keep_id) = keep_click {
-            self.select_one(keep_id);
-            if let Some(gi) = self
-                .groups
-                .iter()
-                .position(|g| g.members.iter().any(|&i| self.items[i].id == keep_id))
-            {
-                let members = self.groups[gi].members.clone();
-                let mut drops = Vec::new();
-                for &i in &members {
-                    if self.items[i].id == keep_id {
-                        self.items[i].decision = Some("keep".into());
-                    } else {
-                        self.items[i].decision = Some("drop".into());
-                        drops.push(self.items[i].id);
-                    }
-                }
-                let name = self
-                    .items
-                    .iter()
-                    .find(|r| r.id == keep_id)
-                    .and_then(|r| Path::new(&r.path).file_name().and_then(|s| s.to_str()))
-                    .unwrap_or(t(lang, "file"))
-                    .to_string();
-                match db::mark_keep(&self.db_path, keep_id, &drops) {
-                    Ok(()) => {
-                        self.status = match self.settings.lang {
-                            i18n::Lang::En => format!("kept {name}, {} marked spare", drops.len()),
-                            i18n::Lang::Ru => {
-                                i18n::fill(lang, "kept {}, {} marked spare", &[name.to_string(), drops.len().to_string()])
-                            }
-                        }
-                    }
-                    Err(e) => {
-                        self.status =
-                            format!("{}: {e}", t(self.settings.lang, "decision not saved"))
-                    }
-                }
-            }
-        }
-        if let Some(label) = face_save_label
-            && let Some(id) = face_selected
-        {
-            let lang = self.settings.lang;
-            // The name is the last decision (M26.11): the step matches the free faces at once and
-            // the status says how many joined the person.
-            match faces::label(&self.db_path, id, &label) {
-                Ok(matched) => {
-                    // The proposals have just been rewritten: the count of the thresholds is stale.
-                    self.face_plan_at = None;
-                    let mut line = if label.is_empty() {
-                        t(lang, "group name removed").to_string()
-                    } else {
-                        i18n::fill(lang, "the group is named: “{}”", std::slice::from_ref(&label))
-                    };
-                    if matched.worth_telling() {
-                        line.push_str(&format!("; {matched}"));
-                    }
-                    self.status = line;
-                    self.reload();
-                }
-                Err(e) => self.status = format!("{}: {e:#}", t(lang, "name not saved")),
-            }
-        }
-        if face_together_toggle {
-            self.face_together = !self.face_together;
-        }
-        if face_press != FaceSettingsPress::None {
-            let lang = self.settings.lang;
-            match face_press {
-                FaceSettingsPress::None => {}
-                FaceSettingsPress::Save => {
-                    self.save_settings();
-                    // A new closeness or lead: count what it would propose (M26.16).
-                    self.face_plan_at = None;
-                }
-                FaceSettingsPress::Tune => {
-                    self.face_tuning_open = !self.face_tuning_open;
-                    self.face_plan_at = None;
-                }
-                FaceSettingsPress::Match => self.start_face_match(),
-                FaceSettingsPress::Check => match faces::check_model(&self.settings) {
-                    Ok(()) => {
-                        self.status = t(lang, "the face model is checked: sha256 matched").into()
-                    }
-                    Err(e) => {
-                        self.status = format!("{}: {e:#}", t(lang, "the face model is not ready"))
-                    }
-                },
-                FaceSettingsPress::Download => self.start_face_download(),
-                FaceSettingsPress::StopDownload => {
-                    if let Some(p) = &self.face_download_progress {
-                        p.cancel();
-                        self.status = t(lang, "the face model download: stopping…").into();
-                    }
-                }
-                FaceSettingsPress::FindFaces => self.start_faces(),
-                FaceSettingsPress::Recluster => self.start_face_clusters(),
-                FaceSettingsPress::StopPass => {
-                    if let Some(p) = &self.face_progress {
-                        p.cancel();
-                        self.status =
-                            t(lang, "people: stopping after the current photos…").into();
-                    }
-                }
-            }
-        }
-        // The quarantine's answers (M26.17): a confirmed face joins the person it resembles, a
-        // turned-down one stays where it is and is pinned. A bulk confirmation asks nothing more —
-        // the list was on the screen — and a wrong one is split off on its tile afterwards.
-        if face_confirm_all {
-            let ids: Vec<i64> = self.face_proposals.iter().map(|p| p.face.id).collect();
-            if !ids.is_empty() {
-                self.answer_quarantine(&ids, true);
-            }
-        }
-        if !face_confirm.is_empty() {
-            self.answer_quarantine(&face_confirm, true);
-        }
-        if !face_reject.is_empty() {
-            self.answer_quarantine(&face_reject, false);
-        }
-        // The count of the matching sliders is started after the presses of the block: a value
-        // that was just saved is counted once, with the new number (M26.16).
-        if face_plan_request {
-            self.start_face_plan();
-        }
-        if let Some(face_id) = face_split {
-            let open = self.face_selected_cluster;
-            self.split_face_keeping_view(face_id, open);
-        }
-        if face_split_picked {
-            let open = self.face_selected_cluster;
-            self.split_picked_keeping_view(open);
-        }
-        if face_split.is_none()
-            && face_viewer.is_none()
-            && let Some(file_id) = face_open
-        {
-            self.open_from_faces(file_id);
-        }
-        if let Some(label) = face_assign {
-            let ids: Vec<i64> = self.face_picked.iter().copied().collect();
-            if !ids.is_empty() {
-                let lang = self.settings.lang;
-                match faces::group_picked(&self.db_path, &ids, &label) {
-                    Ok(cid) => {
-                        self.face_selected_cluster = Some(cid);
-                        self.face_picked.clear();
-                        self.reload();
-                        self.status = if label.trim().is_empty() {
-                            {
-                                    i18n::fill(lang, "{} faces are gathered into a new group; give it a name", &[ids.len().to_string()])
-                                }
-                        } else {
-                            {
-                                    i18n::fill(lang, "{} faces are assigned to the group “{}”", &[ids.len().to_string(), label.trim().to_string()])
-                                }
-                        };
-                    }
-                    Err(e) => self.status = format!("{}: {e:#}", t(lang, "faces not assigned")),
-                }
-            }
-        }
-        if reset {
-            self.reset_filters();
-        }
-        self.viewer_modal(ctx);
-        if self.photo_rx.is_some() || !self.photo_jobs.is_empty() {
-            ctx.request_repaint_after(std::time::Duration::from_millis(30));
-        }
+        // The content of the frame: the ribbon, the view of the moment and the presses it drew.
+        self.content(ui);
     }
 }
 
