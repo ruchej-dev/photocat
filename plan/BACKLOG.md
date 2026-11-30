@@ -3377,7 +3377,10 @@ where it is — it waits for a user on the previous LTS, not for this queue.
 Order: M29 (a pass stops owning the window) → M30 (the machine's resources) → M31 (the report) →
 M32 (indexing speed and the medium) → M33 (the size of the cache and of the database) → M34 (the
 version, the update check at GitHub, the Windows file identity) → M35 (one place for the model
-controls). The order is the dependency order: M29 makes writes possible during a pass, M30 measures
+controls). **M36** (a path reads the same on every system, and the export folder is picked) is the
+owner's report of 2026-11-30 and does not wait for this order: M36.2 touches only the export dialog
+and M36.1 only the path a walk produces and a string is compared with, so either can be taken
+between two tasks above when the Windows build is being used. The order is the dependency order: M29 makes writes possible during a pass, M30 measures
 what a pass may take, M31 records what a pass took, M32 spends that budget on the right work, M33
 removes what was written twice; M34 and M35 wait for the end because both touch the packaging and
 the settings that M29–M33 rewrite.
@@ -4295,3 +4298,98 @@ start (that is a 400 MiB read for nothing); a checksum in the DB that would age 
 
 **Files.** `crates/photocat-ui/src/**`, `crates/photocat-ml/src/**`, `crates/photocat-i18n/**`,
 `plan/STATUS.md`.
+
+---
+
+## M36 — a path reads the same on every system, and the export folder is picked, not typed (planned 2026-11-30)
+
+**Goal.** A path is one string from the walk to the screen: no `\\?\` in the inspector, no Linux
+example in a Windows dialog, and the folder an album is exported into is *chosen* with the picker
+that already exists instead of being typed and created by hand.
+
+**Source.** The owner, 2026-11-30, from the Windows build: “на windows в инспекторе путь к файлу
+начинается с `\\?\`, потом буква диска”; “при экспорте альбома надо не просто поле, куда путь
+писать, а выбор папки через кнопку. Сейчас на windows в поле каталог показывает
+`/mnt/disk/выгрузка — каталог уже существует`, т.е. ерунду. Поле сделать пустым, если не выбран
+каталог и добавить кнопку выбора каталога.”
+
+**What the code says.** Two defects with one cause each, and the first is not cosmetic.
+
+1. `crates/photocat-engine/src/index.rs:123` opens a run with `std::fs::canonicalize(root)`, and on
+   Windows that returns a **verbatim** path (`\\?\C:\Users\…`). `walkdir` yields every entry with the
+   same prefix and `index.rs:477` stores `path.to_string_lossy()` as `files.path`, so the prefix
+   reaches the inspector caption (`crates/photocat-ui/src/screens/inspector.rs:140`), the viewer, the
+   CLI reports and the album export's `src`. The harm goes beyond reading: `settings.roots` holds the
+   folder the owner picked (`C:\Users\…`, no prefix) while the rows carry `\\?\C:\…`, and
+   `db::under_root` compares the two with `Path::starts_with` — so on Windows the folder switch
+   (`settings.roots_off`, `Settings::path_hidden`) and the per-catalog passes (`Settings::pass_allows`,
+   M26.9) match **no row at all**: the switch hides nothing and the three boxes do nothing.
+2. `crates/photocat-ui/src/screens/album_dialogs.rs:294` gives the export field a *hint* —
+   `t(lang, "/mnt/disk/export — the folder exists already")`, whose Russian column is
+   `/mnt/disk/выгрузка — каталог уже существует` (`crates/photocat-core/src/i18n/terms/reports.rs:435`)
+   — a Linux example shown on every system, and no way to choose a folder: the path is typed by hand
+   and the folder has to exist already (`organize::check_out_dir`).
+
+**M36.1 — one form of a path, from the walk to the screen.**
+**Goal.** The same folder and the same file have one spelling in the DB, in the settings and on
+screen, on every system.
+**Acceptance criteria.**
+1. A new `crates/photocat-core/src/path.rs` holds the only place that knows the shapes:
+   `strip_verbatim(&str) -> Cow<str>` (`\\?\C:\a` → `C:\a`, `\\?\UNC\srv\share\x` → `\\srv\share\x`,
+   `/mnt/a` unchanged), `under(path, root)` and `display(&str)`. Idempotent, empty string safe, no
+   allocation for a path that carries no prefix; a unit test over the four shapes and the fallbacks.
+2. `index` stores the stripped form (`index.rs:123`/`477`), and `db::remove_root`,
+   `verify::manifest` and `organize::check_out_dir` canonicalize through the same helper, so a folder
+   added in the picker and a folder indexed are one string.
+3. Every surface shows the stripped form: the inspector caption (`screens/inspector.rs:140`), the
+   viewer's refusal line, the album export report, `stats`, `dupes` and `verify`. A check greps the
+   drawn text of the inspector and the viewer for `\\?\` and fails if it is there.
+4. The switch and the passes bite on Windows: `Settings::path_hidden` and `pass_allows` compare
+   through `under`, so a row stored with the prefix against a root without it (and the reverse) is
+   the same folder. A test covers all four combinations without a Windows machine.
+5. No row is rewritten (see “Not doing”): a DB indexed by 0.1.0 starts reading correctly the moment
+   the comparison and the display go through the helper — the paths stay as they are on disk.
+6. `check.sh` green, the new module under the 700-line budget, English only in it.
+
+**Files.** `crates/photocat-core/src/path.rs` (new), `crates/photocat-core/src/lib.rs`,
+`crates/photocat-engine/src/index.rs`, `crates/photocat-engine/src/verify/**`,
+`crates/photocat-engine/src/organize/export/plan.rs`, `crates/photocat-data/src/db/{settings,files}.rs`,
+`crates/photocat-ui/src/screens/{inspector,viewer,viewer_media,viewer_face_panel}.rs`,
+`crates/photocat-cli/src/**`.
+
+**M36.2 — the export folder is chosen with the picker.**
+**Goal.** The export dialog asks for a folder the way the folder list already does, and the field is
+honest about being empty.
+**Acceptance criteria.**
+1. `export_out` starts empty; the hint is a neutral “no folder picked yet” in both languages and the
+   Linux example with its Russian twin leaves `i18n/terms/reports.rs`.
+2. A “Choose the folder…” button (`Icon::Folder`) on the field's row opens the built-in picker of
+   M24.4 (`screens/folders.rs::picker_modal`) in a **role**: `App::picker_role: Option<FolderPick>`
+   with `AddRoot` (today's behaviour) and `ExportTarget`; the export role shows the drive buttons on
+   Windows, the path field and the sub-folder list, and ends with “Choose”/“Cancel” — never “Add and
+   index”, which must not add a catalog folder.
+3. The picked folder lands in `export_out` in the display form of M36.1 and the export dialog comes
+   back on top with the album, the template and the plan it had; typing or pasting a path stays
+   possible (the owner may know it), and `Ctrl+V` works in the field.
+4. `check_out_dir` keeps its three refusals — a missing folder, a folder inside the archive, a file
+   where a folder is needed — and each reaches the dialog in the owner's language; creating the
+   folder is not offered (see “Not doing”).
+5. The dialog and the picker over it survive 1240×840, 900×700 and 700×600 in both languages
+   (the M26.13 rule), and the plan builds only when the field is not empty.
+6. A frame test: an empty field, the press on “Choose the folder”, a folder inside the test tree,
+   the pick, the plan — and a test that the `AddRoot` role still adds a catalog folder while the
+   `ExportTarget` role adds none.
+
+**Files.** `crates/photocat-ui/src/screens/{album_dialogs,folders}.rs`, `crates/photocat-ui/src/app.rs`,
+`crates/photocat-ui/src/actions/{init,albums}.rs`, `crates/photocat-core/src/i18n/terms/**`,
+`crates/photocat-ui/src/tests/{dialogs,folders}.rs`, `docs/UI.md`.
+
+**Not doing.** An `UPDATE files SET path` migration (45 941 rows changed for a display bug — the rows
+are the identity of a file and stay as they are; see M36.1.5); a dependency on the system folder
+dialog (`rfd` and friends — the built-in picker already reaches every drive, ADR of M24.4); creating
+the export folder for the owner (`check_out_dir` refuses politely; the picker points at existing
+folders only); touching originals — §1 of `AGENTS.md` stands.
+
+**Files.** `crates/photocat-core/src/**`, `crates/photocat-data/src/db/**`, `crates/photocat-engine/src/**`,
+`crates/photocat-ui/src/**`, `docs/UI.md`, `docs/ARCHITECTURE.md`, `plan/STATUS.md`.
+
