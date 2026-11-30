@@ -730,6 +730,8 @@ enum Dialog {
     Settings,
     /// M26.2: the info dialog of a limited feature (a program that does not start).
     Limited,
+    /// M31.2: the table of the last runs, read from an empty catalogue.
+    Reports,
 }
 
 /// The state a dialog needs and the function that draws it: one place for both, so a test
@@ -770,6 +772,10 @@ fn open_dialog(app: &mut App, which: Dialog) -> fn(&mut App, &egui::Context) {
         Dialog::Settings => {
             app.settings_open = true;
             App::settings_modal
+        }
+        Dialog::Reports => {
+            app.open_reports();
+            App::reports_modal
         }
         Dialog::Limited => {
             // A path that does not start: the same state the status bar reports on a machine
@@ -1897,6 +1903,7 @@ mod inspector;
 mod integrity;
 mod layout;
 mod library;
+mod reports;
 mod settings;
 mod shell;
 mod theme;

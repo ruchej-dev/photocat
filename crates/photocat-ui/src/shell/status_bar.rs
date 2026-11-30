@@ -8,9 +8,9 @@ use crate::text::*;
 use crate::theme::*;
 use crate::widgets::*;
 
-/// The hint of the state word in the status bar (M25.8): it names every pass the dot can report and
-/// says where their progress rows live.
-pub(crate) const PASS_HINT: &str = "The dot and the word name a running background pass: Indexing, CLIP, OCR, People, Trash, Export, Integrity or Compact; two or more of them show “N passes”. Their progress rows and the Stop button are in the top strip, under the search field. Nothing is sent anywhere.";
+/// The hint of the state word in the status bar (M25.8): it names every pass the dot can report,
+/// says where their progress rows live and — since M31.2 — that the word opens the reports.
+pub(crate) const PASS_HINT: &str = "The dot and the word name a running background pass: Indexing, CLIP, OCR, People, Trash, Export, Integrity or Compact; two or more of them show “N passes”. Their progress rows and the Stop button are in the top strip, under the search field. A click opens the reports of the last runs. Nothing is sent anywhere.";
 
 impl App {
     /// A message about a failed action (M29.2): it keeps the `danger` tone until the owner does
@@ -51,15 +51,43 @@ impl App {
         // A clone: the dismiss target below takes `&mut self` while the text is on screen.
         let message = self.status.clone();
         let pass_hint = t(lang, PASS_HINT);
+        // The dot and the word are one click target (M31.2): “how long did the index take?” is the
+        // same question whether a pass runs or the last one ended, so a press opens its reports.
+        // The word stays when the last pass is over — “Ready” with a message after it — because
+        // the moment the report is wanted is exactly the moment the bar carries that message.
+        let mut reports = false;
         ui.horizontal(|ui| {
             ui.set_min_height(STATUS_H - 6.0);
-            let (dot, dot_resp) =
-                ui.allocate_exact_size(egui::vec2(6.0, 6.0), egui::Sense::hover());
-            ui.painter().circle_filled(dot.center(), 3.0, th.accent);
-            dot_resp.on_hover_text(pass_hint);
-            if let Some(word) = &state {
-                ui.label(egui::RichText::new(word).size(11.0).color(th.text))
-                    .on_hover_text(pass_hint);
+            let word = state
+                .clone()
+                .unwrap_or_else(|| t(lang, "Ready").to_string());
+            let room = 12.0 + text_width(ui, &word, 11.0) + 4.0;
+            let (slot, resp) = ui.allocate_exact_size(
+                egui::vec2(room, STATUS_H - 10.0),
+                egui::Sense::click(),
+            );
+            #[cfg(test)]
+            crate::app::note_target(pass_hint, slot.intersect(ui.clip_rect()), resp.enabled());
+            let word_color = if state.is_some() { th.text } else { th.text_med };
+            let p = ui.painter();
+            p.circle_filled(
+                egui::pos2(slot.left() + 3.0, slot.center().y),
+                3.0,
+                th.accent,
+            );
+            p.text(
+                egui::pos2(slot.left() + 12.0, slot.center().y),
+                egui::Align2::LEFT_CENTER,
+                &word,
+                egui::FontId::proportional(11.0),
+                word_color,
+            );
+            if resp.hovered() {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+            }
+            let resp = resp.on_hover_text(pass_hint);
+            if resp.clicked() {
+                reports = true;
             }
             // M26.2: a program that does not start limits its own work, and the mark says so
             // before the owner hunts for the reason. No mark when everything is found.
@@ -92,9 +120,6 @@ impl App {
                 {
                     self.dismiss_status();
                 }
-            } else if state.is_none() {
-                ui.label(egui::RichText::new(t(lang, "Ready")).size(11.0).color(th.text_med))
-                    .on_hover_text(pass_hint);
             }
             ui.add_space(4.0);
             hairline_vertical(ui);
@@ -141,6 +166,9 @@ impl App {
                 }
             });
         });
+        if reports {
+            self.open_reports();
+        }
     }
 
 }

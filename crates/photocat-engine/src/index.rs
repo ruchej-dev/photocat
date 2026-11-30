@@ -381,6 +381,15 @@ fn write_batches(
                     if now != mark.count {
                         mark.count = now;
                         mark.save(&tx)?;
+                        // The same point, in the row of the pass (M31.2): a crash leaves the
+                        // count of finished files and the total it was walking.
+                        run.progress_in(
+                            &tx,
+                            now as i64,
+                            finish.total as i64,
+                            finish.bytes.load(Ordering::Relaxed),
+                            finish.t0.elapsed().as_secs_f64(),
+                        )?;
                         // Committed on its own: a count that only the last commit of the run
                         // carried would be lost by the crash it is meant to describe.
                         tx.commit()?;
@@ -397,6 +406,15 @@ fn write_batches(
         // same transaction as the rows, so the two never disagree after a crash (M29.6).
         mark.count = finish.done.load(Ordering::Relaxed) as u64;
         mark.save(&tx)?;
+        // M31.2: the row of the pass moves with the batch, so an `interrupted` row knows how far
+        // the run got. It is one `UPDATE` inside the transaction that is committed anyway.
+        run.progress_in(
+            &tx,
+            mark.count as i64,
+            finish.total as i64,
+            finish.bytes.load(Ordering::Relaxed),
+            finish.t0.elapsed().as_secs_f64(),
+        )?;
         tx.commit()?;
         std::thread::sleep(HAND_OVER);
         tx = conn.transaction()?;

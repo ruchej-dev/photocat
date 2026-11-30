@@ -67,6 +67,7 @@ impl App {
         self.settings_modal(ctx);
         self.roots_modal(ctx);
         self.picker_modal(ctx);
+        self.reports_modal(ctx);
         self.storage_modal(ctx);
         self.album_modal(ctx);
         self.album_pick_modal(ctx);

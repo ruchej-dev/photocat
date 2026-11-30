@@ -429,6 +429,12 @@ pub(super) struct App {
     /// when the index or the folder list changes, not on every frame of the dialog (M22.10).
     pub(super) root_counts: BTreeMap<String, usize>,
     pub(super) roots_open: bool,
+    /// The “Pass reports” window (M31.2): the last runs of every pass, read once when the window
+    /// opens so a frame costs no query, and the row whose whole line and phases are shown under
+    /// the table.
+    pub(super) reports_open: bool,
+    pub(super) reports_runs: Vec<db::runs::RunRow>,
+    pub(super) reports_selected: Option<i64>,
     /// What the one folder picker is opened for: a catalog folder (M24.4) or the folder an album
     /// is exported into (M36.2). The picker is one component with two endings, not two dialogs.
     pub(super) picker_role: FolderPick,

@@ -135,4 +135,49 @@ pub const TERMS: &[(&str, &str)] = &[
     ("the outcome was not saved in the settings", "итог не сохранён в настройках"),
     ("report not written to", "отчёт не записан в"),
     ("error", "ошибка"),
+    // --- the Reports window (M31.2) ---------------------------------------------
+    ("Pass reports", "Отчёты о проходах"),
+    (
+        "The last runs of every pass: what it read, how long it took and how many files it left. \
+         A pass writes its row when it starts, so a killed run is still here.",
+        "Последние проходы: что читали, сколько шли и сколько файлов осталось. Строка \
+         появляется, когда проход начинается, поэтому прерванный запуск тоже здесь.",
+    ),
+    ("Pass", "Проход"),
+    ("Files", "Файлы"),
+    ("Time", "Время"),
+    ("Result", "Итог"),
+    ("stopped", "остановлен"),
+    ("interrupted", "прерван"),
+    ("failed", "с ошибкой"),
+    ("{} left", "осталось {}"),
+    ("the pass reported no count", "проход не сообщил счётчики"),
+    ("Copy as text", "Скопировать текстом"),
+    ("Copy as CSV", "Скопировать как CSV"),
+    ("the pass reports are copied to the clipboard", "отчёты о проходах скопированы в буфер обмена"),
+    (
+        "Open the whole line and its phases: the folder, the media, the threads and where the time \
+         went",
+        "Открыть всю строку и этапы: каталог, медиа, потоки и на что ушло время",
+    ),
+    (
+        "Nothing has run yet: a pass writes its row when it starts — index a folder or run any \
+         pass, and it is here.",
+        "Проходов ещё нет: строка появляется, когда проход начинается — проиндексируйте \
+         каталог или запустите любой проход, и он будет здесь.",
+    ),
+    ("the reports could not be read", "отчёты не прочитать"),
+    ("Folder", "Каталог"),
+    ("Media", "Медиа"),
+    ("Threads", "Потоков"),
+    ("Started", "Начат"),
+    ("Finished", "Завершён"),
+    ("Phases", "Этапы"),
+    ("Report", "Отчёт"),
+    ("the last {} runs of the {} kept", "последние {} из {} хранимых запусков"),
+    ("Open the pass reports", "Открыть отчёты о проходах"),
+    (
+        "what every pass did: how many files, how many bytes, how many seconds, where the time went",
+        "что сделал каждый проход: сколько файлов, сколько байт, сколько секунд, на что ушло время",
+    ),
 ];

@@ -1,6 +1,6 @@
-# SESSION — M29: a pass stops owning the window
+# SESSION — M31: the pass report (M29 and M31.1 logged below, newest at the end)
 
-> Entry point: `plan/STATUS.md` (`STATE:` line) and `plan/BACKLOG.md` § M29. The M13–M14c log that
+> Entry point: `plan/STATUS.md` (`STATE:` line) and `plan/BACKLOG.md` § M31. The M13–M14c log that
 > used to stand here is kept in `plan/STATUS.md` § M13 / § M13b / § M13c.
 
 ## M29.1 — the index commits in batches (done 2026-11-30)
@@ -108,10 +108,20 @@ writes the truth when it ends (the index inside the writer's last commit, an err
 through `Drop`), all eleven kinds are wired, and the table keeps the last 200 rows. On the corpus
 `index` took 63.0 / 68.9 s with the row in place; a `SIGKILL` leaves `interrupted`.
 
-## Next: M31.2 — the “Reports” window
+## M31.2 — the “Pass reports” window (done 2026-11-30)
 
-A card dialog (the M22.10 frame) opened from the pass word in the status bar and from “Settings →
-Storage”: the last 50 runs with mono numbers, a row that opens the whole line and its phases, and
-“Copy as text” / “Copy as CSV”; an interrupted row in the accent colour with how many files were
-left; it survives 1240×840, 900×700 and 700×600 in both languages with 0, 50 and 200 rows. The data
-is already there — `db::runs::recent` reads it.
+Logged in full in `plan/STATUS.md` § “Where we are” and `plan/BACKLOG.md` § M31.2. In one line:
+`ui/screens/reports.rs` reads the last 50 runs once and draws a six-column table under one scroll —
+the opened row's line, counters, report and phases stand directly under it — with “Copy as text”,
+“Copy as CSV”, the status-bar word — always there, “Ready” next to a message too — and “Settings →
+Storage” as the two ways in; and `Run::progress_in`
+moves the row of a running index inside the batch it already commits, so a killed run says
+“371/2230 · interrupted · 1859 left” instead of four zeros. Window 0.12 ms a frame with 50 rows;
+`index` 63.2 / 65.4 s; `cargo test` 436 passed, 24 ignored.
+
+## Next: M31.3 — the end of a pass says the summary
+
+The status line shows the report line of the pass that just ended (“indexed 45 941 files in 24 min
+12 s, 112 MB/s, 3 errors”), a click on it opens the row of that run in the reports window of M31.2,
+and the errors are a number with a way in — a click filters the report to the files that failed. The
+sentence must be the CLI's own, byte for byte, and that is the measurement of the task.

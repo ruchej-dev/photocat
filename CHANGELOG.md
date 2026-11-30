@@ -156,6 +156,12 @@ maintainer needs. A release takes the `[Unreleased]` section, gives it a version
 - The sizes in “Settings → Storage” are measured when the pane opens and thrown away by the end of a
   pass: no press, and “Database” and “Database file” no longer name two different numbers for the
   same file [M31.4].
+- A “Pass reports” window shows the last fifty runs of every pass — date, files, size, time and how
+  it ended, with a killed or stopped run in the accent and the number of files it left — and one
+  click opens the whole line of a run with the folder, the counters, the report line and the phases;
+  the table can be copied as text or as CSV. It opens from the pass word in the status bar and from
+  “Settings → Storage”, and a running index now moves its row with every batch, so a run killed with
+  the process says how far it got [M31.2].
 
 ### Fixed
 - The built-in player opens AVI and MPEG-TS videos, draws 4:2:2 and RGB frames (MJPEG from pocket

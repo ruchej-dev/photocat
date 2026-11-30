@@ -63,8 +63,8 @@ pub const TERMS: &[(&str, &str)] = &[
     ("Hide details", "Скрыть сведения"),
     ("Details", "Сведения"),
     (
-        "The dot and the word name a running background pass: Indexing, CLIP, OCR, People, Trash, Export, Integrity or Compact; two or more of them show “N passes”. Their progress rows and the Stop button are in the top strip, under the search field. Nothing is sent anywhere.",
-        "Точка и слово называют идущий фоновый проход: индексация, CLIP, OCR, лица, корзина, экспорт, проверка целостности или сжатие; два и больше показывают «N проходов». Их строки прогресса и «Стоп» — в верхней полосе, под полем поиска. Никуда ничего не отправляется.",
+        "The dot and the word name a running background pass: Indexing, CLIP, OCR, People, Trash, Export, Integrity or Compact; two or more of them show “N passes”. Their progress rows and the Stop button are in the top strip, under the search field. A click opens the reports of the last runs. Nothing is sent anywhere.",
+        "Точка и слово называют идущий фоновый проход: индексация, CLIP, OCR, лица, корзина, экспорт, проверка целостности или сжатие; два и больше показывают «N проходов». Их строки прогресса и «Стоп» — в верхней полосе, под полем поиска. Нажатие открывает отчёты последних проходов. Никуда ничего не отправляется.",
     ),
     ("{} passes", "{} проходов"),
     ("Dismiss the message", "Скрыть сообщение"),

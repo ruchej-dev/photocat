@@ -19,6 +19,7 @@ pub(crate) mod inspector;
 pub(crate) mod integrity;
 pub(crate) mod integrity_report;
 pub(crate) mod month_heading;
+pub(crate) mod reports;
 pub(crate) mod trash;
 pub(crate) mod viewer;
 pub(crate) mod viewer_face_panel;

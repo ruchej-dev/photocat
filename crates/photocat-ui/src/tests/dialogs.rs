@@ -27,6 +27,7 @@ fn every_dialog_is_a_card_with_one_accent_button() {
             Dialog::Trash,
             Dialog::Settings,
             Dialog::Limited,
+            Dialog::Reports,
         ] {
             let mut app = dialog_app("cards");
             app.settings.theme = mode;
@@ -70,8 +71,9 @@ fn every_dialog_is_a_card_with_one_accent_button() {
                     "{which:?}: the danger border is missing: {:?}",
                     parts.rects
                 );
-            } else if which == Dialog::Settings {
-                // Every change is saved at once: the settings dialog has no primary action.
+            } else if matches!(which, Dialog::Settings | Dialog::Reports) {
+                // Every change is saved at once: the settings dialog has no primary action, and
+                // the reports window only reads — its two copies and “Close” are equal.
                 assert!(
                     accents.is_empty(),
                     "{which:?}: the settings dialog has no main action: {accents:?}"

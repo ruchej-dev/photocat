@@ -3808,7 +3808,7 @@ which is M32.3.
 
 ---
 
-## M31 — the pass report: what was done, how long it took, how fast (planned 2026-11-30; M31.1 and M31.4 done 2026-11-30)
+## M31 — the pass report: what was done, how long it took, how fast (planned 2026-11-30; M31.1, M31.2 and M31.4 done 2026-11-30)
 
 **Goal.** Every pass leaves one row and one screen: what ran, over what, how many files, how many
 bytes, how many seconds, what failed, and where the time went. “Very long” becomes a number the owner
@@ -3838,18 +3838,30 @@ inside the 59.6–70.2 s spread; a `SIGKILL` leaves `interrupted` with no `finis
 **Files.** `crates/photocat-data/src/db/schema.rs`, `crates/photocat-data/src/db/runs.rs`,
 `crates/photocat-engine/src/**`, `crates/photocat-ml/src/**`.
 
-**M31.2 — the “Reports” window.**
+**M31.2 — the “Pass reports” window. ✅ (done 2026-11-30)**
 **Goal.** The last runs are read in one place, and one of them can be copied as text.
 **Acceptance criteria.**
-1. A card dialog (the M22.10 frame) opened from the pass word in the status bar and from
+1. ✅ A card dialog (the M22.10 frame) opened from the pass word in the status bar and from
 “Settings → Storage”: a table of the last 50 runs, mono numbers, date, kind, duration, bytes, files,
 errors, outcome; a row opens the whole line and its phases.
-2. “Copy as text” and “Copy as CSV” put the table on the clipboard; no file is written unasked.
-3. An interrupted row is marked in the accent color and says how many files were left.
-4. The window survives 1240×840, 900×700 and 700×600 in both languages and with 0 rows, 50 rows and
-a 200-character path.
-**Files.** `crates/photocat-ui/src/dialogs/reports.rs`, `crates/photocat-ui/src/shell/status_bar.rs`,
-`crates/photocat-i18n/terms/**`, `docs/UI.md`.
+2. ✅ “Copy as text” and “Copy as CSV” put the table on the clipboard; no file is written unasked.
+3. ✅ An interrupted row is marked in the accent color and says how many files were left — which
+needed the row to move while the pass runs: `Run::progress_in` is called with every index batch
+(inside the transaction the batch commits anyway), so a `SIGKILL` leaves `total 2230 / done 371 /
+bytes 3.4 GB / 11.0 s` and the row reads “1859 left”. The passes that write one row at the end
+(`embed`, `ocr`, `faces`, `export`, `verify`) have no count in an interrupted row, and the window
+says “the pass reported no count” rather than inventing one.
+4. ✅ The window survives 1240×840, 900×700 and 700×600 in both languages and with 0 rows, 50 rows and
+a 200-character path (`tests/reports.rs`).
+**Done.** `crates/photocat-ui/src/screens/reports.rs` (the window, the row, the two copies), the pass
+word of `ui/shell/status_bar.rs` became a click target — and stays next to a message, so the way in
+never hides behind the report of the pass that just ended, “Open the pass reports” in
+`ui/screens/settings/storage.rs`, `db::runs::{Run::progress_in, RunRow::left, RunRow::phases}` and the
+index writer's batch commit. Measured: the window **0.12 / 0.10 / 0.10 ms** p50 at the three sizes with
+50 rows; `index` 63.2 / 65.4 s with the row moving. Tests +7; `cargo test` 436 passed, 24 ignored.
+**Files.** `crates/photocat-ui/src/screens/reports.rs`, `crates/photocat-ui/src/shell/status_bar.rs`,
+`crates/photocat-data/src/db/runs.rs`, `crates/photocat-engine/src/index.rs`,
+`crates/photocat-core/src/i18n/terms/{dialogs,shell}.rs`, `docs/UI.md`.
 
 **M31.3 — the end of a pass says the summary.**
 **Goal.** After a run the owner needs no separate click to learn the result.

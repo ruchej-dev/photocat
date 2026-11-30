@@ -152,6 +152,34 @@ impl Run {
         self.finished = true;
         Ok(())
     }
+
+    /// Move the counters of a running pass inside a transaction the pass already holds (M31.2).
+    /// The index calls it with every batch, next to the mark of the run (M29.6), so a process
+    /// that dies leaves an `interrupted` row that says how far it got and how many files it left
+    /// instead of four zeros. Only the row that is still `interrupted` is touched: the finished
+    /// truth is never overwritten by a late batch.
+    pub fn progress_in(
+        &self,
+        conn: &Connection,
+        done: i64,
+        total: i64,
+        bytes: i64,
+        seconds: f64,
+    ) -> Result<()> {
+        conn.execute(
+            "UPDATE runs SET done=?2, total=?3, bytes=?4, seconds=?5
+             WHERE id=?1 AND outcome=?6",
+            params![
+                self.id,
+                done,
+                total,
+                bytes,
+                seconds,
+                Outcome::Interrupted.as_str()
+            ],
+        )?;
+        Ok(())
+    }
 }
 
 impl Drop for Run {
@@ -196,6 +224,31 @@ pub struct RunRow {
     pub finished_at: Option<String>,
     pub detail: String,
     pub lang: Lang,
+}
+
+impl RunRow {
+    /// How many files the pass left undone at the last written point (M31.2): `total` minus what
+    /// was done and skipped, never negative. A row that never reported progress knows nothing and
+    /// answers 0, which the window shows as "no count" rather than as "none left".
+    pub fn left(&self) -> i64 {
+        (self.total - self.done - self.skipped).max(0)
+    }
+
+    /// The per-step seconds of the row, the most expensive step first (M31.2) — `phases` is stored
+    /// as a JSON object, whose keys come back in their own order, so the order that answers “where
+    /// did the time go?” is made here. A row whose `phases` is not an object of numbers reads as an
+    /// empty list: the window shows no phases instead of failing on a value an older build wrote.
+    pub fn phases(&self) -> Vec<(String, f64)> {
+        let Ok(serde_json::Value::Object(map)) = serde_json::from_str(&self.phases) else {
+            return Vec::new();
+        };
+        let mut steps: Vec<(String, f64)> = map
+            .into_iter()
+            .filter_map(|(name, value)| value.as_f64().map(|s| (name, s)))
+            .collect();
+        steps.sort_by(|a, b| b.1.total_cmp(&a.1));
+        steps
+    }
 }
 
 /// The newest runs, newest first (M31.2 reads them).
@@ -366,6 +419,62 @@ mod tests {
         let conn2 = Connection::open(&db).unwrap();
         let row = recent(&conn2, 1).unwrap().remove(0);
         assert_eq!(row.outcome, Outcome::Interrupted, "the rollback kept the start row");
+    }
+
+    /// M31.2: a killed pass leaves the last point it reached — the files done, the total, the
+    /// bytes and the seconds — so the report says what was left. A finished row ignores a late
+    /// batch, and a value that is not a JSON object reads as no phases rather than a panic.
+    #[test]
+    fn an_interrupted_row_says_how_far_it_got() {
+        let db = temp_db("progress");
+        let run = Run::start(&db, start("index")).unwrap();
+        let conn = Connection::open(&db).unwrap();
+        run.progress_in(&conn, 3421, 45_941, 4 << 30, 754.5).unwrap();
+        let row = recent(&conn, 1).unwrap().remove(0);
+        assert_eq!(row.outcome, Outcome::Interrupted);
+        assert_eq!(row.done, 3421);
+        assert_eq!(row.total, 45_941);
+        assert_eq!(row.bytes, 4 << 30);
+        assert_eq!(row.seconds, 754.5);
+        assert_eq!(row.left(), 42_520);
+        drop(conn);
+
+        let mut end = End::done("done".into(), 900.0);
+        end.total = 45_941;
+        end.done = 45_941;
+        run.finish(end).unwrap();
+        let conn = Connection::open(&db).unwrap();
+        let row = recent(&conn, 1).unwrap().remove(0);
+        run_progress_after_finish(&conn);
+        let again = recent(&conn, 1).unwrap().remove(0);
+        assert_eq!(again.done, 45_941, "a late batch overwrote a finished row");
+        assert_eq!(row.left(), 0);
+        assert!(row.phases().iter().any(|(name, s)| name == "total" && *s == 900.0));
+
+        // A row from an older build is not a reason to fail: no phases, no left count.
+        conn.execute(
+            "INSERT INTO runs(kind, threads, outcome, started_at, phases, detail, lang)
+             VALUES('index', 1, 'done', '0', 'not json', '', 'en')",
+            [],
+        )
+        .unwrap();
+        let broken = recent(&conn, 1).unwrap().remove(0);
+        assert!(broken.phases().is_empty());
+        assert_eq!(broken.left(), 0);
+    }
+
+    /// A batch that arrives after `finish` cannot move a finished row: its id no longer carries
+    /// an `interrupted` outcome.
+    fn run_progress_after_finish(conn: &Connection) {
+        let id: i64 = conn
+            .query_row("SELECT MAX(id) FROM runs", [], |r| r.get(0))
+            .unwrap();
+        let late = Run {
+            db: PathBuf::new(),
+            id,
+            finished: true,
+        };
+        late.progress_in(conn, 1, 2, 3, 4.0).unwrap();
     }
 
     /// The table never grows past `KEEP`: a pass prunes it as it writes its own row.

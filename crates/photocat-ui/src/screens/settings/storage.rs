@@ -229,6 +229,22 @@ impl App {
             )
         };
         stat_row(ui, t(lang, "Database file:"), &facts);
+        // M31.2: the numbers above say how much room there is; the reports say what every pass
+        // did to the file. The window opens over the grid — one dialog at a time.
+        ui.add_space(6.0);
+        if word_button(ui, Icon::Description, t(lang, "Open the pass reports"))
+            .on_hover_text(t(
+                lang,
+                "what every pass did: how many files, how many bytes, how many seconds, where the time went",
+            ))
+            .clicked()
+        {
+            self.settings_open = false;
+            self.db_space = None;
+            self.storage_usage = None;
+            self.open_reports();
+        }
+        ui.add_space(6.0);
         // A run of any pass holds the database for the length of its batches, so the file cannot be
         // rebuilt underneath it (M29.4): the button is disabled and says which pass and how much is
         // left. The ordinary hint stays for the other reason — nothing to reclaim (M26.8).
