@@ -3611,7 +3611,32 @@ set (index, embed with a stub, ocr with a stub, faces with a stub) and asserts t
 leaves no `.tmp`/`.part` behind.
 3. `check.sh` keeps the static rule (no `remove_file`, no `rename` outside the cache) and names this
 test as its dynamic half.
-**Files.** `tests/archive_untouched.rs`, `crates/photocat-engine/src/index.rs`, `crates/photocat-data/src/storage.rs`.
+**Done (2026-11-30).** `crates/photocat/tests/archive_untouched.rs` is the dynamic half. The first
+test builds a real tree — 24 photos, a year folder, a folder inside it and a name with a space —
+snapshots every path, size, mtime and sha256 (folder mtimes included: a `.part` created and swept
+beside an original moves the mtime even when the file set is back to what it was) and runs the pass
+set, comparing the tree after each one: `index`, `embed --retag`, `ocr --dry-run` and `ocr`,
+`faces --dry-run` and `faces`, `dupes`, and the dry run of `organize` with its target outside the
+archive. The weights are 217.5 MiB of CLIP and 182.4 MiB of faces and cannot be committed, so the
+two ML passes are stubbed by their planning forms, which need no weights, and their full runs are
+started too: a pass that finds no model must refuse by naming the `models` folder — a panic or any
+other failure is a defect the test does not swallow. The second test is M29.1's scenario again:
+120 photos of 1600 px, the run killed with `SIGKILL` the moment a random number of rows (1 to 40)
+has been committed, the archive compared, the next run finishing the job, and at the end not one
+`.part` or `.tmp` anywhere under the tree or the cache.
+
+The guard bites, proven by breaking the app on purpose: a `.part` written beside every original
+fails with "the set of files changed after index: 27 entries became 51", and the same part created
+and removed inside the pass fails on the folder's mtime (178 076 956 → 225 078 458 ns). On the
+owner's corpus (`#[ignore]`d, `PHOTOCAT_BENCH_CORPUS`, release): 2 231 entries hashed in 18.7 s, the
+run killed at 737 rows 38.3 s in, the archive identical, the next run 1 493 indexed + 737 unchanged
++ 1 error (the broken JPEG) in 38.8 s and nothing left behind. The two ordinary tests cost 9.2 s of
+the suite. `check.sh` §3 keeps the static rule and its line now names the test. Tests: +2 passing,
++1 `#[ignore]`d measurement; `cargo test` **397 passed, 0 failed, 22 ignored**, clippy clean,
+`source_language` 3, `check.sh` 47 / 0, `rust-analyzer diagnostics` 0 errors.
+**Files.** `crates/photocat/tests/archive_untouched.rs`,
+`.pi/skills/enforce-architecture/scripts/check.sh`. No production file changed: `index.rs` and
+`storage.rs` were named in the plan and turned out to be innocent.
 
 **Checks.** `cargo test`, `cargo clippy --all-targets`, `cargo test --test source_language`,
 `bash .pi/skills/enforce-architecture/scripts/check.sh`, `rust-analyzer diagnostics .`, a headless

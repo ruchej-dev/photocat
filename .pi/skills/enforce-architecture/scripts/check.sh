@@ -98,6 +98,9 @@ echo "3. no deleting or renaming files"
 # never an original.
 # An integration test (`crates/*/tests/*.rs`) may clear the tree it made under the OS temp dir: the
 # rule is about what the app does to the owner's archive, and a test is not the app.
+# The dynamic half of this rule is `crates/photocat/tests/archive_untouched.rs` (M29.7): it runs the
+# whole pass set over a real tree, and again with the run killed at a random point, and compares
+# every path, size, mtime and sha256 — folder mtimes included — with no `.part`/`.tmp` left.
 bad=$(grep -rnE '\b(fs::remove_file|fs::remove_dir|fs::remove_dir_all|fs::rename|remove_file|remove_dir_all)' crates --include='*.rs' 2>/dev/null \
   | grep -vE '^crates/photocat-data/src/storage.rs:|^crates/photocat-core/src/atomic.rs:' \
   | grep -vE '^crates/[^/]+/tests/' || true)
@@ -106,7 +109,7 @@ if [[ -n $bad ]]; then
   echo "$bad" | sed 's/^/      /'
 else
   pass
-  note "ok" "the archive is not deleted or renamed; the cache — storage.rs; the parts — atomic.rs"
+  note "ok" "the archive is not deleted or renamed; the cache — storage.rs; the parts — atomic.rs; proved by tests/archive_untouched.rs"
 fi
 
 # ---------------------------------------------------------------- 4. network
