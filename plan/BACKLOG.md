@@ -3064,8 +3064,21 @@ is closed; the seven crates (M27.7) are next.
    things.
 5. The Windows build of ADR 0050 still links: `cargo xwin build --release` for
    `x86_64-pc-windows-msvc` produces the exe of the same size (±2 %).
-**Files.** `Cargo.toml`, `crates/**`, `tests/source_language.rs`, `check.sh`, `AGENTS.md` §3 +
-`.ru.md`, `docs/ARCHITECTURE.md`, `.pi/skills/enforce-architecture/**`.
+**Files.** `Cargo.toml`, `crates/**`, `crates/photocat/tests/source_language.rs`, `check.sh`,
+`AGENTS.md` §3, `docs/ARCHITECTURE.md`, `.pi/skills/enforce-architecture/**`.
+
+**Done (2026-11-30).** Criteria 1–4 as written. Eight crates in `crates/`, 55 629 lines in 164 files
+(five new `lib.rs` headers; no function or test body changed, the edits are `use` and
+`include_str!`/`include_bytes!` paths and `Existing`/`can_skip` made `pub`). `eval` sits in ml,
+`recycle` in data, `flags` in core; ADR 0055's table is amended. `check.sh` is 47 checks, the layer
+and `egui` rules now a `cargo tree -e normal -p <crate>` assertion plus a one-crate-per-dependency
+manifest check. `crates/photocat/tests/source_language.rs` walks `crates/*/src`; the 3 guard tests and
+385 unit tests (18 ignored) pass, clippy clean, `rust-analyzer diagnostics .` 0 errors. Criterion 5 is
+half met: the Windows exe **links** (`cargo xwin build --release`, `x86_64-pc-windows-msvc`) and runs
+the same code, but is **66 213 888 B against 62 598 144 (+5.8 %)**, outside ±2 %. The cause is
+per-crate codegen, not code or a dependency; `lto = "thin"` (67 361 792, +7.6 %) and `lto = true`
+(57 020 928, −8.9 %) were measured and neither lands in ±2 %, so the release profile is unchanged.
+The numbers and the full comparison are in `plan/STATUS.md`.
 
 **M27.8 — the closing measurement and the documents that stop lying.**
 **Goal.** The numbers of the milestone are in the record, and no document names a file that moved.

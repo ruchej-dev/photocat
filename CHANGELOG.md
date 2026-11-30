@@ -109,6 +109,9 @@ maintainer needs. A release takes the `[Unreleased]` section, gives it a version
   `ui/screens/month_heading.rs` and the `WordButton` widget lives with its type in `ui/buttons.rs`;
   `app.rs` is 492 production lines and under the 700-line budget, and the tests are `ui/tests/` —
   the harness in `mod.rs` and one file per screen, so `app.rs` is 456 lines [M27.6].
+- The program is a workspace: `crates/photocat-{core,data,engine,ml,player,ui,cli}` and the binary
+  `crates/photocat`, so a module that names a crate above it no longer compiles; `cargo build
+  --release` still makes one `photocat`, and no command, word or byte on disk changed [M27.7].
 
 ## [0.1.0] — the first release, 2026-11-29
 

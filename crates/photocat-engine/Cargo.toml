@@ -1,0 +1,16 @@
+[package]
+name = "photocat-engine"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+description = "L2 of photocat: indexing, duplicates, date arrangement and the copy check."
+
+[dependencies]
+photocat-core.workspace = true
+photocat-data.workspace = true
+
+anyhow.workspace = true
+rayon.workspace = true
+walkdir.workspace = true

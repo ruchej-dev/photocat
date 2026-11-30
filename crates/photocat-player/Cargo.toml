@@ -1,0 +1,23 @@
+[package]
+name = "photocat-player"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+description = "L2 of photocat: the built-in video and sound player."
+
+[dependencies]
+anyhow.workspace = true
+cpal.workspace = true
+rayon.workspace = true
+rff-codec.workspace = true
+rff-codec-aac.workspace = true
+rff-codec-h264.workspace = true
+rff-codec-hevc.workspace = true
+rff-codec-jpeg.workspace = true
+rff-codec-pcm.workspace = true
+rff-core.workspace = true
+rff-format.workspace = true
+rff-format-mkv.workspace = true
+rff-format-mp4.workspace = true

@@ -1,0 +1,24 @@
+[package]
+name = "photocat-ui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+description = "L3 of photocat: the egui window and its screens."
+
+[dependencies]
+photocat-core.workspace = true
+photocat-data.workspace = true
+photocat-engine.workspace = true
+photocat-ml.workspace = true
+photocat-player.workspace = true
+
+anyhow.workspace = true
+chrono.workspace = true
+eframe.workspace = true
+egui.workspace = true
+image.workspace = true
+
+[dev-dependencies]
+rusqlite.workspace = true

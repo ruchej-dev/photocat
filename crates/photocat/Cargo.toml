@@ -1,0 +1,22 @@
+[package]
+name = "photocat"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+description = "A local-first photocatalog for a family media archive: indexing, duplicates, CLIP search, OCR, faces. Originals untouched."
+keywords = ["photocatalog", "photo", "deduplication", "ocr", "clip"]
+categories = ["multimedia::images"]
+readme = "../../README.md"
+
+[dependencies]
+photocat-core.workspace = true
+photocat-data.workspace = true
+photocat-engine.workspace = true
+photocat-ml.workspace = true
+photocat-player.workspace = true
+photocat-ui.workspace = true
+photocat-cli.workspace = true
+
+anyhow.workspace = true

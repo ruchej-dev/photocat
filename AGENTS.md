@@ -14,8 +14,8 @@ owner, do not "slightly" break it.
   create files in the user's folders are `organize` and `export`, and only with an explicit
   `--apply` (a date showcase and album copies). One exception, explicitly requested by the owner:
   the app "Trash" marks a file in the DB, and "Empty trash" moves it to the **OS** trash after
-  confirmation (`src/recycle.rs`). There is no permanent deletion in the app. The cache
-  (`<cache>/photocat/`) is cleaned only by `src/storage.rs`, and only after confirmation; that code
+  confirmation (`crates/photocat-data/src/recycle.rs`). There is no permanent deletion in the app. The cache
+  (`<cache>/photocat/`) is cleaned only by `crates/photocat-data/src/storage.rs`, and only after confirmation; that code
   never touches the archive.
 - **Rust + egui/eframe only.** No Electron, Tauri, webview, JS/TS — neither as a dependency nor as
   a build step.
@@ -60,35 +60,35 @@ interface, the help, the messages (`plan/I18N.md`).
 
 ## 3. Code map
 
-| File | Layer | Responsible for | Must not know about |
-|---|---|---|---|
-| `src/i18n/` | L0 | UI and CLI language: `lang.rs` (`Lang`, `t`, `fill`, `count`), `table.rs` (the ordered area list), `terms/` (one en→ru table per screen area) | DB, UI, decoding |
-| `src/derive.rs` | L0 | sha256, dHash, EXIF (date/GPS/camera), previews, date from the name | DB, UI, indexer |
-| `src/tools.rs` | L0 | paths to `ffmpeg`/`ffprobe`/`tesseract`, `PATH` lookup, version probing | DB, UI, decoding |
-| `src/db/` | L1 | SQLite by subject: `schema.rs` (the DDL, `SCHEMA_VERSION`, `open`, `init`), `settings.rs`, `files.rs`, `albums.rs`, `tags.rs`, `faces.rs`, `progress.rs`, `human.rs` | egui, image decoding |
-| `src/storage.rs` | L1 | used space, cache and index cleanup | archive, egui |
-| `src/index.rs` | L2 | `walkdir` traversal, rayon parallelism, writer thread | egui |
-| `src/dupes.rs` | L2 | union-find, exact and similar duplicates, CSV | egui |
-| `src/embed/` | L2 | CLIP embeddings, tags, cosine search, k-means: `model.rs`, `download.rs`, `tags.rs`, `search.rs`, `kmeans.rs` | egui, DB rows |
-| `src/eval.rs` | L2 | the labelled check: a reproducible sample, `labels.csv`, contact sheets, top-1/top-3 and the confident-tag accuracy | egui, raw SQL strings |
-| `src/ocr.rs` | L2 | text candidates, the `tesseract` pass, writing text to the DB | egui, image decoding |
-| `src/faces/` | L2 | SCRFD detection, alignment, ArcFace embeddings, face clusters: `detect.rs`, `align.rs`, `embed.rs`, `clusters.rs`, `matches.rs` | egui, raw SQL strings |
-| `src/organize/` | L2 | date plan, hardlink/copy/symlink, album export: `plan.rs`, `apply.rs`, `export.rs` | egui |
-| `src/verify/` | L2 | comparing two copies, `sha256sum` manifest: `compare.rs`, `manifest.rs` | DB schema, egui |
-| `src/recycle.rs` | L2 | moving to the OS trash after confirmation, clearing rows | previews, egui |
-| `src/player/` | L2 | built-in player: `rff` demux, H.264/HEVC/AAC decode, `cpal` sound, frame as RGBA: `demux.rs`, `decode.rs`, `audio.rs`, `present.rs` | DB, egui |
-| `src/ui/` | L3 | the whole egui GUI: `app.rs` (the state and the frame), `shell/` (the top strip, the left panel, the ribbon, the status line, the selection bar), `screens/` (the grid, the file and face cells, the album cards, the inspector and the file card, the full-screen viewer), and the parts every screen composes from: `theme.rs`, `text.rs`, `icon.rs`, `buttons.rs`, `image.rs`, `widgets.rs`, `frame.rs` | direct SQL calls |
-| `src/main.rs` | L3 | CLI parsing, the dispatch `match` | — |
-| `src/cli/` | L3 | one subcommand per file, the shared report line | — |
+The workspace is the layer map (ADR 0055): a crate can only name the crates below it, so a
+violated boundary is a compile error and not a convention. `Cargo.toml` is a virtual manifest and
+the code lives in `crates/`.
 
-The one-dependency rule: **a module depends only on lower layers**. Checked by
-`bash .pi/skills/enforce-architecture/scripts/check.sh`.
+| Crate | Layer | Holds | May depend on |
+|---|---|---|---|
+| `photocat-core` | L0 | `derive` (sha256, dHash, EXIF, previews, date from the name), `tools` (the paths and versions of `ffmpeg`/`ffprobe`/`tesseract`), `i18n` (`Lang`, `t`, `fill`, `count`, the en→ru tables), `flags` (the hand-written flag reader) | nothing of ours |
+| `photocat-data` | L1 | `db` (SQLite by subject), `storage` (used space, the cache and index cleanup), `recycle` (the app trash) | core |
+| `photocat-engine` | L2 | `index` (`walkdir`, rayon, the writer thread), `dupes` (union-find, exact and similar, CSV), `organize` (date plan, link/copy, album export), `verify` (two copies, the `sha256sum` manifest) | core, data |
+| `photocat-ml` | L2 | `embed` (CLIP, tags, cosine search, k-means, the consented download), `faces` (SCRFD, ArcFace, clusters, matches), `ocr` (the `tesseract` pass), `eval` (the labelled check); `ort` and `tokenizers` live here alone | core, data |
+| `photocat-player` | L2 | `player`: `rff` demux, H.264/HEVC/AAC decode, `cpal` sound; the `rff-*` and `cpal` dependencies live here alone | core |
+| `photocat-ui` | L3 | the whole egui GUI (`ui/**`); `egui`/`eframe` live here alone | every crate below |
+| `photocat-cli` | L3 | one subcommand per file and the shared report line; no `egui` | core, data, engine, ml |
+| `photocat` | L3 | the binary: `main.rs` is the dispatch `match` and nothing else | all |
+
+Within a crate one file owns one thing: `ui/shell/` is the chrome, `ui/screens/` one file per
+screen, `ui/actions/` the passes and the rest of `impl App`, `ui/content/` the central panel;
+`db/schema.rs` is the only place the DDL lives; `i18n/terms/` holds one table per screen area;
+`organize/` is `plan`, `apply`, `export`. `docs/ARCHITECTURE.md` has the full tree.
+
+The one-dependency rule is checked twice: the compiler refuses an upward `use`, and
+`bash .pi/skills/enforce-architecture/scripts/check.sh` asserts the crate graph with `cargo tree`,
+the heavy dependency trees, the archive rules, the one HTTP client, the language and the budget.
 
 The module budget (ADR 0055): a production file holds at most **700 lines**, an `impl` block
 **800**, a function **200**; a module owns one screen or one pass, never two unrelated ones.
 `check.sh` counts the lines (`scripts/budget.awk`) and keeps today's offenders in `BUDGET_EXEMPT`
 with their numbers; the list only shrinks — an item that grows past its number fails, and so does an
-entry that is now under the budget. M27 moves the code to the target and empties the list.
+entry that is now under the budget.
 
 ## 4. Data
 
@@ -199,7 +199,7 @@ bash packaging/linux/build-in-docker.sh                  # the Linux release: di
 - **Documentation and commit messages are English, and there is no second variant.** `AGENTS.md`,
   `docs/**`, `plan/**`, the skills and the prompts exist in English only; a Russian copy of a
   development document is not written, not linked and not kept. Russian is a product surface, never a
-  documentation language: it lives in `src/i18n/terms/` (the interface), in the CLI help and report
+  documentation language: it lives in `crates/photocat-core/src/i18n/terms/` (the interface), in the CLI help and report
   strings, in `CHANGELOG.ru.md` (release notes the owner reads) and in the texts a user receives with
   the package (`README.ru.md`, `packaging/windows/README.ru.txt`, `packaging/telegram/message.ru.md`).
   `docs/index.ru.md` is the Russian page of the site, a user text as well.
@@ -207,9 +207,9 @@ bash packaging/linux/build-in-docker.sh                  # the Linux release: di
   English.
 - **The code speaks English.** Identifiers (functions, variables, fields, types, test names),
   comments, doc comments, log and error text, and the source text of the interface are English.
-  Cyrillic appears only as a translation: the Russian column of the tables in `src/i18n/terms/`
-  (and the month, weekday and plural words in `src/i18n/lang.rs`), and model prompt data
-  (`embed/tags.rs`). Nothing else in `src/` may hold a Cyrillic letter.
+  Cyrillic appears only as a translation: the Russian column of the tables in `crates/photocat-core/src/i18n/terms/`
+  (and the month, weekday and plural words in `crates/photocat-core/src/i18n/lang.rs`), and model prompt data
+  (`crates/photocat-ml/src/embed/tags.rs`). Nothing else in `crates/` may hold a Cyrillic letter.
 - **UI strings are translated, not duplicated.** An English source string goes through
   `i18n::t(lang, "…")`, which returns the Russian text when `Lang::Ru` is chosen. A CLI report
   carries its language in a `lang` field and builds sentences with `i18n::fill` (M21.6). A screen is
@@ -221,7 +221,7 @@ bash packaging/linux/build-in-docker.sh                  # the Linux release: di
 - UI identifiers are English, UI labels are translated; numbers with units in the GUI go through
   `db::human_in(lang, n)` (`КиБ/МиБ` or `KiB/MiB`), CLI reports keep `db::human()`.
 - **The LSP is part of the check.** `rust-analyzer diagnostics .` (the same rust-analyzer that
-  serves the editor) and `cargo clippy --all-targets` — not grep alone. `tests/source_language.rs`
+  serves the editor) and `cargo clippy --all-targets` — not grep alone. `crates/photocat/tests/source_language.rs`
   bans non-English identifiers, Russian comments and strings in the modules already converted, and
   since M23.5 Russian *messages* inside test code (an assertion message, `panic!`, `expect` text, an
   `#[ignore]` reason) — what a test compares stays data and may be Russian. Until M23 is closed its

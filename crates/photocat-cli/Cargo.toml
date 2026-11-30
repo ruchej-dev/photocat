@@ -1,0 +1,18 @@
+[package]
+name = "photocat-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+description = "L3 of photocat: the subcommands and the report lines, without egui."
+
+[dependencies]
+photocat-core.workspace = true
+photocat-data.workspace = true
+photocat-engine.workspace = true
+photocat-ml.workspace = true
+
+anyhow.workspace = true
+chrono.workspace = true
+rusqlite.workspace = true

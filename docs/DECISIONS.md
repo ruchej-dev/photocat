@@ -1612,14 +1612,23 @@ compiler cannot say a word about the layer map: today it is a `grep` in `check.s
 
    | Crate | Holds | May depend on |
    |---|---|---|
-   | `photocat-core` | `derive`, `tools`, `i18n` | nothing of ours |
-   | `photocat-data` | `db`, `storage` | core |
-   | `photocat-engine` | `index`, `dupes`, `organize`, `verify`, `eval` | core, data |
-   | `photocat-ml` | `embed`, `faces`, `ocr` | core, data (`ort`, `tokenizers` live here alone) |
+   | `photocat-core` | `derive`, `tools`, `i18n`, `flags` | nothing of ours |
+   | `photocat-data` | `db`, `storage`, `recycle` | core |
+   | `photocat-engine` | `index`, `dupes`, `organize`, `verify` | core, data |
+   | `photocat-ml` | `embed`, `faces`, `ocr`, `eval` | core, data (`ort`, `tokenizers` live here alone) |
    | `photocat-player` | `player` | core (the `rff-*` decoders and `cpal` live here alone) |
    | `photocat-ui` | `ui/**` | every crate below, `egui`/`eframe` |
    | `photocat-cli` | `cli/**` | every crate below, no `egui` |
    | `photocat` | `main.rs`: the binary that wires the CLI and the GUI | all |
+
+   **How it landed (M27.7, 2026-11-30).** Three things were settled while the table was built, and
+   the table above already holds them. `eval` went to `photocat-ml`, not `photocat-engine`: it reads
+   the CLIP tags and the `embed` dictionary, so an engine that held it would drag `ort`/`tokenizers`
+   into a crate that must not have them. `recycle` went to `photocat-data`: it needs `db`, `i18n`
+   and the `trash` crate and nothing above. The hand-written flag reader became `flags` in
+   `photocat-core`: `dupes`, `organize` and `verify` parse their own `--out`/`--jobs` and live in
+   their L2 module, so asking `photocat-cli` would be an upward edge. `cargo tree -e normal` proves
+   the graph in `check.sh`.
 
 **A module budget, enforced like `PENDING`.** A file of production code holds at most 700 lines, an
 `impl` block 800, a function 200; a module owns one screen or one pass, never two unrelated ones.

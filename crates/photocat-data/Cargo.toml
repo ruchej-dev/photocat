@@ -1,0 +1,18 @@
+[package]
+name = "photocat-data"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+description = "L1 of photocat: the SQLite database, the cache and the app trash."
+
+[dependencies]
+photocat-core.workspace = true
+
+anyhow.workspace = true
+chrono.workspace = true
+rusqlite.workspace = true
+serde_json.workspace = true
+trash.workspace = true
+walkdir.workspace = true

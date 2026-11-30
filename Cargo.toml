@@ -1,16 +1,32 @@
-[package]
-name = "photocat"
+[workspace]
+resolver = "3"
+members = [
+    "crates/photocat",
+    "crates/photocat-cli",
+    "crates/photocat-core",
+    "crates/photocat-data",
+    "crates/photocat-engine",
+    "crates/photocat-ml",
+    "crates/photocat-player",
+    "crates/photocat-ui",
+]
+
+[workspace.package]
 version = "0.1.0"
 edition = "2024"
 license = "Apache-2.0"
-description = "A local-first photocatalog for a family media archive: indexing, duplicates, CLIP search, OCR, faces. Originals untouched."
 repository = "https://github.com/ruchej-dev/photocat"
 homepage = "https://ruchej-dev.github.io/photocat/"
-keywords = ["photocatalog", "photo", "deduplication", "ocr", "clip"]
-categories = ["multimedia::images"]
-readme = "README.md"
 
-[dependencies]
+[workspace.dependencies]
+photocat-core = { path = "crates/photocat-core" }
+photocat-data = { path = "crates/photocat-data" }
+photocat-engine = { path = "crates/photocat-engine" }
+photocat-ml = { path = "crates/photocat-ml" }
+photocat-player = { path = "crates/photocat-player" }
+photocat-ui = { path = "crates/photocat-ui" }
+photocat-cli = { path = "crates/photocat-cli" }
+
 anyhow = "1.0.104"
 chrono = "0.4.45"
 cpal = "0.18.2"
@@ -50,8 +66,6 @@ tokenizers = { version = "0.23.2", default-features = false, features = ["progre
 trash = "5.4.0"
 ureq = "3.5.2"
 walkdir = "2.5.1"
-
-[target.'cfg(target_os = "linux")'.dependencies]
 turbojpeg = { version = "1.5.1", default-features = false, features = ["pkg-config"] }
 
 # `cargo run` — это debug-сборка, а декодер в ней в 19 раз медленнее: видео

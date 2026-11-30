@@ -1,7 +1,12 @@
 #!/usr/bin/env bash
 # Check the architectural boundaries of photocat.
-#   bash check.sh           — grep only, a few seconds
+#   bash check.sh           — the rules the compiler cannot see, a few seconds
 #   bash check.sh --build   — plus cargo check
+#
+# Since M27.7 the layer map is a crate boundary (ADR 0055): `photocat-data` cannot name
+# `photocat-ui` because the crate is not a dependency of it. What is left here is what the
+# compiler cannot see: the shape of the crate graph, "egui only in the window", the archive rules,
+# the one HTTP client, the module budget and the dependency-in-DECISIONS rule.
 set -uo pipefail
 
 # scripts/ → enforce-architecture/ → skills/ → .pi/ → project root
@@ -17,73 +22,80 @@ pass() { ok=$((ok + 1)); }
 
 echo "photocat: boundary check ($ROOT)"
 
-# ---------------------------------------------------------------- 1. layers
+# ---------------------------------------------------------------- 1. the crate graph
+# ADR 0055: a crate depends only on the ones below it. `cargo tree -e normal` is the truth the
+# compiler works with; the table says what each crate may reach.
 declare -A ALLOWED=(
-  [derive]="tools"
-  [db]="tools i18n"
-  [tools]="i18n"
-  [i18n]=""
-  [index]="derive db tools i18n"
-  [dupes]="db derive i18n"
-  [organize]="db derive i18n"
-  [recycle]="db i18n"
-  [storage]="db"
-  [verify]="db derive i18n"
-  [embed]="derive db tools i18n"
-  [eval]="db embed"
-  [ocr]="derive db tools i18n"
-  [faces]="derive db embed i18n"
-  [player]=""
-  [ui]="i18n derive db index dupes organize verify embed eval ocr faces player tools recycle storage"
-  [main]="i18n derive db index dupes organize verify embed eval ocr faces player ui tools"
-  [cli]="i18n derive db index dupes organize verify embed eval ocr faces player tools ui"
+  [photocat-core]=""
+  [photocat-data]="photocat-core"
+  [photocat-engine]="photocat-core photocat-data"
+  [photocat-ml]="photocat-core photocat-data"
+  [photocat-player]="photocat-core"
+  [photocat-ui]="photocat-core photocat-data photocat-engine photocat-ml photocat-player"
+  [photocat-cli]="photocat-core photocat-data photocat-engine photocat-ml"
+  [photocat]="photocat-core photocat-data photocat-engine photocat-ml photocat-player photocat-ui photocat-cli"
 )
 
-echo "1. dependencies between modules"
-for f in $(find src -name '*.rs' | sort); do
-  mod=$(basename "$f" .rs)
-  # A folder is one layer: every file under src/cli/ belongs to `cli`, every file under src/db/ to
-  # `db`, and every file under src/i18n/ to `i18n` (ADR 0055).
-  case "$f" in
-    src/ui/*) mod=ui ;;
-    src/cli/*) mod=cli ;;
-    src/db/*) mod=db ;;
-    src/i18n/*) mod=i18n ;;
-    src/organize/*) mod=organize ;;
-    src/player/*) mod=player ;;
-    src/embed/*) mod=embed ;;
-    src/faces/*) mod=faces ;;
-    src/verify/*) mod=verify ;;
-  esac
-  [[ -v ALLOWED[$mod] ]] || { err "module $f is not registered in the layer map of check.sh"; continue; }
-  refs=$(grep -oE 'crate::[a-z_][a-z0-9_]*' "$f" 2>/dev/null | cut -d: -f3 | sort -u \
-    | grep -vx "$mod" | grep -vxE 'flag_str|flag_num|has_flag' || true)
-  for r in $refs; do
-    if [[ " ${ALLOWED[$mod]} " == *" $r "* ]]; then
+echo "1. a crate reaches only the crates below it (cargo tree -e normal)"
+for crate in photocat-core photocat-data photocat-engine photocat-ml photocat-player photocat-ui photocat-cli photocat; do
+  if ! tree=$(cargo tree -e normal -p "$crate" --prefix none 2>/dev/null); then
+    err "cargo tree cannot read $crate"
+    continue
+  fi
+  reached=$(printf '%s\n' "$tree" | awk '{print $1}' | grep -E '^photocat(-|$)' \
+    | grep -vx "$crate" | sort -u)
+  for dep in $reached; do
+    if [[ " ${ALLOWED[$crate]} " == *" $dep "* ]]; then
       pass
     else
-      err "$f uses crate::$r, which the layers forbid"
+      err "$crate reaches $dep, which the crate graph of ADR 0055 forbids"
     fi
   done
 done
-(( fail == 0 )) && note "ok" "all references stay inside the layers"
+(( fail == 0 )) && note "ok" "every crate stays above the crates it names"
 
-# ---------------------------------------------------------------- 2. egui
-echo "2. egui only in src/ui/"
-bad=$(grep -rlE '\b(egui|eframe)::|use eframe|use egui' src --include='*.rs' 2>/dev/null | grep -v '^src/ui/' || true)
-if [[ -n $bad ]]; then
-  err "egui found outside src/ui/: $(echo "$bad" | tr '\n' ' ')"
-else
-  pass
-  note "ok" "the core does not know about the interface"
-fi
+# ---------------------------------------------------------------- 2. the heavy dependency trees
+# The point of the split: a change in a screen never recompiles CLIP, and no crate of the core
+# knows about the interface. The manifests are the single place a dependency is declared.
+echo "2. the heavy dependencies live in their own crate"
+declare -A HOME_OF=(
+  [egui]=photocat-ui
+  [eframe]=photocat-ui
+  [ort]=photocat-ml
+  [tokenizers]=photocat-ml
+  [cpal]=photocat-player
+  [rff-codec]=photocat-player
+  [rff-codec-aac]=photocat-player
+  [rff-codec-h264]=photocat-player
+  [rff-codec-hevc]=photocat-player
+  [rff-codec-jpeg]=photocat-player
+  [rff-codec-pcm]=photocat-player
+  [rff-core]=photocat-player
+  [rff-format]=photocat-player
+  [rff-format-mkv]=photocat-player
+  [rff-format-mp4]=photocat-player
+  [ureq]=photocat-ml
+)
+for dep in "${!HOME_OF[@]}"; do
+  # A dependency is declared either in the crate's own table or inherited from the workspace one.
+  owning=$(grep -lE "^${dep}(\.workspace)?[[:space:]]*=" crates/*/Cargo.toml 2>/dev/null \
+    | sed 's|crates/||; s|/Cargo.toml||' | tr '\n' ' ')
+  if [[ $owning == *"${HOME_OF[$dep]}"* ]]; then
+    pass
+  else
+    err "$dep belongs to ${HOME_OF[$dep]}, but its manifest is: ${owning:-nowhere}"
+  fi
+done
+(( fail == 0 )) && note "ok" "egui, ort, the decoders and the HTTP client each sit in one crate"
 
 # ---------------------------------------------------------------- 3. archive files
 echo "3. no deleting or renaming files"
-# The exception is src/storage.rs: it deletes only the contents of <cache>/photocat (the path is checked inside).
-bad=$(grep -rnE '\b(fs::remove_file|fs::remove_dir|fs::remove_dir_all|fs::rename|remove_file|remove_dir_all)' src --include='*.rs' 2>/dev/null | grep -v '^src/storage.rs:' || true)
+# The exception is the storage module: it deletes only the contents of <cache>/photocat (the path is
+# checked inside). The app trash goes through the `trash` crate, never through `fs::remove_*`.
+bad=$(grep -rnE '\b(fs::remove_file|fs::remove_dir|fs::remove_dir_all|fs::rename|remove_file|remove_dir_all)' crates --include='*.rs' 2>/dev/null \
+  | grep -v '^crates/photocat-data/src/storage.rs:' || true)
 if [[ -n $bad ]]; then
-  err "src/ deletes or renames files (ADR 0005):"
+  err "the source deletes or renames files (ADR 0005):"
   echo "$bad" | sed 's/^/      /'
 else
   pass
@@ -94,9 +106,9 @@ fi
 echo "4. the network only for models"
 # One HTTP client, the built-in one (ADR 0047), and only in the downloader: a second client or a
 # request anywhere else means some code the owner never consented to talks to the internet.
-bad=$(grep -nE '^(reqwest|hyper|curl|isahc|attohttpc)\s*=' Cargo.toml 2>/dev/null || true)
+bad=$(grep -nE '^(reqwest|hyper|curl|isahc|attohttpc)\s*=' crates/*/Cargo.toml Cargo.toml 2>/dev/null || true)
 if [[ -n $bad ]]; then
-  err "a second HTTP client in Cargo.toml: the weights are fetched by ureq in src/embed/download.rs (ADR 0047): $bad"
+  err "a second HTTP client: the weights are fetched by ureq in crates/photocat-ml/src/embed/download.rs (ADR 0047): $bad"
 else
   pass
 fi
@@ -106,24 +118,25 @@ if [[ $bad == "ureq is not in Cargo.toml" ]]; then
 else
   pass
 fi
-bad=$(grep -rnE 'Command::new\("(curl|ffmpeg|ffprobe|tesseract)"\)' src --include='*.rs' 2>/dev/null \
-  | grep -v '^src/tools.rs:' || true)
+bad=$(grep -rnE 'Command::new\("(curl|ffmpeg|ffprobe|tesseract)"\)' crates --include='*.rs' 2>/dev/null \
+  | grep -v '^crates/photocat-core/src/tools.rs:' || true)
 if [[ -n $bad ]]; then
-  err "an external program is started outside src/tools.rs (ADR 0019):"
+  err "an external program is started outside tools.rs (ADR 0019):"
   echo "$bad" | sed 's/^/      /'
 else
   pass
 fi
 # The HTTP client lives in the downloader only.
-bad=$(grep -rnE '\bureq::|\bureq\b' src --include='*.rs' 2>/dev/null | grep -v '^src/embed/download.rs:' || true)
+bad=$(grep -rnE '\bureq::|\bureq\b' crates --include='*.rs' 2>/dev/null \
+  | grep -v '^crates/photocat-ml/src/embed/download.rs:' || true)
 if [[ -n $bad ]]; then
-  err "ureq is used outside src/embed/download.rs (ADR 0047):"
+  err "ureq is used outside the downloader (ADR 0047):"
   echo "$bad" | sed 's/^/      /'
 else
   pass
 fi
 # Only GET: a weight file is read, nothing about the owner is sent.
-bad=$(grep -nE '\.(post|put|delete|patch)\s*\(' src/embed/download.rs 2>/dev/null || true)
+bad=$(grep -nE '\.(post|put|delete|patch)\s*\(' crates/photocat-ml/src/embed/download.rs 2>/dev/null || true)
 if [[ -n $bad ]]; then
   err "the downloader can send data (ADR 0015):"
   echo "$bad" | sed 's/^/      /'
@@ -134,11 +147,17 @@ fi
 
 # ---------------------------------------------------------------- 5. dependencies
 echo "5. every dependency is described in docs/DECISIONS.md"
+# The external dependencies are declared once in the workspace table; a crate inherits them with
+# `.workspace = true`. Scan the workspace table and every crate's own tables.
 missing=""
-while read -r dep; do
+deps=$(sed -n '/^\[workspace\.dependencies\]/,/^\[/p' Cargo.toml \
+  | grep -oE '^[a-z0-9_-]+' | sort -u
+  sed -n '/^\[\(target\..*\.\)\?dependencies\]/,/^\[/p' crates/*/Cargo.toml \
+  | grep -oE '^[a-z0-9_-]+' | sort -u)
+for dep in $deps; do
   [[ -z $dep || $dep == "photocat" ]] && continue
   grep -qi "\b${dep}\b" docs/DECISIONS.md docs/ARCHITECTURE.md 2>/dev/null || missing+=" $dep"
-done < <(sed -n '/^\[dependencies\]/,/^\[/p' Cargo.toml | grep -oE '^[a-z0-9_-]+' | sort -u)
+done
 if [[ -n $missing ]]; then
   printf '  WARNING not described: %s\n' "$missing"
 else
@@ -148,12 +167,12 @@ fi
 
 # ---------------------------------------------------------------- 6. source language
 # Identifiers, comments and the source text of the interface are English (AGENTS.md §6). The full
-# scan lives in tests/source_language.rs; here it runs without a build, and a Cyrillic letter in a
-# declaration is caught even before the test is compiled.
+# scan lives in crates/photocat/tests/source_language.rs; here it runs without a build, and a
+# Cyrillic letter in a declaration is caught even before the test is compiled.
 echo "6. the code speaks English"
-bad=$(grep -rnP '\b(fn|let|struct|enum|trait|const|static|mod|type)\s+(mut\s+)?[A-Za-z0-9_]*[\x{0400}-\x{04FF}]' src --include='*.rs' 2>/dev/null || true)
+bad=$(grep -rnP '\b(fn|let|struct|enum|trait|const|static|mod|type)\s+(mut\s+)?[A-Za-z0-9_]*[\x{0400}-\x{04FF}]' crates --include='*.rs' 2>/dev/null || true)
 if [[ -n $bad ]]; then
-  err "a Cyrillic identifier in src/ (AGENTS.md §6):"
+  err "a Cyrillic identifier in the source (AGENTS.md §6):"
   echo "$bad" | sed 's/^/      /'
 else
   pass
@@ -162,7 +181,7 @@ if cargo test --quiet --test source_language >/tmp/photocat-source-language.txt 
   pass
   note "ok" "identifiers, comments, strings and test messages are English"
 else
-  err "tests/source_language.rs does not pass:"
+  err "crates/photocat/tests/source_language.rs does not pass:"
   tail -12 /tmp/photocat-source-language.txt | sed 's/^/      /'
 fi
 
@@ -173,52 +192,19 @@ fi
 # and so does an entry whose item is now under the budget (remove the entry instead of keeping it).
 BUDGET_EXEMPT=(
   # +3 each on 2026-11-29: the M10 fix that creates the cache folder before writing the report.
-  # M27.6 step 1 moved the theme, the icons, the buttons, the widgets, the text helpers, the image
-  # helpers and the frame metrics out of app.rs: 18 384 → 16 397 production lines. Step 2 moved the
-  # shell (top strip, left panel, ribbon, status line, selection bar) into `ui/shell/`: → 13 969.
-  # Step 3 moved the grid and the cells into `ui/screens/`: → 12 762. Step 4a moved the inspector
-  # and the file card into `ui/screens/`: → 12 007; the card's content was split into the preview,
-  # the identity, the albums and the text, so the 656-line function is gone from the list. Step 4b
-  # moved the viewer into five files: → 10 159; `viewer_modal` was split into the header, the
-  # tools, the body, the playback bar and the apply pass, so the 855-line function is gone too.
-  # Step 5a moved the "Integrity" screen into `ui/screens/integrity.rs` and `integrity_report.rs`:
-  # → 9 453; the 305-line `integrity_panel` is split into the fields, the reminder and the result.
-  # Step 5b moved the "Trash" screen into `ui/screens/trash.rs`: → 9 332. Step 5c moved
-  # "Duplicates & series" into `ui/screens/dupes.rs`: → 9 145. Step 5d moved "People" into
-  # `ui/screens/faces.rs` and `ui/screens/people.rs`: → 8 469; the 305-line `draw` is gone.
-  # Step 5e moved "Albums" into `ui/screens/albums.rs` and `album_tree.rs`: → 7 848. Step 5f moved
-  # "Calendar" into `ui/screens/calendar.rs` and `calendar_layers.rs`: → 6 852. Step 6a moved the
-  # album dialogs into `ui/screens/album_dialogs.rs`: → 6 462. Step 6b moved the settings dialog,
-  # its seven panes, the storage confirmations and the limited-feature dialog into
-  # `ui/screens/settings/`: → 4 644, and the 236-line `settings_model` and the 202-line
-  # `settings_tag_dictionary` were split into the parts they drew, so both left the list. Step 6c
-  # moved the folder list with the picker into `ui/screens/folders.rs`: → 4 096; the 374-line
-  # `roots_modal` is the rows, the footer and the presses applied, so it left the list too.
-  # Step 6d moved the pass pumps into `ui/actions/pump.rs` and the chrome of the frame into
-  # `ui/window.rs`: → 3 581; `impl eframe::App for App` fell to 771, under the 800 budget, so it
-  # left the list, and only the 769-line `ui` was left of the frame. Step 6e moved the content of
-  # the frame into `ui/content/` (`mod.rs`: the state, the title and the per-view bodies;
-  # `press.rs`: the presses applied after the borrows): → 2 816, and `impl eframe::App` is a
-  # 16-line router, so the `ui` function left the list too. Step 6f moved the helpers of
-  # `impl App` — the rows and the filters, the albums, the selection, the passes, the faces and
-  # `new` — into `ui/actions/` (`library`, `albums`, `selection`, `passes`, `face_actions`,
-  # `init`): `app.rs` is → 1 003 and has no `impl App` at all, so that entry left the list; the
-  # 282-line `reload` moved with the rows to `ui/actions/library.rs` and keeps its number. Step 6g
-  # moved the vocabulary of a window (the views, the filters, the scope, the reply types and the
-  # dialog payloads) into `ui/model.rs`, the month heading into `ui/screens/month_heading.rs` and
-  # the `WordButton` widget implementation into `ui/buttons.rs`; `app.rs` is → 492 and under the
-  # budget, so the last `app.rs` entry left the list.
-  "src/ui/icon.rs|fn|paint_icon|475"
-  "src/ui/actions/library.rs|fn|reload|282"
-  "src/derive.rs|file|-|776"
-  "src/organize/export.rs|file|-|987"
+  # M27.6 moved the whole program out of app.rs screen by screen; the few items still over the
+  # budget are carried with their measured count.
+  "crates/photocat-ui/src/icon.rs|fn|paint_icon|475"
+  "crates/photocat-ui/src/actions/library.rs|fn|reload|282"
+  "crates/photocat-core/src/derive.rs|file|-|776"
+  "crates/photocat-engine/src/organize/export.rs|file|-|987"
 )
 echo "7. the module budget: ≤ 700 lines per file, ≤ 800 per impl, ≤ 200 per fn"
 declare -A budget_lines=() budget_ceiling=() budget_seen=()
 while IFS=$'\t' read -r path kind name lines; do
   key="$path|$kind|$name"
   (( ${budget_lines[$key]:-0} > lines )) || budget_lines[$key]=$lines
-done < <(find src -name '*.rs' | sort | while IFS= read -r f; do awk -v file="$f" -f "$HERE/budget.awk" "$f"; done)
+done < <(find crates -path '*/src/*' -name '*.rs' | sort | while IFS= read -r f; do awk -v file="$f" -f "$HERE/budget.awk" "$f"; done)
 for entry in "${BUDGET_EXEMPT[@]}"; do
   budget_ceiling["${entry%|*}"]=${entry##*|}
 done
@@ -262,7 +248,7 @@ fi
 # ---------------------------------------------------------------- 8. build
 if [[ ${1:-} == --build ]]; then
   echo "8. cargo check"
-  if cargo check --all-targets --quiet 2>&1 | tail -5; then
+  if cargo check --workspace --all-targets --quiet 2>&1 | tail -5; then
     pass
     note "ok" "the build passes"
   else

@@ -3,116 +3,136 @@
 ## Layers
 
 ```
-L3  main.rs, cli/ ── app.rs     CLI and GUI
-L2  index.rs   dupes.rs   organize/   verify/   embed/   eval.rs   ocr.rs   faces/
-    recycle.rs   player/
-L1  db/   storage.rs
-L0  i18n/   derive.rs   tools.rs
+L3  photocat (the binary), photocat-cli, photocat-ui
+L2  photocat-engine (index, dupes, organize, verify)
+    photocat-ml (embed, faces, ocr, eval)      photocat-player
+L1  photocat-data (db, storage, recycle)
+L0  photocat-core (i18n, derive, tools, flags)
 ```
 
-| Layer | Knows about | Must not know about |
-|---|---|---|
-| L0 `i18n` | `std` only; `Lang`, the "English source → Russian" tables (one per screen area), `t(lang, …)`, `fill(lang, template, values)`, `count(lang, n, noun)` | DB, UI, decoding |
-| L0 `derive` | files, `image`, `image_hasher`, `kamadak-exif`, `sha2`, `tools` | DB, UI, parallelism |
-| L0 `tools` | `std::process`, `PATH`, `anyhow` | DB, UI, decoding |
-| L1 `db` | `rusqlite`, `anyhow`, `tools` (the settings type), `i18n` (the language type) | decoding, egui |
-| L2 `index` / `dupes` / `organize` / `verify` | L0/L1 + `rayon`, `walkdir`, `tools` | egui |
-| L2 `embed` | L0/L1 + `ort`, `tokenizers`, `serde_json`, `tools` | egui, SQL strings |
-| L2 `eval` | L0/L1 + `image`; the labelled sample, CSV and contact sheets | egui, onnx, the network |
-| L2 `ocr` | L0/L1 + `rayon`, `tools`; the `tesseract` process | egui, SQL strings |
-| L2 `faces` | L0/L1 + `ort`, `rayon`, `image`; ONNX SCRFD and ArcFace | egui, SQL strings |
-| L1 `storage` | `db` for the DB paths, `walkdir`; removes only `<cache>/photocat/` | archive, egui |
-| L2 `recycle` | `db`, the `trash` crate; moves to the OS trash after confirmation | previews, egui |
-| L2 `player` | `rff-format-*`/`rff-codec-*` (demux, H.264/HEVC/MJPEG/PCM/AAC decode), `cpal` (sound), `rayon` (frame conversion) | DB, egui, `tools` (the external ffplay is `app`'s business) |
-| L3 `app` | everything below + `eframe`/`egui` | direct SQL strings, decoding on the UI thread |
+The crates are the layer map (ADR 0055): `photocat-data` cannot name `photocat-ui`, because the
+crate is not a dependency of it — the compiler refuses the `use`. Inside a crate the same rule
+holds by module, and `check.sh` keeps the rest that a compiler cannot state (the crate graph through
+`cargo tree`, the heavy dependency trees, the archive rules, the one HTTP client, the language and
+the budget).
+
+| Crate | Module | Knows about | Must not know about |
+|---|---|---|---|
+| `photocat-core` | `i18n` | `std` only; `Lang`, the "English source → Russian" tables (one per screen area), `t(lang, …)`, `fill(lang, template, values)`, `count(lang, n, noun)` | DB, UI, decoding |
+| `photocat-core` | `derive` | files, `image`, `image_hasher`, `kamadak-exif`, `sha2`, `tools` | DB, UI, parallelism |
+| `photocat-core` | `tools` | `std::process`, `PATH`, `anyhow` | DB, UI, decoding |
+| `photocat-core` | `flags` | `std` only; `--name value`, `--name=value`, a number, a switch | DB, UI, decoding |
+| `photocat-data` | `db` | `rusqlite`, `anyhow`, `tools` (the settings type), `i18n` (the language type) | decoding, egui |
+| `photocat-data` | `storage` | `db` for the DB paths, `walkdir`; removes only `<cache>/photocat/` | archive, egui |
+| `photocat-data` | `recycle` | `db`, `i18n`, the `trash` crate; moves to the OS trash after confirmation | previews, egui |
+| `photocat-engine` | `index` / `dupes` / `organize` / `verify` | core, data + `rayon`, `walkdir` | egui |
+| `photocat-ml` | `embed` | core, data + `ort`, `tokenizers`, `serde_json` | egui, SQL strings |
+| `photocat-ml` | `eval` | core, data + `image`; the labelled sample, CSV and contact sheets | egui, onnx, the network |
+| `photocat-ml` | `ocr` | core, data + `rayon`; the `tesseract` process | egui, SQL strings |
+| `photocat-ml` | `faces` | core, data + `ort`, `rayon`, `image`; ONNX SCRFD and ArcFace | egui, SQL strings |
+| `photocat-player` | `player` | `rff-format-*`/`rff-codec-*` (demux, H.264/HEVC/MJPEG/PCM/AAC decode), `cpal` (sound), `rayon` (frame conversion) | DB, egui, `tools` (the external ffplay is `main`'s business) |
+| `photocat-ui` | `ui/**` | every crate below + `eframe`/`egui` | direct SQL strings, decoding on the UI thread |
+| `photocat-cli` | `cli/**` | every crate below, no `egui` | direct SQL strings, decoding on the UI thread |
+| `photocat` | `main.rs` | all; the dispatch `match` only | — |
 
 Language (M21) is a layer like everything else: `i18n` is allowed only to those who talk to the
 owner — L1 `db`, L0 `tools` and the L2 modules that print reports (`index`, `dupes`, `organize`,
-`verify`, `embed`, `ocr`, `faces`, `recycle`), plus L3 `app`/`main`. The language is passed
+`verify`, `embed`, `ocr`, `faces`, `recycle`), plus L3 `ui`/`cli`/`main`. The language is passed
 explicitly: as a `lang` argument or as a `lang` field in a report struct; there is no global
 language variable.
 
-The boundary is checked by `.pi/skills/enforce-architecture/scripts/check.sh` (a grep over
-`use crate::`); it also forbids `fs::remove_*` and `fs::rename` calls in `src/`. The language rule is
-checked by `tests/source_language.rs`: no Cyrillic identifier anywhere, no Russian comment or
-production string in a converted module, and since M23.5 no Russian message inside `#[cfg(test)]` —
-the guard parses the assertion, `panic!`, `bail!`, `anyhow!`, `.expect("…")` and `#[ignore = "…"]`
-positions with a small tokenizer and leaves the arguments a test compares alone, because those are
-the Russian labels the window must show. There is one
-exception — `src/storage.rs`: it removes only inside `<cache>/photocat/` after checking the
-canonical path; it does not touch the archive or the models.
+The archive rule is checked by `check.sh`: it forbids `fs::remove_*` and `fs::rename` in `crates/`.
+The language rule is checked by `crates/photocat/tests/source_language.rs`: no Cyrillic identifier
+anywhere, no Russian comment or production string in a converted module, and since M23.5 no Russian
+message inside `#[cfg(test)]` — the guard parses the assertion, `panic!`, `bail!`, `anyhow!`,
+`.expect("…")` and `#[ignore = "…"]` positions with a small tokenizer and leaves the arguments a
+test compares alone, because those are the Russian labels the window must show. There is one
+exception — `crates/photocat-data/src/storage.rs`: it removes only inside `<cache>/photocat/` after
+checking the canonical path; it does not touch the archive or the models.
 
 ## Modules and crates
 
-The program is one crate today: `src/` is **55 581 lines in 159 files**. Before M27 it was 52 104
-lines in 17 files, and `app.rs` alone was 28 895 — 18 381 of production and 10 514 of tests. A
-reader looking for the duplicates screen scrolled the whole file, and the layer map above is a
-`grep` in `check.sh` rather than something the compiler knows. M27 walks to the target of ADR 0055
-in two moves — modules first, crates second — and every step keeps the behaviour and the tests
-identical.
+Before M27 the program was one crate: `src/` was 52 104 lines in 17 files, and `app.rs` alone was
+28 895 — 18 381 of production and 10 514 of tests. A reader looking for the duplicates screen
+scrolled the whole file, and the layer map above was a `grep` in `check.sh` rather than something
+the compiler knows. M27 walked to the target of ADR 0055 in two moves — modules first (M27.2–M27.6),
+crates second (M27.7) — and every step kept the behaviour and the tests identical.
 
-**The crates (M27.7).**
+**The crates (M27.7, done 2026-11-30).** `Cargo.toml` is a virtual manifest; the code lives in
+`crates/`. Eight crates, `crates/*/src` is 55 629 lines in 164 files:
 
-| Crate | Holds | May depend on |
-|---|---|---|
-| `photocat-core` | `derive`, `tools`, `i18n` | nothing of ours |
-| `photocat-data` | `db`, `storage` | core |
-| `photocat-engine` | `index`, `dupes`, `organize`, `verify`, `eval` | core, data |
-| `photocat-ml` | `embed`, `faces`, `ocr` | core, data (`ort`, `tokenizers` live here alone) |
-| `photocat-player` | `player` | core (the `rff-*` decoders and `cpal` live here alone) |
-| `photocat-ui` | `ui/**` | every crate below, `egui`/`eframe` |
-| `photocat-cli` | `cli/**` | every crate below, no `egui` |
-| `photocat` | `main.rs`: the binary that wires the CLI and the GUI | all |
+| Crate | Holds | Lines | May depend on |
+|---|---|---|---|
+| `photocat-core` | `derive`, `tools`, `i18n`, `flags` | 4 583 | nothing of ours |
+| `photocat-data` | `db`, `storage`, `recycle` | 5 113 | core |
+| `photocat-engine` | `index`, `dupes`, `organize`, `verify` | 4 625 | core, data |
+| `photocat-ml` | `embed`, `faces`, `ocr`, `eval` | 5 434 | core, data (`ort`, `tokenizers` live here alone) |
+| `photocat-player` | `player` | 1 857 | core (the `rff-*` decoders and `cpal` live here alone) |
+| `photocat-ui` | `ui/**` | 31 710 | every crate below, `egui`/`eframe` |
+| `photocat-cli` | `cli/**` | 2 237 | every crate below, no `egui` |
+| `photocat` | `main.rs` | 70 | all |
 
-**The module tree (M27.2–M27.6).**
+Two modules moved from the table ADR 0055 proposed, for the reason their imports name:
+`eval` belongs to `photocat-ml` (it reads the CLIP tags and the `embed` dictionary), and
+`recycle` belongs to `photocat-data` (it needs `db`, `i18n` and the `trash` crate, nothing above).
+The flag reader moved to `photocat-core` (`flags`): the commands of `dupes`, `organize` and `verify`
+live in their L2 module and parse their own arguments, and asking the CLI crate for `--out` would be
+an upward edge. The public surface is re-exported module by module, so not one function or test body
+changed; the only edits are the `use` paths, the `include_str!`/`include_bytes!` paths and
+`index::Existing`/`can_skip`, which the frame test reads and which are `pub` now.
+
+**The module tree today.**
 
 ```
-src/
-  main.rs        the parser and the dispatch only
-  cli/           one file per subcommand, and report.rs for the sentences built with i18n::fill
-  db/            schema.rs (CREATE/ALTER, SCHEMA_VERSION, init, open), settings.rs, files.rs,
-                 albums.rs, tags.rs, faces.rs, progress.rs, human.rs
-  i18n/          lang.rs (Lang, t, fill, count), table.rs, terms/ with one file per
-                 area: shell, grid, inspector, dupes, faces, albums, calendar, settings, reports,
-                 dialogs
-  organize/      plan.rs, apply.rs, export.rs
-  player/        demux.rs, decode.rs, audio.rs, present.rs
-  embed/         model.rs, download.rs, tags.rs, search.rs, kmeans.rs
-  faces/         detect.rs, align.rs, embed.rs, clusters.rs, matches.rs
-  verify/        compare.rs, manifest.rs
-  ui/            theme.rs, text.rs, icon.rs, buttons.rs, image.rs, widgets.rs, frame.rs,
-                 model.rs (the views, the filters, the scope and the reply types, step 6g),
-                 app.rs (the struct `App`, `run` and the router) and tests/ (the frame harness
-                 in `mod.rs` and one file per screen, step 6i)
-                 shell/    top_strip, left_panel, ribbon, status_bar, selection, catalog,
-                           chips, years, tags, faces_block, model_block
-                 screens/  grid, cards, album_cards (step 3); inspector, card_tags (step 4a);
-                           viewer, viewer_media, viewer_parts, viewer_frame, viewer_face_panel
-                           (step 4b); dupes, faces, people, albums, album_tree, calendar,
-                           calendar_layers, trash, integrity, integrity_report (step 5);
-                           album_dialogs (step 6a), settings/ (step 6b: mod, model, tags,
-                           storage, programs), folders (step 6c), month_heading (step 6g)
-                 actions/  mod.rs, pump.rs — the prologue of a frame and the fourteen pumps
-                           of the background passes (step 6d) — and the rest of `impl App`:
-                           library.rs (rows, catalogs, pins, filters), albums.rs (the tree,
-                           dialogs, export, picker), selection.rs (scope, keys, view filters),
-                           passes.rs (index, CLIP, OCR, search), face_actions.rs (the face
-                           passes and the quarantine), init.rs (`App::new`) (step 6f)
-                 window.rs  the chrome of the frame: the strip, the status line, the panels,
-                           the dialogs and the "Integrity" form (step 6d)
-                 content/  mod.rs (the taken rows, the title and the per-view bodies) and
-                           press.rs (the presses applied after the borrows) — the central
-                           panel of a frame (step 6e)
+crates/
+  photocat/src/main.rs   the dispatch match and nothing else
+  photocat-cli/src/      lib.rs declares one module per subcommand, flags re-exported from core
+  photocat-core/src/     derive.rs, tools.rs, flags.rs, i18n/ (lang.rs, table.rs, terms/ with one
+                         file per area), lib.rs
+  photocat-data/src/     db/ (schema.rs with the CREATE/ALTER, SCHEMA_VERSION, init and open,
+                         settings.rs, files.rs, albums.rs, tags.rs, faces.rs, progress.rs,
+                         human.rs), storage.rs, recycle.rs
+  photocat-engine/src/   index.rs, dupes.rs, organize/ (plan.rs, apply.rs, export.rs),
+                         verify/ (compare.rs, manifest.rs)
+  photocat-ml/src/       embed/ (model.rs, download.rs, tags.rs, search.rs, kmeans.rs),
+                         faces/ (detect.rs, align.rs, embed.rs, clusters.rs, matches.rs),
+                         ocr.rs, eval.rs
+  photocat-player/src/   player/ (demux.rs, decode.rs, audio.rs, present.rs)
+  photocat-ui/src/       lib.rs declares the modules; theme.rs, text.rs, icon.rs, buttons.rs,
+                         image.rs, widgets.rs, frame.rs, model.rs, app.rs (the struct `App`, `run`
+                         and the router) and tests/ (the frame harness in `mod.rs` and one file
+                         per screen)
+                         shell/    top_strip, left_panel, ribbon, status_bar, selection, catalog,
+                                   chips, years, tags, faces_block, model_block
+                         screens/  grid, cards, album_cards; inspector, card_tags; viewer,
+                                   viewer_media, viewer_parts, viewer_frame, viewer_face_panel;
+                                   dupes, faces, people, albums, album_tree, calendar,
+                                   calendar_layers, trash, integrity, integrity_report;
+                                   album_dialogs, settings/ (mod, model, tags, storage, programs),
+                                   folders, month_heading
+                         actions/  mod.rs, pump.rs — the prologue of a frame and the fourteen pumps
+                                   of the background passes — and the rest of `impl App`:
+                                   library.rs, albums.rs, selection.rs, passes.rs,
+                                   face_actions.rs, init.rs
+                         window.rs  the chrome of the frame
+                         content/   mod.rs (the taken rows, the title and the per-view bodies) and
+                                   press.rs (the presses applied after the borrows)
+  photocat/tests/        source_language.rs — the English rule over `crates/*/src`
 ```
 
 **The module budget.** Production code holds at most **700 lines per file**, an **`impl` block 800**,
 a **function 200**; a module owns one screen or one pass, never two unrelated things. `check.sh`
-measures every file with `scripts/budget.awk` (comments and string literals are stripped before the
-braces are counted; the `#[cfg(test)] mod tests` block and every file under a `tests/` folder,
-`ui/tests/` included, are test code and count nothing) and keeps today's offenders in
-`BUDGET_EXEMPT` with the line count they had when they were written down. The list only shrinks: an
-item that grows past its number fails the check, and so does an entry that is now under the budget —
-the `PENDING` mechanism `tests/source_language.rs` uses. The rule is part of `AGENTS.md` §3.
+measures every file under `crates/*/src` with `scripts/budget.awk` (comments and string literals are
+stripped before the braces are counted; the `#[cfg(test)] mod tests` block and every file under a
+`tests/` folder, `ui/tests/` included, are test code and count nothing) and keeps today's offenders
+in `BUDGET_EXEMPT` with the line count they had when they were written down. The list only shrinks:
+an item that grows past its number fails the check, and so does an entry that is now under the budget
+— the `PENDING` mechanism `crates/photocat/tests/source_language.rs` uses. The rule is part of
+`AGENTS.md` §3. After M27.7 four items remain: `icon::paint_icon` (475), `library::reload` (282),
+`derive.rs` (776 production lines) and `organize/export.rs` (987).
+
+**How it got there.** The measurements below are the record of each step of M27, from the 28 895-line
+`app.rs` of 2026-11-27 to the four files still over the budget today.
 
 **Where M27.1 starts (measured 2026-11-28).** Production lines are those before the test module; an
 item is measured from its first line to its closing brace.

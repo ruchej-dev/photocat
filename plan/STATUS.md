@@ -32,7 +32,10 @@ frame to `ui/content/`, so `impl eframe::App` is a 16-line router; step 6f moved
 `ui/actions/`; step 6g moved the vocabulary of the window to `ui/model.rs`, the month heading to
 `ui/screens/month_heading.rs` and the `WordButton` widget to `ui/buttons.rs`; step 6h moved the
 whole test module out of `app.rs`; step 6i split it into `ui/tests/` — the harness in `mod.rs` and
-one file per screen — so `app.rs` is 456 lines and every test is found by the screen it checks) → planned:M27.7–M27.8 (modules first, then seven crates); the product builds the 2026-11-27 plan asked
+one file per screen — so `app.rs` is 456 lines and every test is found by the screen it checks) → done:M27.7 (the workspace: `crates/photocat-{core,data,engine,ml,player,ui,cli}` and the
+binary `crates/photocat`; the layer map is a compile error, `cargo tree` states the crate graph in
+`check.sh`, and no command, word or byte on disk changed) → planned:M27.8 (the closing measurement);
+the product builds the 2026-11-27 plan asked
 for (ADR 0056) shipped as the release pipeline of 2026-11-29 — ADR 0053 and 0054 — with one
 difference: the man page is still missing.
 → done:M28.3 (AUR: the PKGBUILD AUR carries is built from the release tarball with a real checksum, `push-to-aur.sh` commits the PKGBUILD and its `.SRCINFO`, and the name `photocat` was free; the channel: an `announce` job posts a plain-text message with the version and the release link, guarded by two secrets) → released:0.1.0 (2026-11-29 — the tag `v0.1.0` published a `.deb` 19 616 072 B, an Arch package
@@ -44,6 +47,44 @@ Mint 22+ — because the prebuilt ONNX Runtime needs glibc 2.38 and GCC 13, meas
 binary 69.1 MiB, the `.deb` 18.7 MiB, and `ort` no longer drags OpenSSL into the build; ADR 0053).
 
 ## Where we are
+
+**M27.7 (done) — the workspace: eight crates, so the layer map is a compile error.** `Cargo.toml` is a
+virtual manifest and the code lives in `crates/`: `photocat-core` (4 583 lines: `derive`, `tools`,
+`i18n`, `flags`), `photocat-data` (5 113: `db`, `storage`, `recycle`), `photocat-engine` (4 625:
+`index`, `dupes`, `organize`, `verify`), `photocat-ml` (5 434: `embed`, `faces`, `ocr`, `eval`),
+`photocat-player` (1 857: `player`), `photocat-ui` (31 710), `photocat-cli` (2 237) and the binary
+`photocat` (70). `crates/*/src` is **55 629 lines in 164 files**, from 55 581 in 159: the only new
+lines are the five `lib.rs` headers, and `ui/mod.rs`/`cli/mod.rs` became `lib.rs` of their crates.
+Not one function or test body changed — the edits are `use` paths, `include_str!`/`include_bytes!`
+paths and `index::Existing`/`can_skip`, which the frame test reads and which are `pub` now. Three
+things moved from the table of ADR 0055: `eval` to ml (it reads the CLIP tags, so engine would drag
+`ort` in), `recycle` to data (it needs `db`, `i18n`, `trash`), and the flag reader to core (`dupes`,
+`organize` and `verify` parse their own arguments in L2; asking the CLI crate would be an upward
+edge). `cargo tree -e normal` shows no upward edge.
+
+`check.sh` shrank from 261 checks to **47**: the layer greps and the "egui only in the window" grep
+became one `cargo tree -e normal -p <crate>` assertion per crate plus a manifest check that
+`egui`/`eframe`, `ort`/`tokenizers`, every `rff-*`/`cpal` and `ureq` are declared by exactly one
+crate; the archive, network, English, budget and DECISIONS checks keep their meaning.
+`crates/photocat/tests/source_language.rs` walks `crates/*/src` and names files relative to
+`crates/`; it still fails on the same things. `cargo test` runs 385 tests (18 ignored by design) and
+the 3 guard tests pass; `cargo clippy --all-targets --locked -- -D warnings` is clean;
+`rust-analyzer diagnostics .` reports 0 errors; the GUI lives to the 6 s smoke timeout.
+
+**Behaviour, measured on the real 2 230-file DB.** `stats`, `dupes --max-dist 6`, the `organize` dry
+run, `albums list --tree`, `models list`, `doctor`, `search "торт" --top 5` and
+`clusters --k 5 --out` are byte-identical to the binary built from the parent commit; `cargo build
+--release` still makes one `photocat`.
+
+**Size.** Linux: 94 088 712 B, from 90 551 056 (+3.9 %). The Windows exe of ADR 0050 **links** —
+`cargo xwin build --release` for `x86_64-pc-windows-msvc` — at 66 213 888 B, from 62 598 144
+(+5.8 %), so criterion 5's ±2 % is missed. The extra is per-crate codegen, not code: the source
+grows only by five `lib.rs` headers, and the lock gains no dependency. Two profiles were measured and
+rejected: `lto = "thin"` 67 361 792 B (+7.6 %), `lto = true` 57 020 928 B (−8.9 %) — neither lands in
+±2 %, so the release profile stays as it was. On this machine the `cargo xwin` link also needs
+`-L native=~/.cache/cargo-xwin/shim`, because the SDK spells `DirectML.lib`/`PathCch.lib` in lower
+case and the shim holds the expected names (cargo-xwin 0.24.2, ADR 0050); this is the environment,
+not the code.
 
 **M27.6, step 6i (done) — M27.6 is closed.** The 10 548-line test module became `src/ui/tests/`:
 `mod.rs` (1 820) is the harness — `window_frame`, `window_layout`, `dialog_parts`,

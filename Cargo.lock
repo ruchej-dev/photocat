@@ -3473,14 +3473,88 @@ name = "photocat"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "photocat-cli",
+ "photocat-core",
+ "photocat-data",
+ "photocat-engine",
+ "photocat-ml",
+ "photocat-player",
+ "photocat-ui",
+]
+
+[[package]]
+name = "photocat-cli"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
  "chrono",
- "cpal",
- "eframe",
- "egui",
+ "photocat-core",
+ "photocat-data",
+ "photocat-engine",
+ "photocat-ml",
+ "rusqlite",
+]
+
+[[package]]
+name = "photocat-core"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "chrono",
  "image",
  "image_hasher",
  "kamadak-exif",
+ "serde_json",
+ "sha2",
+ "turbojpeg",
+]
+
+[[package]]
+name = "photocat-data"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "photocat-core",
+ "rusqlite",
+ "serde_json",
+ "trash",
+ "walkdir",
+]
+
+[[package]]
+name = "photocat-engine"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "photocat-core",
+ "photocat-data",
+ "rayon",
+ "walkdir",
+]
+
+[[package]]
+name = "photocat-ml"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "image",
  "ort",
+ "photocat-core",
+ "photocat-data",
+ "rayon",
+ "rusqlite",
+ "serde_json",
+ "tokenizers",
+ "ureq",
+]
+
+[[package]]
+name = "photocat-player"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "cpal",
  "rayon",
  "rff-codec",
  "rff-codec-aac",
@@ -3492,14 +3566,23 @@ dependencies = [
  "rff-format",
  "rff-format-mkv",
  "rff-format-mp4",
+]
+
+[[package]]
+name = "photocat-ui"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "eframe",
+ "egui",
+ "image",
+ "photocat-core",
+ "photocat-data",
+ "photocat-engine",
+ "photocat-ml",
+ "photocat-player",
  "rusqlite",
- "serde_json",
- "sha2",
- "tokenizers",
- "trash",
- "turbojpeg",
- "ureq",
- "walkdir",
 ]
 
 [[package]]
