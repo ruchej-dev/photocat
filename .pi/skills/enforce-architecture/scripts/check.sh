@@ -190,15 +190,10 @@ fi
 # owns one screen or one pass. The list below holds today's offenders with the line count they had
 # when they were written down. It only shrinks: an item that grew past its number fails the check,
 # and so does an entry whose item is now under the budget (remove the entry instead of keeping it).
-BUDGET_EXEMPT=(
-  # +3 each on 2026-11-29: the M10 fix that creates the cache folder before writing the report.
-  # M27.6 moved the whole program out of app.rs screen by screen; the few items still over the
-  # budget are carried with their measured count.
-  "crates/photocat-ui/src/icon.rs|fn|paint_icon|475"
-  "crates/photocat-ui/src/actions/library.rs|fn|reload|282"
-  "crates/photocat-core/src/derive.rs|file|-|776"
-  "crates/photocat-engine/src/organize/export.rs|file|-|987"
-)
+# Empty since M27.8 (2026-11-30): the last four offenders were split — `derive/` and
+# `export/` by subject, `reload` into `load_index`/`apply_loaded`, and `paint_icon` into the
+# `icon/` brush and its four groups. An entry here has to be agreed with the owner.
+BUDGET_EXEMPT=()
 echo "7. the module budget: ≤ 700 lines per file, ≤ 800 per impl, ≤ 200 per fn"
 declare -A budget_lines=() budget_ceiling=() budget_seen=()
 while IFS=$'\t' read -r path kind name lines; do

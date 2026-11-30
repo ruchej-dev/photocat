@@ -7,7 +7,29 @@ use crate::app::*;
 use photocat_ml::embed;
 use photocat_core::i18n;
 use photocat_ml::ocr;
+use anyhow::Result;
 use std::collections::{HashMap, HashSet};
+
+/// The rows and counters one read of the database gives the window. The tuple it replaced
+/// named sixteen fields by position; the names are the fields of the window.
+struct Loaded {
+    settings: db::Settings,
+    rows: Vec<db::FileRow>,
+    trashed: Vec<db::FileRow>,
+    tags: HashMap<i64, Vec<(String, f32)>>,
+    user_tags: HashMap<i64, Vec<String>>,
+    hidden: HashMap<i64, usize>,
+    ocr_files: i64,
+    ocr_chars: i64,
+    face_clusters: Vec<db::FaceCluster>,
+    face_views: Vec<db::FaceView>,
+    face_faces: i64,
+    face_photos: i64,
+    face_images: usize,
+    face_skipped: usize,
+    face_todo: usize,
+    face_proposals: Vec<db::FaceProposal>,
+}
 
 impl App {
     pub(crate) fn reload(&mut self) {
@@ -17,6 +39,21 @@ impl App {
             return;
         }
         let lang = self.settings.lang;
+        self.forget_views();
+        match self.load_index() {
+            Ok(loaded) => self.apply_loaded(loaded),
+            Err(e) => {
+                self.status = i18n::fill(lang, "index read error: {}", &[e.to_string()]);
+            }
+        }
+        self.refresh_albums();
+        self.refresh_root_counts();
+        self.note_hidden_roots();
+    }
+
+    /// The views of the previous read go with the rows they showed. The textures and the
+    /// background jobs of the old set are dropped; the files on disk are not touched.
+    fn forget_views(&mut self) {
         self.textures.clear();
         self.missing.clear();
         self.photo_cache.clear();
@@ -30,7 +67,11 @@ impl App {
         self.file_albums_for = None;
         self.ocr_text.clear();
         self.ocr_snippets.clear();
-        match db::open(&self.db_path).and_then(|c| {
+    }
+
+    /// One read of the database: the visible rows, the counters and the plans of the passes.
+    fn load_index(&mut self) -> Result<Loaded> {
+        db::open(&self.db_path).and_then(|c| {
             let settings = db::load_settings(&c);
             let source = embed::tag_source(embed::active_entry(&settings));
             // A switched-off folder is hidden from every view (M26.1). The rows are dropped here,
@@ -138,7 +179,7 @@ impl App {
                     r.kind == "image" && face_allowed(r) && scans.get(&r.id) != Some(&r.sha256)
                 })
                 .count();
-            Ok((
+            Ok(Loaded {
                 settings,
                 rows,
                 trashed,
@@ -155,138 +196,144 @@ impl App {
                 face_skipped,
                 face_todo,
                 face_proposals,
-            ))
-        }) {
-            Ok((
-                settings,
-                rows,
-                trashed,
-                tags,
-                user_tags,
-                hidden,
-                ocr_files,
-                ocr_chars,
-                face_clusters,
-                face_views,
-                face_faces,
-                face_photos,
-                face_images,
-                face_skipped,
-                face_todo,
-                face_proposals,
-            )) => {
-                // The language comes from the settings that have just been read: the `lang` of
-                // this frame is still the default one on the first load, and the first status line
-                // stayed English in a Russian window (M22.12).
-                let loaded_lang = settings.lang;
-                self.status = i18n::fill(
-                    loaded_lang,
-                    "{} in the index, {}",
-                    &[
-                        i18n::count(loaded_lang, rows.len(), "file"),
-                        db::human_in(loaded_lang, rows.iter().map(|r| r.size).sum()),
-                    ],
-                );
-                self.settings = settings;
-                self.tag_defs =
-                    embed::ensure_tag_defs(&self.db_path, embed::active_entry(&self.settings))
-                        .unwrap_or_default();
-                self.tools_input = self.settings.tools.clone();
-                // Check tesseract and the other programs by the paths from the settings — once.
-                self.tesseract = self.settings.tools.probe(Tool::Tesseract);
-                self.refresh_tool_states();
-                self.models_dir_input = self.settings.models_dir.to_string_lossy().to_string();
-                self.max_dist = self.settings.max_dist;
-                self.tile_size = self.settings.tile_size.clamp(100.0, 260.0);
-                self.roots = self.settings.roots.clone();
-                // The "Integrity" screen knows the archive and the place for the manifest by default:
-                // one press instead of three fields typed by hand. If the owner has already configured
-                // a reminder (M10) — take exactly its folder and manifest.
-                if !self.settings.verify_root.trim().is_empty() {
-                    self.integrity_a = self.settings.verify_root.clone();
-                }
-                if self.integrity_a.trim().is_empty()
-                    && let Some(first) = self.roots.first()
-                {
-                    self.integrity_a = first.clone();
-                }
-                if !self.settings.verify_manifest.trim().is_empty() {
-                    self.integrity_manifest = self.settings.verify_manifest.clone();
-                }
-                if self.integrity_manifest.trim().is_empty() {
-                    self.integrity_manifest = db::cache_dir()
-                        .join("manifest.sha256")
-                        .to_string_lossy()
-                        .into_owned();
-                }
-                // "Time to check" is recomputed on load and after every pass, not on every frame:
-                // the term changes once a day.
-                self.verify_due = db::verify_due(&self.settings, chrono::Utc::now());
-                self.items = rows;
-                self.refresh_missing_previews();
-                self.trash_items = trashed;
-                self.tag_dists = embed::tag_distributions(&tags);
-                self.tags = tags;
-                self.user_tags = user_tags;
-                self.hidden_tags = hidden;
-                self.ocr_files = ocr_files;
-                self.ocr_chars = ocr_chars;
-                self.face_clusters = face_clusters;
-                self.face_views = face_views;
-                self.face_faces = face_faces;
-                self.face_photos = face_photos;
-                self.face_images = face_images;
-                self.face_skipped = face_skipped;
-                self.face_todo = face_todo;
-                self.face_proposals = face_proposals;
-                if !self
-                    .face_clusters
-                    .iter()
-                    .any(|c| Some(c.id) == self.face_selected_cluster)
-                {
-                    self.face_selected_cluster = None;
-                    self.face_label_input.clear();
-                }
-                if let Ok(plan) = ocr::plan(&self.db_path, false) {
-                    self.ocr_candidates = plan.candidates;
-                    self.ocr_skipped = plan.pass_skipped;
-                    self.ocr_remaining = plan.todo;
-                }
-                self.groups.clear();
-                self.init_calendar();
-                // The selection lives in memory: after the index is re-read only the files that still
-                // exist remain in it, and the comparison set is fresh.
-                let alive: HashSet<i64> = self.items.iter().map(|r| r.id).collect();
-                self.picked.retain(|id| alive.contains(id));
-                self.pick_anchor = self.pick_anchor.filter(|id| alive.contains(id));
-                if self.selected.is_some_and(|id| !alive.contains(&id)) {
-                    self.selected = None;
-                }
-                self.pick_scope = self.pick_scope_now();
-            }
-            Err(e) => {
-                self.status = i18n::fill(lang, "index read error: {}", &[e.to_string()]);
-            }
-        }
-        self.refresh_albums();
-        self.refresh_root_counts();
-        // The state is visible, not guessed: the status line says how many files the switched-off
-        // folders keep out of the views (M26.1). The rows themselves are intact.
-        let hidden: usize = self
-            .settings
-            .roots_off
-            .iter()
-            .map(|r| self.root_counts.get(r).copied().unwrap_or(0))
-            .sum();
-        if hidden > 0 {
-            let lang = self.settings.lang;
-            self.status.push_str(&i18n::fill(
-                lang,
-                " · {} in switched-off folders",
-                &[i18n::count(lang, hidden, "file")],
-            ));
-        }
+            })
+        })
     }
+
+    /// The rows and counters of a fresh read reach the window, and the selection keeps
+    /// only the files that still exist.
+    fn apply_loaded(&mut self, loaded: Loaded) {
+        let Loaded {
+            settings,
+            rows,
+            trashed,
+            tags,
+            user_tags,
+            hidden,
+            ocr_files,
+            ocr_chars,
+            face_clusters,
+            face_views,
+            face_faces,
+            face_photos,
+            face_images,
+            face_skipped,
+            face_todo,
+            face_proposals,
+        } = loaded;
+        // The language comes from the settings that have just been read: the `lang` of
+        // this frame is still the default one on the first load, and the first status line
+        // stayed English in a Russian window (M22.12).
+        let loaded_lang = settings.lang;
+        self.status = i18n::fill(
+            loaded_lang,
+            "{} in the index, {}",
+            &[
+                i18n::count(loaded_lang, rows.len(), "file"),
+                db::human_in(loaded_lang, rows.iter().map(|r| r.size).sum()),
+            ],
+        );
+        self.settings = settings;
+        self.tag_defs =
+            embed::ensure_tag_defs(&self.db_path, embed::active_entry(&self.settings))
+                .unwrap_or_default();
+        self.tools_input = self.settings.tools.clone();
+        // Check tesseract and the other programs by the paths from the settings — once.
+        self.tesseract = self.settings.tools.probe(Tool::Tesseract);
+        self.refresh_tool_states();
+        self.models_dir_input = self.settings.models_dir.to_string_lossy().to_string();
+        self.max_dist = self.settings.max_dist;
+        self.tile_size = self.settings.tile_size.clamp(100.0, 260.0);
+        self.roots = self.settings.roots.clone();
+        // The "Integrity" screen knows the archive and the place for the manifest by default:
+        // one press instead of three fields typed by hand. If the owner has already configured
+        // a reminder (M10) — take exactly its folder and manifest.
+        if !self.settings.verify_root.trim().is_empty() {
+            self.integrity_a = self.settings.verify_root.clone();
+        }
+        if self.integrity_a.trim().is_empty()
+            && let Some(first) = self.roots.first()
+        {
+            self.integrity_a = first.clone();
+        }
+        if !self.settings.verify_manifest.trim().is_empty() {
+            self.integrity_manifest = self.settings.verify_manifest.clone();
+        }
+        if self.integrity_manifest.trim().is_empty() {
+            self.integrity_manifest = db::cache_dir()
+                .join("manifest.sha256")
+                .to_string_lossy()
+                .into_owned();
+        }
+        // "Time to check" is recomputed on load and after every pass, not on every frame:
+        // the term changes once a day.
+        self.verify_due = db::verify_due(&self.settings, chrono::Utc::now());
+        self.items = rows;
+        self.refresh_missing_previews();
+        self.trash_items = trashed;
+        self.tag_dists = embed::tag_distributions(&tags);
+        self.tags = tags;
+        self.user_tags = user_tags;
+        self.hidden_tags = hidden;
+        self.ocr_files = ocr_files;
+        self.ocr_chars = ocr_chars;
+        self.face_clusters = face_clusters;
+        self.face_views = face_views;
+        self.face_faces = face_faces;
+        self.face_photos = face_photos;
+        self.face_images = face_images;
+        self.face_skipped = face_skipped;
+        self.face_todo = face_todo;
+        self.face_proposals = face_proposals;
+        if !self
+            .face_clusters
+            .iter()
+            .any(|c| Some(c.id) == self.face_selected_cluster)
+        {
+            self.face_selected_cluster = None;
+            self.face_label_input.clear();
+        }
+        if let Ok(plan) = ocr::plan(&self.db_path, false) {
+            self.ocr_candidates = plan.candidates;
+            self.ocr_skipped = plan.pass_skipped;
+            self.ocr_remaining = plan.todo;
+        }
+        self.groups.clear();
+        self.init_calendar();
+        // The selection lives in memory: after the index is re-read only the files that still
+        // exist remain in it, and the comparison set is fresh.
+        let alive: HashSet<i64> = self.items.iter().map(|r| r.id).collect();
+        self.picked.retain(|id| alive.contains(id));
+        self.pick_anchor = self.pick_anchor.filter(|id| alive.contains(id));
+        if self.selected.is_some_and(|id| !alive.contains(&id)) {
+            self.selected = None;
+        }
+        self.pick_scope = self.pick_scope_now();
+    }
+
+    /// The state is visible, not guessed: the status line says how many files the
+    /// switched-off folders keep out of the views (M26.1). The rows themselves are intact.
+    fn note_hidden_roots(&mut self) {
+    self.refresh_albums();
+    self.refresh_root_counts();
+    // The state is visible, not guessed: the status line says how many files the switched-off
+    // folders keep out of the views (M26.1). The rows themselves are intact.
+    let hidden: usize = self
+        .settings
+        .roots_off
+        .iter()
+        .map(|r| self.root_counts.get(r).copied().unwrap_or(0))
+        .sum();
+    if hidden > 0 {
+        let lang = self.settings.lang;
+        self.status.push_str(&i18n::fill(
+            lang,
+            " · {} in switched-off folders",
+            &[i18n::count(lang, hidden, "file")],
+        ));
+    }
+    }
+
 
     /// The files of each root for the folder list: one pass over the index, not one per frame.
     /// A switched-off root is counted too — the switch hides, it does not delete (M26.1).

@@ -54,7 +54,7 @@ met or not; "generally fine" does not count.
 
 Checked against the code and `plan/STATUS.md`, not from memory:
 
-1. **The grid has no keyboard**: `app.rs` does not handle arrows over the grid, the Tab order is the
+1. **The grid has no keyboard**: `crates/photocat-ui/src/screens/grid.rs` does not handle arrows over the grid, the Tab order is the
    default, Ctrl+I/Ctrl+F/F5 are not implemented (Ctrl+A and the ←/→ keys in the full screen do
    work; `docs/UI.md` honestly keeps the rest in the "Nearest" column).
 2. **Progress appears instantly** and flickers on short passes; the rule is to show it after 300 ms

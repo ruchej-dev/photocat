@@ -38,7 +38,7 @@ maintainer needs. A release takes the `[Unreleased]` section, gives it a version
   § “Modules and crates” holds the crate table, the module tree and the numbers the refactor starts
   from [M27.1].
 - `main.rs` keeps only the parsing and the dispatch: each subcommand lives in its own file under
-  `src/cli/`, and the shared progress line and spinner in `cli/report.rs`; the words and the exit
+  `crates/photocat-cli/src/`, and the shared progress line and spinner in `cli/report.rs`; the words and the exit
   codes of every command are unchanged [M27.2].
 - The database module is a folder by subject: `db/schema.rs` is the only place the DDL and `init`
   live, and a query is found by its table; no command, word or byte on disk changed [M27.3].
@@ -56,8 +56,8 @@ maintainer needs. A release takes the `[Unreleased]` section, gives it a version
 - Faces are a folder: `faces/detect.rs`, `faces/align.rs`, `faces/embed.rs`, `faces/clusters.rs`
   and `faces/matches.rs`; the groups and the matches are unchanged [M27.5].
 - The interface is a folder: the palette (`ui/theme.rs`), the text helpers (`ui/text.rs`), the drawn
-  icons (`ui/icon.rs`), the buttons (`ui/buttons.rs`), the preview fitting (`ui/image.rs`), the
-  widgets (`ui/widgets.rs`) and the frame metrics (`ui/frame.rs`) leave `app.rs` for `src/ui/`; the
+  icons (`ui/icon/`), the buttons (`ui/buttons.rs`), the preview fitting (`ui/image.rs`), the
+  widgets (`ui/widgets.rs`) and the frame metrics (`ui/frame.rs`) leave `app.rs` for `crates/photocat-ui/src/`; the
   window is identical [M27.6].
 - The shell of the window is a folder: the top strip, the left panel, the content ribbon, the status
   line and the selection bar live in `ui/shell/`; the window is identical [M27.6].
@@ -112,6 +112,19 @@ maintainer needs. A release takes the `[Unreleased]` section, gives it a version
 - The program is a workspace: `crates/photocat-{core,data,engine,ml,player,ui,cli}` and the binary
   `crates/photocat`, so a module that names a crate above it no longer compiles; `cargo build
   --release` still makes one `photocat`, and no command, word or byte on disk changed [M27.7].
+- The metadata module is a folder by subject: `derive/hash.rs`, `derive/exif.rs`,
+  `derive/preview.rs`, `derive/video.rs`, `derive/text.rs` and `derive/vision.rs`; the hashes, the
+  dates, the previews, the probes and the OCR and CLIP inputs are unchanged [M27.8].
+- The album export is a folder by step: `export/plan.rs` builds the plan, `export/names.rs` names
+  the copies, `export/apply.rs` copies them with the cache in `export/cache.rs`, and `export/cli.rs`
+  is the command; the plan and the copies are unchanged [M27.8].
+- The drawn icons are a folder: `icon/brush.rs` holds the primitives, and `icon/shell.rs`,
+  `icon/views.rs`, `icon/files.rs` and `icon/player.rs` the geometry of their groups; every glyph is
+  unchanged [M27.8].
+- Reading the index is two functions — `load_index` returns a `Loaded` and `apply_loaded` puts it
+  into the window — so no function is over the budget; the window is identical [M27.8].
+- The module budget has no exceptions: the last four files and functions were split, `BUDGET_EXEMPT`
+  is empty, and `docs/ARCHITECTURE.md` § Measurements records the closing numbers [M27.8].
 
 ## [0.1.0] — the first release, 2026-11-29
 

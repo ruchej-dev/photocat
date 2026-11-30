@@ -102,7 +102,7 @@ Rejected: it is someone else's archive model, not ours.
 
 ## 5. The boundaries of the work
 
-- Only `src/app.rs` changes (the shell, the grid, the panels, the style) and the documents.
+- Only `crates/photocat-ui/src/app.rs` changes (the shell, the grid, the panels, the style) and the documents.
 - They do not change: the DB schema, indexing, duplicates, CLIP, OCR, faces, the player, the trash,
   the network.
 - The originals are not touched; not a single new action with files on disk.

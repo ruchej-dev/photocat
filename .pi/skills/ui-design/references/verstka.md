@@ -1,6 +1,6 @@
 # photocat layout
 
-The normative layout rules. The numbers are taken from `docs/UI.md` and the code in `src/app.rs`, not
+The normative layout rules. The numbers are taken from `docs/UI.md` and the code in `crates/photocat-ui/src/app.rs`, not
 invented: changing a metric means changing this file, `docs/UI.md` and the code in one change.
 
 egui 0.37 defaults: body `14 px`, heading `18 px`, `item_spacing = 8×3`, rounding 3–4 px. Do not
@@ -110,7 +110,7 @@ Rules:
   A window shorter than the pinned part of the left panel (670 px) scrolls **the whole panel** —
   the pin exists only while the pinned part fits. A dialog never asks for more than the window
   minus the margins: it clamps its size and scrolls its body. The test is
-  `app::tests::the_layout_survives_a_narrow_window` — six sizes, both languages, seven screens,
+  `ui::tests::layout::the_layout_survives_a_narrow_window` — six sizes, both languages, seven screens,
   nine dialogs.
 - The top bar has at most **two rows** of controls: (1) the folder + "Index" + "Refresh" + on the
   right "Folders", "Details", "Settings", (2) the search with the segmented mode. The third row is

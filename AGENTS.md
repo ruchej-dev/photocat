@@ -88,7 +88,8 @@ The module budget (ADR 0055): a production file holds at most **700 lines**, an 
 **800**, a function **200**; a module owns one screen or one pass, never two unrelated ones.
 `check.sh` counts the lines (`scripts/budget.awk`) and keeps today's offenders in `BUDGET_EXEMPT`
 with their numbers; the list only shrinks — an item that grows past its number fails, and so does an
-entry that is now under the budget.
+entry that is now under the budget. The list is empty since M27.8: adding an entry needs the owner's
+agreement.
 
 ## 4. Data
 

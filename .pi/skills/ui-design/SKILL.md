@@ -1,6 +1,6 @@
 ---
 name: ui-design
-description: "Design and review the photocat interface: a panel, the preview grid, a cell, a caption, a loading state, a word in a button, scrolling and selection behaviour. Contains the normative layout, human interaction and “findable in a second” rules. Use before any edit of `src/app.rs`, `docs/UI.md`, when creating a mock-up and when judging “is this comfortable for a person sorting out a family archive”."
+description: "Design and review the photocat interface: a panel, the preview grid, a cell, a caption, a loading state, a word in a button, scrolling and selection behaviour. Contains the normative layout, human interaction and “findable in a second” rules. Use before any edit of `crates/photocat-ui/src/app.rs`, `docs/UI.md`, when creating a mock-up and when judging “is this comfortable for a person sorting out a family archive”."
 license: MIT
 compatibility: pi
 metadata:
@@ -23,7 +23,7 @@ a procedure and a rubric, not an essay about beauty.
 | Project rules, constraints | `AGENTS.md` §1, §4, §6 |
 | Metrics, screens, texts, states | `docs/UI.md` |
 | Layers and the ban on UI in the core | `docs/ARCHITECTURE.md`, `docs/DECISIONS.md` 0008 |
-| Interface code | `src/app.rs` — the only file with `egui` |
+| Interface code | `crates/photocat-ui/src/**` — the only crate with `egui` |
 | Units and number format | `db::human`, `docs/UI.md` §Texts |
 
 If a document and the code disagree — the code is the evidence, the document is the defect: fix the
@@ -100,7 +100,7 @@ reverse order produces beautiful screens with nothing to find.
 Silent by default — a session must not take the owner's screen:
 
 1. `cargo clippy --all-targets` — no errors.
-2. `bash .pi/skills/enforce-architecture/scripts/check.sh` — `egui` only in `app.rs`.
+2. `bash .pi/skills/enforce-architecture/scripts/check.sh` — `egui` only in `crates/photocat-ui`.
 3. Screen logic is checked without the GUI: `index` / `dupes` / `organize` on the corpus (see
    `corpus-bench`). If a new view changes only the layout — a compact sample is enough.
 4. Pixels (colours, contrast, tooltip, theme) are not covered by a headless check: a run of

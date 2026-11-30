@@ -29,8 +29,8 @@ spare, and why.
 5. `photocat dupes --csv` learns to print the `decision` and `sharpness` columns.
 6. The measurement on the corpus of 2230 files is written to `docs/ARCHITECTURE.md`.
 
-**Files.** `src/derive.rs` (sharpness), `src/dupes.rs` (a field in `Group`), `src/db.rs`
-(`ALTER TABLE files ADD COLUMN decision TEXT`, `sharpness REAL`), `src/app.rs` (the "Duplicates"
+**Files.** `crates/photocat-core/src/derive/` (sharpness), `crates/photocat-engine/src/dupes.rs` (a field in `Group`), `crates/photocat-data/src/db/`
+(`ALTER TABLE files ADD COLUMN decision TEXT`, `sharpness REAL`), `crates/photocat-ui/src/app.rs` (the "Duplicates"
 view).
 
 ---
@@ -90,8 +90,8 @@ the calendar shows a month, not collapsing days.
 6. Measurements on the corpus: embed of photos+videos, the model download, the limits; written to
    `docs/ARCHITECTURE.md`.
 
-**Files.** `src/db.rs` (settings, tag_hidden), `src/embed.rs` (the catalogue, the downloader,
-TextKind), `src/app.rs` (settings, the calendar, tags), `src/main.rs` (`models`, `settings`).
+**Files.** `crates/photocat-data/src/db/` (settings, tag_hidden), `crates/photocat-ml/src/embed/` (the catalogue, the downloader,
+TextKind), `crates/photocat-ui/src/app.rs` (settings, the calendar, tags), `crates/photocat/src/main.rs` (`models`, `settings`).
 
 ---
 
@@ -106,7 +106,7 @@ TextKind), `src/app.rs` (settings, the calendar, tags), `src/main.rs` (`models`,
    card.
 3. The originals are not overwritten, the text is not written next to the file.
 
-**Done.** `src/ocr.rs` (candidates, a rayon pass, writing to the DB), `db` (the `ocr` table, FTS5
+**Done.** `crates/photocat-ml/src/ocr.rs` (candidates, a rayon pass, writing to the DB), `db` (the `ocr` table, FTS5
 `ocr_fts`, the triggers, `fts_query`/`search_ocr`), `derive::ocr_image` (EXIF rotation, PNG into
 stdin), the CLI `ocr [--jobs N] [--all] [--dry-run] [--file PATH]` and `search --text`, the GUI: the
 "by text on the photo" checkbox, the "Recognize text" button for the selected shot and a separate
@@ -115,7 +115,7 @@ candidates of 1972 shots, `ocr --jobs 8` — 106.2 s, 434/435 (1 broken JPEG), 6
 146 files, the text is searched in 2–3 ms, the DB +276 KiB. A Sberbank receipt, an invoice and a book
 page are read in full.
 
-**Files.** `src/ocr.rs`, `src/derive.rs`, `src/db.rs`, `src/main.rs`, `src/app.rs`.
+**Files.** `crates/photocat-ml/src/ocr.rs`, `crates/photocat-core/src/derive/`, `crates/photocat-data/src/db/`, `crates/photocat/src/main.rs`, `crates/photocat-ui/src/app.rs`.
 
 ---
 
@@ -146,8 +146,8 @@ himself, without rebuilding the app.
 3. The path is checked on saving: a version run, the error — in the status, not in the console.
 4. A measurement is not needed (it is a setting), but a GUI smoke test is mandatory.
 
-**Files.** `src/tools.rs` (a new module), `src/db.rs` (settings), `src/derive.rs`/`src/embed.rs`
-(running by a path), `src/app.rs`, `src/main.rs`.
+**Files.** `crates/photocat-core/src/tools.rs` (a new module), `crates/photocat-data/src/db/` (settings), `crates/photocat-core/src/derive/`/`crates/photocat-ml/src/embed/`
+(running by a path), `crates/photocat-ui/src/app.rs`, `crates/photocat/src/main.rs`.
 
 **Done.** `tools::Tools` keeps four paths (`settings.tool_ffmpeg` and so on), empty — the name from
 `PATH`; the lookup, the run and `CREATE_NO_WINDOW` are in one place. Saving checks the path by
@@ -168,7 +168,7 @@ in the DB. A GUI smoke: the window lives 6 s, no crashes.
 2. The similarity threshold is configurable, false glues are visible and are split with a button.
 3. No sending of faces outside; the model is local.
 
-**Done.** `src/faces.rs`: SCRFD (a 640×640 detection, three steps, NMS) + ArcFace (alignment by
+**Done.** `crates/photocat-ml/src/faces/`: SCRFD (a 640×640 detection, three steps, NMS) + ArcFace (alignment by
 5 points, 112×112, 512 f32), the crops in `<cache>/faces/`, the tables `faces`, `face_clusters`,
 `face_scans`, `settings.face_threshold`. The pass skips shots by `sha256`, stops with the "Stop"
 button; the clusters are a union-find by cosine, the names and the manual splits are pinned. GUI: the
@@ -177,7 +177,7 @@ button; the clusters are a union-find by cosine, the names and the manual splits
 s (`--jobs 4`), 2498 faces on 856 shots, 617 groups, a rebuild in 1.2 s, the model 182.4 MiB.
 Nothing goes to the network except the weights, with consent.
 
-**Files.** `src/faces.rs`, `src/db.rs`, `src/app.rs`, `src/main.rs`, `src/derive.rs`.
+**Files.** `crates/photocat-ml/src/faces/`, `crates/photocat-data/src/db/`, `crates/photocat-ui/src/app.rs`, `crates/photocat/src/main.rs`, `crates/photocat-core/src/derive/`.
 
 ---
 
@@ -203,7 +203,7 @@ built from the date/time/camera/tag; the files marked as spare do not get into t
 7. The measurement on the corpus (a dry run and an application into a separate folder) is written to
    `docs/ARCHITECTURE.md`.
 
-**Done.** `src/organize.rs`: `Layout` (`day`/`month`/`event`), `Options`, `gps_cell`, the name
+**Done.** `crates/photocat-engine/src/organize/`: `Layout` (`day`/`month`/`event`), `Options`, `gps_cell`, the name
 template (`PLACEHOLDERS`, `tidy`/`component`, the length ≤120, the `-2` collisions),
 `validate_template`, the plan counters (`no_date`, `excluded`, `dirs`). `--by event` — the day + a
 coordinate cell of ~1 km; without a GPS the file stays in the day folder. `--exclude-dup` relies on
@@ -212,7 +212,7 @@ coordinate cell of ~1 km; without a GPS the file stays in the day folder. `--exc
 `--apply` (hardlink) — 2230 links in 0.065 s, 0 errors, 0 bytes; `--exclude-dup` on a copy of the DB
 — 135 excluded. 13 new tests, `cargo test` — 64, `check.sh` — 0 violations. ADR 0022.
 
-**Files.** `src/organize.rs`, `src/main.rs`, `docs/ARCHITECTURE.md`, `docs/DECISIONS.md`.
+**Files.** `crates/photocat-engine/src/organize/`, `crates/photocat/src/main.rs`, `docs/ARCHITECTURE.md`, `docs/DECISIONS.md`.
 
 ---
 
@@ -241,7 +241,7 @@ against which, half a year later, one can check that nothing was swapped.
 7. Tests: a comparison by size and contents, only in A/B, the escaping and parsing of the manifest,
    a refusal to write a manifest on an error, a cancel.
 
-**Done.** `src/verify.rs`: a walk of two trees by relative paths, size → sha256 only for the files
+**Done.** `crates/photocat-engine/src/verify/`: a walk of two trees by relative paths, size → sha256 only for the files
 of equal size, the report (`only_a`, `only_b`, `size_diff`, `content_diff`, `same`), progress and a
 cancel through `db::Progress`, `rayon` over `--jobs`. `manifest` writes a manifest in the `sha256sum`
 format (relative paths, the escaping of a backslash, `\n`, `\r`), the manifest file itself is
@@ -253,7 +253,7 @@ rows, 193 KiB), `verify --manifest` — 11.4 s; a changed copy is found in 16.1 
 manifest check — in 8.9 s (changed 2, missing 1, extra 1). 10 new tests, `cargo test` — 74,
 `check.sh` — 33 checks, 0 violations. ADR 0023.
 
-**Files.** `src/verify.rs`, `src/main.rs`, `docs/ARCHITECTURE.md`, `docs/DECISIONS.md`.
+**Files.** `crates/photocat-engine/src/verify/`, `crates/photocat/src/main.rs`, `docs/ARCHITECTURE.md`, `docs/DECISIONS.md`.
 
 ---
 
@@ -325,8 +325,8 @@ being added; the field on top is filled. A repeated indexing skips unchanged fil
 (path+size+mtime): on the corpus 1971 photos were skipped, 259 processed in 10.2 s, a repeat —
 0.024 s.
 
-**Files.** `src/app.rs`, `src/db.rs`, `src/embed.rs`, `src/faces.rs`, `src/index.rs`,
-`src/tools.rs`, `src/recycle.rs`, `src/storage.rs`, `Cargo.toml`, `check.sh`, `docs/UI.md`,
+**Files.** `crates/photocat-ui/src/app.rs`, `crates/photocat-data/src/db/`, `crates/photocat-ml/src/embed/`, `crates/photocat-ml/src/faces/`, `crates/photocat-engine/src/index.rs`,
+`crates/photocat-core/src/tools.rs`, `crates/photocat-data/src/recycle.rs`, `crates/photocat-data/src/storage.rs`, `Cargo.toml`, `check.sh`, `docs/UI.md`,
 `docs/ARCHITECTURE.md`, `docs/DECISIONS.md` (0025, 0026, 0027).
 
 ---
@@ -352,7 +352,7 @@ the divergences as a list and stop a long check without closing the window.
 6. `docs/UI.md` describes the screen, the states, the empty values and the behaviour of "Stop"; a GUI
    smoke run without crashes; `cargo test`, `clippy`, `check.sh` — green.
 
-**Files.** `src/app.rs`, `src/verify.rs` (public reports), `docs/UI.md`.
+**Files.** `crates/photocat-ui/src/app.rs`, `crates/photocat-engine/src/verify/` (public reports), `docs/UI.md`.
 
 **Done.** The `View::Integrity` view with the "Integrity" item; the fields A/B/the manifest, the
 "Show all paths" checkbox, the buttons "Compare the copies", "Write the manifest"/"Overwrite the
@@ -400,7 +400,7 @@ an error and a cancel do not erase the former report. The CLI did not change, th
 systemd timer example.
 The checks and the numbers are in `plan/STATUS.md` § M10.
 
-**Files.** `src/db.rs` (settings), `src/app.rs`, `src/verify.rs`, `README.md`,
+**Files.** `crates/photocat-data/src/db/` (settings), `crates/photocat-ui/src/app.rs`, `crates/photocat-engine/src/verify/`, `README.md`,
 `docs/ARCHITECTURE.md`.
 
 ---
@@ -437,7 +437,7 @@ index
 principle), the candidates are checked by the full Hamming. The details and the numbers — ADR 0038,
 `docs/ARCHITECTURE.md` § "Duplicates: the block index".
 
-**Done.** In `src/dupes.rs` — `INDEX_MIN = 20_000`, `INDEX_BLOCKS = 8`, `INDEX_MAX_RADIUS = 7`,
+**Done.** In `crates/photocat-engine/src/dupes.rs` — `INDEX_MIN = 20_000`, `INDEX_BLOCKS = 8`, `INDEX_MAX_RADIUS = 7`,
 `union_similar_indexed` (buckets by 8-bit pieces, a marker instead of a HashSet for deduplicating
 the candidates) and the former `union_similar_pairwise`. `find_groups_with(..., index_from)` gives
 the tests
@@ -446,7 +446,7 @@ the
 scan remains: the eight blocks have no guarantee, and such thresholds anyway put almost everything
 in one group.
 
-**Files.** `src/dupes.rs`, `docs/ARCHITECTURE.md`, `docs/DECISIONS.md`.
+**Files.** `crates/photocat-engine/src/dupes.rs`, `docs/ARCHITECTURE.md`, `docs/DECISIONS.md`.
 
 ---
 
@@ -495,7 +495,7 @@ the licence and the status; the search/tags/clusters read only the active model.
 in
 `docs/ARCHITECTURE.md` § "The model catalogue", the decision — ADR 0039.
 
-**Files.** `src/embed.rs`, `src/derive.rs`, `src/db.rs`, `src/app.rs`, `src/main.rs`,
+**Files.** `crates/photocat-ml/src/embed/`, `crates/photocat-core/src/derive/`, `crates/photocat-data/src/db/`, `crates/photocat-ui/src/app.rs`, `crates/photocat/src/main.rs`,
 `docs/ARCHITECTURE.md`, `docs/DECISIONS.md`.
 
 ## M13c — smooth flipping and the slideshow ✅
@@ -536,7 +536,7 @@ document, the number on a receipt — and not only at the centre of the frame.
    `cargo test` covers the clamp and the reset; `clippy` and `check.sh` green; a GUI smoke run.
 7. No new dependency, no DB change, the archive is untouched.
 
-**Done.** `Viewer::pan` and `clamp_pan` in `src/app.rs`; `draw_viewer_image` applies the drag delta
+**Done.** `Viewer::pan` and `clamp_pan` in `crates/photocat-ui/src/app.rs`; `draw_viewer_image` applies the drag delta
 of the left button, clamps the shift and paints the hand cursor (`Grab`/`Grabbing`) only while the
 frame is zoomed; `viewer_step` and "Fit" reset the shift. The hint "перетаскивание — сдвиг кадра" /
 "drag to move the frame" is new in `i18n::PAIRS` and appears only above 100 %. `docs/UI.md` debt item
@@ -544,13 +544,13 @@ frame is zoomed; `viewer_step` and "Fit" reset the shift. The hint "перета
 `check.sh` — 52/0; the GUI lives 6 s on a copy of the real DB, no crash. The numbers and the
 deliberate omissions are in `plan/STATUS.md` § M13d.
 
-**Files.** `src/app.rs`, `src/i18n.rs`, `docs/UI.md`.
+**Files.** `crates/photocat-ui/src/app.rs`, `crates/photocat-core/src/i18n/`, `docs/UI.md`.
 
 ## M14 — the built-in video player ✅
 
 **Goal.** Video plays in the app window, the same on all OSes, without external programs.
 
-**Done.** `src/player.rs` in pure Rust: `rff-format-mp4/mkv` + `rff-codec-h264`/`hevc`/`aac`
+**Done.** `crates/photocat-player/src/player/` in pure Rust: `rff-format-mp4/mkv` + `rff-codec-h264`/`hevc`/`aac`
 (+`rusty_h264`/`rusty_h265`), the sound `cpal`. A decode thread and a presentation thread, a queue of
 3 frames, the clock (the sound is the master), seeking by the sample index, rotation and the colour
 matrix from the container, RGBA into a texture.
@@ -645,8 +645,8 @@ questions — `plan/M15-tags.md`.
 **Not doing.** Hardcoding prompts/thresholds for the current archive; auto-tuning for one folder;
 the network for prompts; deleting/renaming files; promising an object detector.
 
-**Files.** `src/derive.rs`, `src/embed.rs`, `src/db.rs`, `src/app.rs`, `src/ocr.rs`,
-`src/organize.rs`, `plan/M15-tags.md`, `docs/UI.md`, `docs/ARCHITECTURE.md`,
+**Files.** `crates/photocat-core/src/derive/`, `crates/photocat-ml/src/embed/`, `crates/photocat-data/src/db/`, `crates/photocat-ui/src/app.rs`, `crates/photocat-ml/src/ocr.rs`,
+`crates/photocat-engine/src/organize/`, `plan/M15-tags.md`, `docs/UI.md`, `docs/ARCHITECTURE.md`,
 `docs/DECISIONS.md`.
 
 ---
@@ -677,7 +677,7 @@ decision — ADR 0033.
 8. The documents are updated by the same change: `docs/UI.md`, `docs/DECISIONS.md` 0033,
    `.pi/skills/ui-design/references/verstka.md`, `plan/STATUS.md`.
 
-**Files.** `src/app.rs`, `docs/UI.md`, `docs/DECISIONS.md`, `plan/M16-interface.md`,
+**Files.** `crates/photocat-ui/src/app.rs`, `docs/UI.md`, `docs/DECISIONS.md`, `plan/M16-interface.md`,
 `plan/STATUS.md`, `plan/BACKLOG.md`, `.pi/skills/ui-design/references/verstka.md`.
 
 **Not doing.** A light theme, icons without labels, favourites, a map; changing
@@ -718,7 +718,7 @@ a flat grid without grouping, as it was before M16; and in what order the files 
    `.pi/skills/add-view/SKILL.md` about the fact that the view settings (`tile_size`, the layout,
    the sort order) live in `settings`, and the view data — in `App`; `plan/STATUS.md`.
 
-**Files.** `src/app.rs`, `src/db.rs`, `docs/UI.md`, `.pi/skills/add-view/SKILL.md`, `plan/`.
+**Files.** `crates/photocat-ui/src/app.rs`, `crates/photocat-data/src/db/`, `docs/UI.md`, `.pi/skills/add-view/SKILL.md`, `plan/`.
 
 **Not doing.** A second grid renderer, a sticky month header (a separate task), sorting by
 GPS/tags/camera, writing the order into the DB.
@@ -748,7 +748,7 @@ group stay work on one file at a time.
    the filter drop it, "pick all" takes only what is visible.
 7. `docs/UI.md` §Interaction — the rules of the selection; `plan/STATUS.md`.
 
-**Files.** `src/app.rs`, `docs/UI.md`, `plan/STATUS.md`.
+**Files.** `crates/photocat-ui/src/app.rs`, `docs/UI.md`, `plan/STATUS.md`.
 
 **Not doing.** A rubber-band rectangle with the mouse, a selection in duplicates/faces/the trash
 (separately), drag&drop.
@@ -810,7 +810,7 @@ file on disk is created, changed or moved.
     `plan/M19-albums.md`,
     `plan/STATUS.md`.
 
-**Files.** `src/db.rs`, `src/app.rs`, `src/main.rs`, `docs/UI.md`, `docs/ARCHITECTURE.md`,
+**Files.** `crates/photocat-data/src/db/`, `crates/photocat-ui/src/app.rs`, `crates/photocat/src/main.rs`, `docs/UI.md`, `docs/ARCHITECTURE.md`,
 `docs/DECISIONS.md`, `plan/M19-albums.md`, `plan/STATUS.md`.
 
 **Not doing.** Files on disk, copies, "smart" albums by a filter, a handmade cover, syncing with
@@ -870,9 +870,9 @@ equal
 11. ADR 0035 "The album export: the album structure, file copies, nothing is overwritten",
     `docs/UI.md`, `plan/M19-albums.md`, `plan/STATUS.md`.
 
-**Files.** `src/organize.rs` (`plan_album`, `apply_copy`), `src/db.rs` (reading the tree),
-`src/main.rs`,
-`src/app.rs`, `docs/`, `plan/`.
+**Files.** `crates/photocat-engine/src/organize/` (`plan_album`, `apply_copy`), `crates/photocat-data/src/db/` (reading the tree),
+`crates/photocat/src/main.rs`,
+`crates/photocat-ui/src/app.rs`, `docs/`, `plan/`.
 
 **Not doing.** Links and `--mode` in `export`, service files in `--out`, a "sync" and deleting
 the extra in the target, an export by a schedule or at start, indexing `--out` without asking.
@@ -905,7 +905,7 @@ Russian the second. Details and the screen-by-screen order — `plan/I18N.md`.
    and both directions are linked; no Russian documentation is deleted.
 3. "Settings → Interface" offers English and Russian; the choice is `settings.lang` in the DB, saved
    on the spot and restored on the next start; `photocat settings --lang en|ru` does the same.
-4. `src/i18n.rs` (L0) holds `Lang`, the Russian→English table and `t(lang, "…")`; an untranslated
+4. `crates/photocat-core/src/i18n/` (L0) holds `Lang`, the Russian→English table and `t(lang, "…")`; an untranslated
    string is shown in Russian, never as a key and never empty.
 5. A translated screen is fully translated: a headless frame test finds the English labels and no
    Russian ones for the labels covered by that commit.
@@ -913,13 +913,13 @@ Russian the second. Details and the screen-by-screen order — `plan/I18N.md`.
 7. `cargo clippy --all-targets`, `cargo test`, `check.sh` clean; the GUI smoke test (`timeout 6`) has
    no panic.
 
-**Files.** `src/i18n.rs`, `src/app.rs`, `src/db.rs`, `src/main.rs`, `Cargo.toml`, `LICENSE`,
+**Files.** `crates/photocat-core/src/i18n/`, `crates/photocat-ui/src/app.rs`, `crates/photocat-data/src/db/`, `crates/photocat/src/main.rs`, `Cargo.toml`, `LICENSE`,
 `NOTICE`, `README.md`, `README.ru.md`, `AGENTS.md`, `AGENTS.ru.md`, `docs/`, `plan/`, `.pi/`.
 
 **Do not.** Add a translation framework or a second source of UI strings; translate identifiers or
 DB enums; ship a half-translated screen and call it done; drop the Russian variant.
 
-**Done (M21.1/M21.2).** Apache-2.0 license and notice; bilingual README/AGENTS; `src/i18n.rs` with the
+**Done (M21.1/M21.2).** Apache-2.0 license and notice; bilingual README/AGENTS; `crates/photocat-core/src/i18n/` with the
 `Lang` type and the pair table; `settings.lang` + "Interface" settings tab + CLI flag; translated
 shell (55 labels); ADR 0040; `plan/I18N.md`; tests for translation, persistence and table sanity.
 `cargo test` — 182 passed, 6 `#[ignore]`; `clippy` clean; `check.sh` — 44/0.
@@ -1096,7 +1096,7 @@ preview, `paint_cover_mosaic` cuts the four corners back to the 4 px radius with
 the card and the list row share that call) — 2026-11-26.
 
 **Acceptance criteria (whole block).**
-1. `app::Theme` is the only colour source: `DARK` and `LIGHT`, `settings.theme`
+1. `ui/theme.rs::Theme` is the only colour source: `DARK` and `LIGHT`, `settings.theme`
    (`dark | light | system`, key/value, `SCHEMA_VERSION` unchanged), "Settings → Interface → theme".
    Radius 4/6/8 px (controls; navigation and menus; cards and dialogs), no shadows, the type scale
    10/11/12/13/14/18, monospace numbers, caps labels.
@@ -1125,7 +1125,7 @@ the card and the list row share that call) — 2026-11-26.
    either palette (checked per screen), the light ground is neutral, and dark stays the default —
    M22.11 ✅.
 
-**Files.** `src/app.rs`, `src/db.rs`, `src/i18n.rs`, `docs/UI.md`, `docs/DECISIONS.md`, `plan/`.
+**Files.** `crates/photocat-ui/src/app.rs`, `crates/photocat-data/src/db/`, `crates/photocat-core/src/i18n/`, `docs/UI.md`, `docs/DECISIONS.md`, `plan/`.
 
 **Not doing.** A third theme, an accent picker, a "compact mode", bundled fonts until the owner
 decides, cropped previews, a floating selection bar, favourites/ratings/share/permanent delete, the
@@ -1137,20 +1137,20 @@ mock-up's EXIF/GPU/tray/update functions, a network call, a file operation.
 
 **Goal.** The repository is English in the code as well as in the documents: identifiers, comments,
 logs, errors and the source text of the interface. Russian survives only as a translation
-(`src/i18n.rs`, `*.ru.md`, the model prompts). ADR 0046; the direction is the reverse of ADR 0040.
+(`crates/photocat-core/src/i18n/`, `*.ru.md`, the model prompts). ADR 0046; the direction is the reverse of ADR 0040.
 
 **Acceptance criteria.**
-1. No Cyrillic identifier in `src/`: `cargo test --test source_language` fails on one. ✅ (M23.1)
+1. No Cyrillic identifier in `crates/`: `cargo test --test source_language` fails on one. ✅ (M23.1)
 2. `PAIRS` is English → Russian; `t(lang, en)` gives Russian for `Lang::Ru` and the English source
    otherwise; `count(lang, n, noun)` holds both plural sets. ✅ (M23.1)
 3. The window and the CLI show the same text as before for the same language — the inversion
    changed no behaviour. ✅ (M23.1: `cargo test` 234 passed)
 4. Every module is converted: `PENDING` in `tests/source_language.rs` is empty, so a Russian
-   comment or string in `src/` fails the guard (the model prompts of `embed.rs` stay exempt).
-   ✅ (M23.4: `PENDING` is empty; comments and literals in `src/` are English)
+   comment or string in `crates/` fails the guard (the model prompts of `embed.rs` stay exempt).
+   ✅ (M23.4: `PENDING` is empty; comments and literals in `crates/` are English)
 5. `plan/I18N.md`, `docs/ARCHITECTURE.md` and `AGENTS.md` §6 describe the new direction. ✅ (M23.1)
 6. Test messages and the shell scripts are English too: no Russian assertion message, `panic!`,
-   `expect` text or `#[ignore]` reason in `src/`, and `scripts/*.sh` print English. The guard fails
+   `expect` text or `#[ignore]` reason in `crates/`, and `scripts/*.sh` print English. The guard fails
    on a Russian message while what a test compares stays data (a Russian label, an album name, OCR
    text). ✅ (M23.5)
 7. The archive is walked again after the conversion: a fresh index of the 2230-file corpus, `stats`,
@@ -1178,7 +1178,7 @@ M23.3 made the labels English and the lookup asked an empty `settings.model_id`)
 **Not doing.** Translating the owner's own data (album and face names, user tags, `labels.csv`);
 a third language; gettext/fluent; changing the language mechanism decided in ADR 0040.
 
-**Files.** `src/*.rs`, `tests/source_language.rs`, `docs/DECISIONS.md`, `plan/I18N.md`.
+**Files.** `crates/*/src/**/*.rs`, `tests/source_language.rs`, `docs/DECISIONS.md`, `plan/I18N.md`.
 
 ---
 
@@ -1261,7 +1261,7 @@ alike) — the target stays a release binary plus the cache.
 client (ADR 0047): the program must be able to download data itself, and "one binary" is strict. The
 dependency is `ureq` + `rustls`, the binary grew by 2.4 MB.
 
-**Files.** `src/embed.rs`, `src/tools.rs`, `src/app.rs`, `README.md`, `docs/DECISIONS.md`,
+**Files.** `crates/photocat-ml/src/embed/`, `crates/photocat-core/src/tools.rs`, `crates/photocat-ui/src/app.rs`, `README.md`, `docs/DECISIONS.md`,
 `plan/STATUS.md`.
 
 ---
@@ -1327,7 +1327,7 @@ one reset control, not a permanent "all tags" cell.
 second click on "sea" leaves "document"; the reset clears the set; the chips row shows both tags
 and each "×" removes exactly one; one test covers the panel cloud and one the card.
 
-**Files.** `src/app.rs`, `src/i18n.rs`, `docs/UI.md`, `plan/I18N.md`.
+**Files.** `crates/photocat-ui/src/app.rs`, `crates/photocat-core/src/i18n/`, `docs/UI.md`, `plan/I18N.md`.
 
 **Done (2026-11-26).** `App::tag_filters: Vec<String>` — sorted, no duplicates — with `tag_picked`,
 `toggle_tag` and `clear_tag_filters`; `filtered()` demands every picked tag above its own threshold
@@ -1377,7 +1377,7 @@ the count lives only in the hint; a typed path word survives a year click; a hea
 frame draws the cloud without growing the pinned part; the M22.3 panel budget is measured again and
 written to `plan/STATUS.md`.
 
-**Files.** `src/app.rs`, `src/i18n.rs`, `docs/UI.md`, `plan/STATUS.md`.
+**Files.** `crates/photocat-ui/src/app.rs`, `crates/photocat-core/src/i18n/`, `docs/UI.md`, `plan/STATUS.md`.
 
 **Done (2026-11-26).** The year block is a wrapped cloud of 18 px chips (`cloud_chip`, `year_chip`,
 `YEARS_CHIP_H`): the five newest years and, when the index holds older ones, a sixth "…" chip. The
@@ -1414,7 +1414,7 @@ in it.
 **Acceptance.** A test types "vacation" and picks a year: both filters apply together, both chips
 are drawn, each "×" removes exactly one; the tooltip is in `PAIRS` and reads in both languages.
 
-**Files.** `src/app.rs`, `src/i18n.rs`, `docs/UI.md`.
+**Files.** `crates/photocat-ui/src/app.rs`, `crates/photocat-core/src/i18n/`, `docs/UI.md`.
 
 **Done (2026-11-26).** The split itself came with M25.2: `set_year` writes `App::year_filter`, not
 `query`, and the chips row draws a year chip and a path chip with two "×". This task adds the field's
@@ -1451,7 +1451,7 @@ count and a click shows exactly those files; after "Settings → Storage → Cle
 count equals the number of files, and one `index` pass nulls to zero and rebuilds every preview;
 tests cover `clear_thumbs` + `can_skip` and the filter.
 
-**Files.** `src/app.rs`, `src/storage.rs`, `src/index.rs`, `src/i18n.rs`, `docs/UI.md`,
+**Files.** `crates/photocat-ui/src/app.rs`, `crates/photocat-data/src/storage.rs`, `crates/photocat-engine/src/index.rs`, `crates/photocat-core/src/i18n/`, `docs/UI.md`,
 `docs/ARCHITECTURE.md`.
 
 **Done (2026-11-26).** Two 20 px toggle chips under the kind row (`App::only_no_date`,
@@ -1491,7 +1491,7 @@ last control of the duplicates block needs a scroll, so the duplicates translati
 printed twice; a 1240×840 frame shows the tag cloud, the years and the model block with the summary
 gone.
 
-**Files.** `src/app.rs`, `src/i18n.rs`, `docs/UI.md`.
+**Files.** `crates/photocat-ui/src/app.rs`, `crates/photocat-core/src/i18n/`, `docs/UI.md`.
 
 **Done (2026-11-26).** `stats_block` is gone with both of its callers: the pinned `Panel::bottom
 ("left-stats")` of a wide window and the block after the file card in a narrow one. Files and size
@@ -1528,7 +1528,7 @@ screen.
 scrolls; no "Model settings" in the panel; the settings dialog is the only route to the model; the
 panel budget is measured and recorded.
 
-**Files.** `src/app.rs`, `src/i18n.rs`, `docs/UI.md`, `plan/STATUS.md`.
+**Files.** `crates/photocat-ui/src/app.rs`, `crates/photocat-core/src/i18n/`, `docs/UI.md`, `plan/STATUS.md`.
 
 **Done (2026-11-26).** `threshold_block` draws the slider, its percentage, the "few tags" note and
 "no tag passes the threshold — lower the slider" in the pinned part of the panel, under the two
@@ -1564,7 +1564,7 @@ clean, `check.sh` 55 checks, `rust-analyzer diagnostics .` 0 errors.
 **Acceptance.** Both tooltips read in both languages and match the code (`index::can_skip`,
 `App::reload`); `cargo test --test source_language` passes.
 
-**Files.** `src/app.rs`, `src/i18n.rs`, `docs/UI.md`.
+**Files.** `crates/photocat-ui/src/app.rs`, `crates/photocat-core/src/i18n/`, `docs/UI.md`.
 
 **Done (2026-11-26).** `INDEX_HINT` and `REFRESH_HINT` are one source for the window and the test;
 "Start indexing" carries the first and "Refresh" the second through `on_hover_text`/`t()`. The
@@ -1594,7 +1594,7 @@ wording still names the skip rule, the untouched archive and the read-free refre
 **Acceptance.** The strip has no state pill at 1240 px; the bottom bar names the running pass within
 one frame; the hint names all seven; the search field is wider by the pill's former width.
 
-**Files.** `src/app.rs`, `src/i18n.rs`, `docs/UI.md`.
+**Files.** `crates/photocat-ui/src/app.rs`, `crates/photocat-core/src/i18n/`, `docs/UI.md`.
 
 **Done (2026-11-26).** The "Synced / Syncing" pill left the top strip, and
 `SEARCH_MAX_W` grew from the mock-up's 576 to 646 px — the English pill's ~70 px go to the field.
@@ -1627,7 +1627,7 @@ instead of faked.
 **Acceptance.** A photo with GPS shows "Location", the coordinates and a working copy; a photo
 without GPS shows no row; nothing opens a browser; a test covers both rows.
 
-**Files.** `src/app.rs`, `src/i18n.rs`, `docs/UI.md`, `docs/DECISIONS.md`.
+**Files.** `crates/photocat-ui/src/app.rs`, `crates/photocat-core/src/i18n/`, `docs/UI.md`, `docs/DECISIONS.md`.
 
 **Done (2026-11-26).** The "Location" row keeps the two EXIF coordinates to five decimals and gains a
 20 px copy target (the hint `copy the coordinates`); a press copies "55.75580, 37.61730" to the
@@ -1656,7 +1656,7 @@ decimals and a working copy; no GPS → no row). `cargo test` 322 passed + 3 gua
 **Acceptance.** Each tab draws the tiles of its own period; the number of tiles matches the period; the picked one is on the accent; a double click drills one
 layer down; a headless frame and the M22.5 measurement are redone on the corpus.
 
-**Files.** `src/app.rs`, `src/i18n.rs`, `docs/UI.md`, `plan/STATUS.md`.
+**Files.** `crates/photocat-ui/src/app.rs`, `crates/photocat-core/src/i18n/`, `docs/UI.md`, `plan/STATUS.md`.
 
 **Done (2026-11-26).** The "Year" tab now draws the archive's years, newest first, as cards of the
 month card's height (`paint_arch_card`, shared by both layers): the year at 12 px, its counter, a
@@ -1694,7 +1694,7 @@ y 436; the grid scroll again p50 5.72 ms (175 fps), p95 6.14 — better than M22
 **Acceptance.** The week tiles cover the month exactly once; the day tiles are Monday–Sunday of the
 picked week; a click picks, a double click opens the photos below; one test per layer.
 
-**Files.** `src/app.rs`, `src/i18n.rs`, `docs/UI.md`.
+**Files.** `crates/photocat-ui/src/app.rs`, `crates/photocat-core/src/i18n/`, `docs/UI.md`.
 
 **Done (2026-11-26).** "Week" draws the weeks that touch the picked month as 4–6 tiles, three to a
 row (`weeks_of_month`, `week_range`): the date range ("12–18 May"; "29 Apr – 5 May" when the week
@@ -1728,7 +1728,7 @@ on the corpus: weeks layer p50 4.44 ms (225 fps), p95 4.58; days p50 4.61 ms (21
 photos are exactly the files of the period (a test per layer); the year layer over the corpus stays
 inside a 60 fps frame, and the M22.5 measurement is redone with the photos in it.
 
-**Files.** `src/app.rs`, `docs/UI.md`, `plan/STATUS.md`, `docs/ARCHITECTURE.md` § Measurements.
+**Files.** `crates/photocat-ui/src/app.rs`, `docs/UI.md`, `plan/STATUS.md`, `docs/ARCHITECTURE.md` § Measurements.
 
 **Done (2026-11-26).** Under the tiles of every layer stand exactly the files of the picked period,
 drawn by `draw_files` in the ribbon's cell view (`cells.cell_style`): the year, the month, the week or
@@ -1763,7 +1763,7 @@ guard tests, `cargo clippy --all-targets` clean, `check.sh` 55 checks, `rust-ana
 clean cache disables the button with one honest line; the 357-candidate corpus pass runs from the
 pane.
 
-**Files.** `src/app.rs`, `src/i18n.rs`, `docs/UI.md`, `plan/I18N.md`.
+**Files.** `crates/photocat-ui/src/app.rs`, `crates/photocat-core/src/i18n/`, `docs/UI.md`, `plan/I18N.md`.
 
 **Done (2026-11-26).** The OCR block left the left panel with `ocr_block`; its body became the new
 "Text on photos" settings pane (`SettingsTab::Text`, the eighth tab): the candidate rule, the
@@ -1788,7 +1788,7 @@ anywhere.
 headless 1240×840 frame of the changed screen, and a number in `plan/STATUS.md` when the task
 changes a measurement.
 
-**Files.** `src/app.rs`, `src/storage.rs`, `src/index.rs`, `src/i18n.rs`, `docs/UI.md`,
+**Files.** `crates/photocat-ui/src/app.rs`, `crates/photocat-data/src/storage.rs`, `crates/photocat-engine/src/index.rs`, `crates/photocat-core/src/i18n/`, `docs/UI.md`,
 `docs/DECISIONS.md`, `docs/ARCHITECTURE.md`, `plan/`.
 
 ---
@@ -1852,7 +1852,7 @@ back with one switch, no re-index.
 grid and the counters; switching it back restores them without a single file read; the DB rows and
 `thumbs/` are intact; a headless frame shows the switch in the dialog.
 
-**Files.** `src/app.rs`, `src/db.rs`, `src/i18n.rs`, `src/main.rs`, `docs/UI.md`,
+**Files.** `crates/photocat-ui/src/app.rs`, `crates/photocat-data/src/db/`, `crates/photocat-core/src/i18n/`, `crates/photocat/src/main.rs`, `docs/UI.md`,
 `docs/ARCHITECTURE.md`.
 
 **M26.7 — the catalog block after `photocat_1`: one pill with a dropdown, a scope and its settings.** ✅ (done 2026-11-27)
@@ -1903,7 +1903,7 @@ chips row name it, "All catalogs" clears it; the DB is untouched; the folders di
 row's settings with the switch and "Remove from the index"; the old path field and the two buttons
 are gone from the panel. A headless frame at 1240×840 and a test of the scope and the menu.
 
-**Files.** `src/app.rs`, `src/i18n.rs`, `docs/UI.md`, `.pi/skills/ui-design/SKILL.md`, `plan/I18N.md`.
+**Files.** `crates/photocat-ui/src/app.rs`, `crates/photocat-core/src/i18n/`, `docs/UI.md`, `.pi/skills/ui-design/SKILL.md`, `plan/I18N.md`.
 
 **M26.2 — a limited feature shows a warning mark, and the mark explains itself.** ✅ (done 2026-11-27)
 **Goal.** The owner sees that something is limited before hunting for the reason, and one click
@@ -1935,7 +1935,7 @@ tells what is lost and what to do — per operating system.
 three found there is no mark; a click opens the dialog (a headless test), the OS-specific line is
 chosen by the target, and the text is in both languages.
 
-**Files.** `src/app.rs`, `src/i18n.rs`, `src/tools.rs`, `docs/UI.md`.
+**Files.** `crates/photocat-ui/src/app.rs`, `crates/photocat-core/src/i18n/`, `crates/photocat-core/src/tools.rs`, `docs/UI.md`.
 
 **Done.** `tools::installer()` names the package manager of the running system — by the target, and on
 Linux by what is really installed (`/etc/arch-release` or `pacman` — Arch, `apt` — Debian/Ubuntu),
@@ -1978,7 +1978,7 @@ diagnostics` 0 errors; the dialog is 674×333 px at 1240×840 and its card stays
 the versions; a set field is not overwritten; a missing one is named with the package to install; no
 network call.
 
-**Files.** `src/app.rs`, `src/tools.rs`, `src/i18n.rs`, `docs/UI.md`.
+**Files.** `crates/photocat-ui/src/app.rs`, `crates/photocat-core/src/tools.rs`, `crates/photocat-core/src/i18n/`, `docs/UI.md`.
 
 **Done.** The search lives in `tools.rs`, where a test can drive it:
 `Tools::candidates` names the order (a set field alone — an explicit path is never overwritten —
@@ -1999,7 +1999,7 @@ installing". The warning dialog of M26.2 reuses that block and now points at the
 installed, downloaded or opened. Measured: `cargo test` 340 passed (the new
 `tools::the_candidates_keep_the_order_of_field_path_and_standard_places`,
 `tools::the_search_fills_an_empty_field_and_keeps_the_set_one` with a temporary folder and a fake
-shell script, and `app::the_find_programs_button_reports_every_program` in both languages),
+shell script, and `ui::tests::shell::the_find_programs_button_reports_every_program` in both languages),
 `cargo test --test source_language` 3, `cargo clippy --all-targets` clean, `check.sh` 55 checks,
 `rust-analyzer diagnostics` 0 errors; `find_all` on this machine: 106.7 ms, 3 of 3 start, all three
 found in `PATH` (`ffmpeg` 9.0.2, `tesseract` 5.5.4). The real window is the owner's review — the
@@ -2026,7 +2026,7 @@ the screenshot shows it roughly twice that.
 **Acceptance.** The measured band equals 32 logical px at every scale; the Windows screenshot's
 band is gone; the test per scale; the owner's review on the real window.
 
-**Files.** `src/app.rs`, `docs/UI.md`, `plan/STATUS.md`.
+**Files.** `crates/photocat-ui/src/app.rs`, `docs/UI.md`, `plan/STATUS.md`.
 
 **Done.** The cause was not `pixels_per_point` but a feedback loop: the search well and the "Tiles"
 pill were given the row's own height and the row the panel's, so every child that appeared — a pass
@@ -2065,7 +2065,7 @@ the settings dialog stops carrying a second screen for one view.
 consent, the threshold and "Rebuild groups"; the pass starts, stops and reports; a headless frame of
 the screen in both languages.
 
-**Files.** `src/app.rs`, `src/i18n.rs`, `docs/UI.md`, `plan/I18N.md`.
+**Files.** `crates/photocat-ui/src/app.rs`, `crates/photocat-core/src/i18n/`, `docs/UI.md`, `plan/I18N.md`.
 
 **Done.** The "People" pane is now the block of the People screen's left panel and
 `SettingsTab::Faces` with `settings_faces` is gone: the dialog keeps seven sections and the section
@@ -2139,7 +2139,7 @@ window. `cargo test` 343 passed, `cargo test --test source_language` 3, `cargo c
 clean, `check.sh` 55 checks, `rust-analyzer diagnostics` 0 errors. The owner's review on the real
 window is the last word.
 
-**Files.** `src/app.rs`, `docs/UI.md`, `.pi/skills/ui-design/references/verstka.md`, `plan/STATUS.md`.
+**Files.** `crates/photocat-ui/src/app.rs`, `docs/UI.md`, `.pi/skills/ui-design/references/verstka.md`, `plan/STATUS.md`.
 
 **M26.8 — the database gives the space back (VACUUM).** ✅ (done 2026-11-27)
 **Goal.** Rows that left the database — a catalog removed from the index, the index reset, tags and
@@ -2170,7 +2170,7 @@ with one action instead of seeing a file that never shrinks.
 remaining row is intact, and a repeated call is a no-op; a headless frame shows the button and its
 facts.
 
-**Files.** `src/db.rs` (or `src/storage.rs`), `src/app.rs`, `src/i18n.rs`, `docs/UI.md`,
+**Files.** `crates/photocat-data/src/db/` (or `crates/photocat-data/src/storage.rs`), `crates/photocat-ui/src/app.rs`, `crates/photocat-core/src/i18n/`, `docs/UI.md`,
 `docs/ARCHITECTURE.md`.
 
 **M26.9 — a catalog chooses which passes run over it: faces, tags, text.** ✅ (done 2026-11-27)
@@ -2213,8 +2213,8 @@ without a re-index; the choice survives a restart; the CLI and the GUI print the
 "forget" action removes the derived rows only and the files on disk stay; the archive is untouched.
 A test on a temporary DB with two roots and a fake pass, plus a headless frame of the dialog.
 
-**Files.** `src/db.rs`, `src/embed.rs`, `src/ocr.rs`, `src/faces.rs`, `src/app.rs`, `src/main.rs`,
-`src/i18n.rs`, `docs/UI.md`, `docs/ARCHITECTURE.md`.
+**Files.** `crates/photocat-data/src/db/`, `crates/photocat-ml/src/embed/`, `crates/photocat-ml/src/ocr.rs`, `crates/photocat-ml/src/faces/`, `crates/photocat-ui/src/app.rs`, `crates/photocat/src/main.rs`,
+`crates/photocat-core/src/i18n/`, `docs/UI.md`, `docs/ARCHITECTURE.md`.
 
 **M26.10 — the People screen: a split does not throw the owner out of the group, and the ticked faces split together.** ✅ (done 2026-11-27)
 **Goal.** A wrong merge is undone on the spot: the crossed-head target takes the stranger out of the
@@ -2253,7 +2253,7 @@ on the crossed-head keeps `face_selected_cluster` and the split face is no longe
 tiles; with two faces ticked, "Split the picked (2)" leaves the group open, empties the ticks and
 drops the group's face count by two. A headless frame shows both actions in both languages.
 
-**Files.** `src/app.rs`, `src/db.rs`, `src/faces.rs`, `src/i18n.rs`, `docs/UI.md`, `plan/I18N.md`.
+**Files.** `crates/photocat-ui/src/app.rs`, `crates/photocat-data/src/db/`, `crates/photocat-ml/src/faces/`, `crates/photocat-core/src/i18n/`, `docs/UI.md`, `plan/I18N.md`.
 
 **M26.11 — a named person is recognized in every catalog.** ✅ (done 2026-11-27)
 **Goal.** A face named once is found everywhere: a face computed in another folder that resembles a
@@ -2297,7 +2297,7 @@ different root paths matches both. A UI test: naming a group matches the existin
 and the People screen shows the "auto" mark; "Detach the auto-matched" empties them back. A headless
 frame with the numbers in both languages.
 
-**Files.** `src/faces.rs`, `src/db.rs`, `src/app.rs`, `src/i18n.rs`, `src/main.rs`, `docs/UI.md`,
+**Files.** `crates/photocat-ml/src/faces/`, `crates/photocat-data/src/db/`, `crates/photocat-ui/src/app.rs`, `crates/photocat-core/src/i18n/`, `crates/photocat/src/main.rs`, `docs/UI.md`,
 `docs/ARCHITECTURE.md`.
 
 **Done (2026-11-27).** `faces::match_named` with the two thresholds and the reasons; `faces.match_score`
@@ -2372,7 +2372,7 @@ the real reason) and `ffplay_is_found_next_to_ffmpeg`.
 shows the reason and waits for a press; nothing opens by itself; the measured numbers are in
 `plan/STATUS.md`.
 
-**Files.** `src/app.rs`, `src/player.rs`, `src/tools.rs`, `src/i18n.rs`, `docs/UI.md`,
+**Files.** `crates/photocat-ui/src/app.rs`, `crates/photocat-player/src/player/`, `crates/photocat-core/src/tools.rs`, `crates/photocat-core/src/i18n/`, `docs/UI.md`,
 `docs/ARCHITECTURE.md`.
 
 **M26.13 — the settings dialog keeps one size in every section, and every section keeps its layout.** ✅ (done 2026-11-27)
@@ -2424,7 +2424,7 @@ vertical overflow already scrolls as it should; the width is what is unpinned.
 two languages × three window sizes" has one size per window size; the Tags action row fits its
 column; a headless frame of "Tags" at 1240×840 in both languages.
 
-**Files.** `src/app.rs`, `docs/UI.md`, `plan/STATUS.md`, `plan/I18N.md`.
+**Files.** `crates/photocat-ui/src/app.rs`, `docs/UI.md`, `plan/STATUS.md`, `plan/I18N.md`.
 
 **Not doing.** A resizable or draggable dialog; animating the size change; restructuring a section
 beyond the rows that overflow (the dialog stays as wide as it is today in six sections).
@@ -2472,7 +2472,7 @@ held the groups and their crops. The panel scrolled to reach the pass whose resu
 download, the thresholds, the counters and both passes; a headless frame of the screen in both
 languages at a wide and a narrow size.
 
-**Files.** `src/app.rs`, `src/i18n.rs`, `docs/UI.md`, `plan/I18N.md`.
+**Files.** `crates/photocat-ui/src/app.rs`, `crates/photocat-core/src/i18n/`, `docs/UI.md`, `plan/I18N.md`.
 
 **Done (2026-11-27).** The block is now `FaceSettings::draw` at the top of the People page: the state
 line `buffalo_l · 182.4 MiB · in place` in the accent with "Check the face model" on the same row, the
@@ -2561,7 +2561,7 @@ three sliders took a third of a 840 px window before the first crop, and they we
 **Acceptance.** A headless frame of the page with the thresholds closed and open in both languages;
 the positions measured and written to `docs/ARCHITECTURE.md`; `cargo test` green.
 
-**Files.** `src/app.rs`, `src/i18n.rs`, `docs/UI.md`, `docs/ARCHITECTURE.md`, `plan/I18N.md`,
+**Files.** `crates/photocat-ui/src/app.rs`, `crates/photocat-core/src/i18n/`, `docs/UI.md`, `docs/ARCHITECTURE.md`, `plan/I18N.md`,
 `plan/STATUS.md`.
 
 **Done (2026-11-27).** The page opens with the model line, the licence, one counters line and the
@@ -2616,7 +2616,7 @@ the lead passed; the tile carried `auto <cosine>` and a named group carried "Det
 moves exactly one face and the next dry run offers 22; `cargo test`, `clippy --all-targets`,
 `source_language`, `check.sh`; the numbers in `plan/STATUS.md`.
 
-**Files.** `src/db.rs`, `src/faces.rs`, `src/app.rs`, `src/main.rs`, `src/storage.rs`, `src/i18n.rs`,
+**Files.** `crates/photocat-data/src/db/`, `crates/photocat-ml/src/faces/`, `crates/photocat-ui/src/app.rs`, `crates/photocat/src/main.rs`, `crates/photocat-data/src/storage.rs`, `crates/photocat-core/src/i18n/`,
 `docs/ARCHITECTURE.md`, `docs/DECISIONS.md` (ADR 0051), `docs/UI.md`, `plan/I18N.md`,
 `plan/STATUS.md`, `CHANGELOG.md`, `CHANGELOG.ru.md`.
 
@@ -2664,7 +2664,7 @@ the left."
 actions, the summary and the hints above the cards; a headless frame of the screen in both languages
 at a wide and a narrow size; `cargo test`, `clippy --all-targets`, `source_language`, `check.sh`.
 
-**Files.** `src/app.rs`, `src/i18n.rs`, `docs/UI.md`, `plan/I18N.md`, `plan/STATUS.md`,
+**Files.** `crates/photocat-ui/src/app.rs`, `crates/photocat-core/src/i18n/`, `docs/UI.md`, `plan/I18N.md`, `plan/STATUS.md`,
 `CHANGELOG.md`, `CHANGELOG.ru.md`.
 
 **Done (2026-11-27).** `DupesSettings::draw` opens the page: the threshold line (110 px) with its
@@ -2706,7 +2706,7 @@ empty icon; the READMEs started with a bare `# photocat`.
 **Acceptance.** A test proves the embedded PNG decodes into a 256×256 RGBA icon; the release binary
 builds and the window lives through the smoke run; the documents name the folder and the terms.
 
-**Files.** `assets/`, `src/app.rs`, `docs/DECISIONS.md` + `.ru.md`, `README.md` + `.ru.md`, `NOTICE`,
+**Files.** `assets/`, `crates/photocat-ui/src/app.rs`, `docs/DECISIONS.md` + `.ru.md`, `README.md` + `.ru.md`, `NOTICE`,
 `plan/STATUS.md`, `CHANGELOG.md`, `CHANGELOG.ru.md`.
 
 **Done (2026-11-27).** `assets/photocat-1024.png` (the mark as it came, re-encoded from a JPEG that
@@ -2735,7 +2735,7 @@ duplicates screen spills its word.
 4. The layout metrics of `docs/UI.md` stay true (the search field keeps its 646 px cap).
 5. Both are covered by tests that read the frame back: the tint off the picture shape, the word's box
    against its button.
-**Files.** `assets/photocat-mark-24.png`, `src/app.rs`, `docs/UI.md` + `.ru.md`, `assets/README.md`,
+**Files.** `assets/photocat-mark-24.png`, `crates/photocat-ui/src/app.rs`, `docs/UI.md` + `.ru.md`, `assets/README.md`,
 `docs/DECISIONS.md` ADR 0052, `plan/STATUS.md`, `CHANGELOG.md`, `CHANGELOG.ru.md`.
 **Done (2026-11-27).** `App::mark_texture` decodes the 24 px file once, whites it and lets
 `Image::tint` decide the colour; `BRAND_MARK` 24 / `BRAND_GAP` 6 replace the 20 px glyph and its 2 px
@@ -2765,7 +2765,7 @@ that can be repeated.
    theme (`<picture>` + `prefers-color-scheme`).
 5. `assets/README.md` states the variables, the palette, the sizes, who reads each file and how to
    change one; ADR 0052 is amended; no SVG is parsed at run time (ADR 0048 stays true).
-**Files.** `assets/*.svg`, `assets/render.sh`, `assets/*.png`, `src/app.rs`, `README.md` + `.ru.md`,
+**Files.** `assets/*.svg`, `assets/render.sh`, `assets/*.png`, `crates/photocat-ui/src/app.rs`, `README.md` + `.ru.md`,
 `docs/UI.md` + `.ru.md`, `docs/DECISIONS.md` + `.ru.md`, `plan/STATUS.md`, `CHANGELOG.md`,
 `CHANGELOG.ru.md`.
 **Done (2026-11-27).** Eight PNGs out of two SVGs and one script (needs `rsvg-convert` or `resvg`; the
@@ -2816,13 +2816,13 @@ is enough); a responsive web-style reflow of every screen (the six breakpoints a
 headless frame of the changed screen at 1240×840 (and at the narrow sizes for M26.6), and the
 numbers in `plan/STATUS.md` when a measurement changes.
 
-**Files.** `src/app.rs`, `src/db.rs`, `src/tools.rs`, `src/i18n.rs`, `docs/UI.md`,
+**Files.** `crates/photocat-ui/src/app.rs`, `crates/photocat-data/src/db/`, `crates/photocat-core/src/tools.rs`, `crates/photocat-core/src/i18n/`, `docs/UI.md`,
 `docs/ARCHITECTURE.md`, `plan/`.
 ---
 
-## M27 — the architecture: modules that can be found, then crates that hold the line (planned 2026-11-27)
+## M27 — the architecture: modules that can be found, then crates that hold the line ✅ (planned 2026-11-27, done 2026-11-30)
 
-**Goal.** `src/` stops being one crate with a 28 650-line file. Every file owns one thing — a screen, a
+**Goal.** The one-crate `src/` (now `crates/`) stops being a single crate with a 28 650-line file. Every file owns one thing — a screen, a
 pass, a dialogue, a report — and the layer map becomes a compile error instead of a `grep` in
 `check.sh`. ADR 0055 holds the target and the numbers it was measured from.
 
@@ -2830,7 +2830,7 @@ pass, a dialogue, a report — and the layer map becomes a compile error instead
 божественных модулей и больших файлов. Декомпозировать модули. Использовать архитектурные решения.
 Если надо делать крейты."
 
-**The numbers the milestone starts from (2026-11-27).** `src/` 51 859 lines in 17 files; `app.rs`
+**The numbers the milestone starts from (2026-11-27).** The old `src/` (now `crates/`) was 51 859 lines in 17 files; `app.rs`
 28 650 (18 309 production + 10 344 tests), `impl eframe::App for App` 13 279 with one `ui()` of
 2 955 lines, `impl App` 9 025 with `index_roots` 860 and `viewer_modal` 859; `db.rs` 4 753, `i18n.rs`
 2 594, `embed.rs` 2 386, `main.rs` 2 179 (17 subcommands in one `match`), `organize.rs` 2 005,
@@ -2857,7 +2857,7 @@ check that counts.
 `.pi/skills/enforce-architecture/**`, `plan/STATUS.md`.
 
 **Done (2026-11-28).** `docs/ARCHITECTURE.md` § "Modules and crates" holds the crate table, the
-module tree and the measured start: `src/` 52 104 lines in 17 files, `app.rs` 28 895 (18 381
+module tree and the measured start: the old `src/` (now `crates/`) was 52 104 lines in 17 files, `app.rs` 28 895 (18 381
 production + 10 514 tests) with `impl App` 9 061 and `ui()` 2 933. The 13 279 lines ADR 0055 claimed
 for the `impl eframe::App for App` block do not reproduce — the block is 2 935 — and the ADR carries
 the re-measured numbers. `scripts/budget.awk` measures one file (comments and strings stripped, the
@@ -2871,23 +2871,23 @@ caught. `AGENTS.md` §3 and the `enforce-architecture` skill carry the rule. `ca
 **M27.2 — `main.rs` becomes `cli/`: one file per subcommand.**
 **Goal.** A subcommand is found by its name, in its own file.
 **Acceptance criteria.**
-1. `src/main.rs` keeps the parsing (`Args`, the dispatch) and nothing else; every subcommand moves to
-   `src/cli/<name>.rs` with its own `run(…)`, and the report sentences that use `i18n::fill` go to
-   `src/cli/report.rs`.
+1. `crates/photocat/src/main.rs` keeps the parsing (`Args`, the dispatch) and nothing else; every subcommand moves to
+   `crates/photocat-cli/src/<name>.rs` with its own `run(…)`, and the report sentences that use `i18n::fill` go to
+   `crates/photocat-cli/src/report.rs`.
 2. `play` moves with the player, not with the reports: it is the headless entry of the same code.
 3. No file in `cli/` exceeds the budget; `main.rs` itself under 300 lines.
 4. `photocat --help`, every subcommand's output and every exit code are byte-identical before and
    after: the check is a saved dump of `--help` and of each command's empty-archive output.
-**Files.** `src/main.rs` → `src/cli/**`, `src/i18n.rs` (nothing new), `plan/STATUS.md`.
+**Files.** `crates/photocat/src/main.rs` → `crates/photocat-cli/src/**`, `crates/photocat-core/src/i18n/` (nothing new), `plan/STATUS.md`.
 
-**Done (2026-11-28).** `src/main.rs` is 85 lines: the flag reader in `cli/flags.rs`, `usage`,
+**Done (2026-11-28).** `crates/photocat/src/main.rs` is 85 lines: the flag reader in `cli/flags.rs`, `usage`,
 `language` and the broken-pipe hook in `cli/mod.rs`, the dispatch one line per command. Thirteen
-subcommands moved to `src/cli/` with their own `run(args)`; `report.rs` holds what every long pass
+subcommands moved to `crates/photocat-cli/src/` with their own `run(args)`; `report.rs` holds what every long pass
 shares — the refreshed progress line, the download spinner, `short_version` — while a command's own
 sentences stay with the command that prints them. `dupes`, `organize`, `verify`, `manifest` and
 `export` already had their entry in their L2 module and keep it; `play` stays `player::cli`.
 `albums::run` was 294 lines and is now a dispatcher of seven functions, the biggest 54. `check.sh`
-walks `src/` recursively and treats the folder as the `cli` layer (85 checks), and
+walks every crate's `src/` recursively and treats the folder as the `cli` layer (85 checks), and
 `tests/source_language.rs` walks it too. The dump of `--help` and 24 empty-archive commands (stdout,
 stderr, exit codes; wall times masked) is byte-identical before and after. `BUDGET_EXEMPT`: 25 → 22.
 `cargo test` 366 + 3, clippy clean, `check.sh` 85 / 0, `rust-analyzer diagnostics` 0 errors.
@@ -2895,7 +2895,7 @@ stderr, exit codes; wall times masked) is byte-identical before and after. `BUDG
 **M27.3 — `db.rs` becomes `db/` by subject, the schema in one place.**
 **Goal.** `open`/`init`/the schema are read in one file; a query is found by its subject.
 **Acceptance criteria.**
-1. `src/db/` with `schema.rs` (the `CREATE TABLE`/`ALTER` statements, `SCHEMA_VERSION`, `init`,
+1. `crates/photocat-data/src/db/` with `schema.rs` (the `CREATE TABLE`/`ALTER` statements, `SCHEMA_VERSION`, `init`,
    `open`), `settings.rs`, `files.rs`, `albums.rs`, `tags.rs`, `faces.rs`, `progress.rs`, `human.rs`.
 2. The schema statements live in `schema.rs` only; a table's `INSERT`/`SELECT` live in its subject
    file; `settings` and `user_tags` keep their rules (rebuild never loses them).
@@ -2903,12 +2903,12 @@ stderr, exit codes; wall times masked) is byte-identical before and after. `BUDG
 4. The upgrade path is unchanged: a copy of the real 2230-file DB opens at schema 10 with no write,
    and `db::open` still writes nothing while the version matches — proven by the existing tests plus
    a saved `sqlite3 .schema` dump that is identical before and after.
-**Files.** `src/db.rs` → `src/db/**`, `docs/ARCHITECTURE.md` § DB schema (paths only).
+**Files.** `crates/photocat-data/src/db/` → `crates/photocat-data/src/db/**`, `docs/ARCHITECTURE.md` § DB schema (paths only).
 
-**Done (2026-11-28).** `src/db/` holds `schema.rs`, `settings.rs`, `files.rs`, `albums.rs`,
+**Done (2026-11-28).** `crates/photocat-data/src/db/` holds `schema.rs`, `settings.rs`, `files.rs`, `albums.rs`,
 `tags.rs`, `faces.rs`, `progress.rs`, `human.rs`; `mod.rs` is the module list and the re-exports
 only. The DDL, `SCHEMA_VERSION`, `open` and `init` live in `schema.rs` alone; `init` is split into
-`create_tables` and `migrate`, so it left `BUDGET_EXEMPT`. `check.sh` maps every file under `src/db/`
+`create_tables` and `migrate`, so it left `BUDGET_EXEMPT`. `check.sh` maps every file under `crates/photocat-data/src/db/`
 to the `db` layer, and the budget script counts `tests.rs` as test code. The saved `sqlite3 .schema`
 dump of a fresh DB and of a copy of the real 2 230-file DB is identical; the real DB's sha256, mtime,
 size and `user_version = 10` are unchanged by `db::open`. `BUDGET_EXEMPT`: 22 → 20. `cargo test`
@@ -2918,7 +2918,7 @@ size and `user_version = 10` are unchanged by `db::open`. `BUDGET_EXEMPT`: 22 �
 **Goal.** 2 594 lines of pairs stop being one wall: the words of a screen are next to the screen's
 name in the index, and a missing translation is found by a test, not by a user.
 **Acceptance criteria.**
-1. `src/i18n/` with `lang.rs` (`Lang`, `t`, `fill`, `count`, `ensure_lang`), `table.rs` (the ordered
+1. `crates/photocat-core/src/i18n/` with `lang.rs` (`Lang`, `t`, `fill`, `count`, `ensure_lang`), `table.rs` (the ordered
    list of the area tables), `terms/` with one file per area (`shell`, `grid`, `inspector`, `dupes`,
    `faces`, `albums`, `calendar`, `settings`, `reports`, `dialogs`).
 2. `t()` keeps one signature and one lookup; the table is still a `&[(&str, &str)]` and the tests that
@@ -2926,15 +2926,15 @@ name in the index, and a missing translation is found by a test, not by a user.
 3. A new test fails on a duplicate source string across the area tables and on an empty translation.
 4. Every string in the window is still translated: a headless frame of three screens in both
    languages prints the same words as before the move.
-**Files.** `src/i18n.rs` → `src/i18n/**`, `plan/I18N.md` (the paths of the table), `AGENTS.md` §6.
+**Files.** `crates/photocat-core/src/i18n/` → `crates/photocat-core/src/i18n/**`, `plan/I18N.md` (the paths of the table), `AGENTS.md` §6.
 
-**Done (2026-11-28).** `src/i18n/` holds `lang.rs` (the mechanism: `Lang`, `t`, `fill`, `count`, the
+**Done (2026-11-28).** `crates/photocat-core/src/i18n/` holds `lang.rs` (the mechanism: `Lang`, `t`, `fill`, `count`, the
 month, weekday and plural words), `table.rs` (the ordered list of the ten area tables) and `terms/`
 with `shell`, `grid`, `inspector`, `dupes`, `faces`, `albums`, `calendar`, `settings`, `reports` and
 `dialogs`; `pairs()` flattens them once, so `t()` keeps one lookup and the same signature. The 1 966
 lines of the table are byte-identical after the move (1 201 pairs); a new test fails on a repeated
 key across areas and on an empty translation; the headless frame tests of the viewer, the card and
-the settings dialog pass unchanged. `check.sh` maps `src/i18n/` to the `i18n` layer;
+the settings dialog pass unchanged. `check.sh` maps `crates/photocat-core/src/i18n/` to the `i18n` layer;
 `BUDGET_EXEMPT`: 20 → 19. `cargo test` 367 + 3, clippy clean, `check.sh` 89 / 0, `rust-analyzer
 diagnostics` 0 errors. `ensure_lang` stays in `db/settings.rs`: it opens a connection, and `i18n`
 is `std` only.
@@ -2952,14 +2952,14 @@ file.
    one HTTP client in `embed/download`.
 4. The passes measure the same on the corpus as before the move (a spot check: `dupes` group count,
    `organize` dry-run plan, `play --decode-only` fps on the same file).
-**Files.** `src/organize.rs`, `src/player.rs`, `src/embed.rs`, `src/faces.rs`, `src/verify.rs` →
+**Files.** `crates/photocat-engine/src/organize/`, `crates/photocat-player/src/player/`, `crates/photocat-ml/src/embed/`, `crates/photocat-ml/src/faces/`, `crates/photocat-engine/src/verify/` →
 folders, `docs/ARCHITECTURE.md` (the paths in the flow sections).
 
 **M27.6 — `app.rs` becomes `ui/`: a screen per file (six steps, one per pair of screens).**
 **Goal.** The god file of the program is gone: the top strip, the left panel, the grid, the card, the
 viewer, the dialogs, the settings and each screen are found by their names.
 **Acceptance criteria.**
-1. `src/ui/` with `theme.rs` (palette, spacing, radii, the scroll profile, `dim`, `apply_theme`),
+1. `crates/photocat-ui/src/` with `theme.rs` (palette, spacing, radii, the scroll profile, `dim`, `apply_theme`),
    `icon.rs` (the drawn geometry: `Icon`, `paint_icon`, `WordButton`, the button helpers),
    `widgets.rs` (chip, tile, card, pill, switch, slider row, banner, empty state),
    `text.rs` (`t` wrappers, caps headings, mono numbers), `frame.rs` (metrics, breakpoints, the
@@ -2978,9 +2978,9 @@ viewer, the dialogs, the settings and each screen are found by their names.
 4. The tests move next to what they check: the harness (`window_frame`, `dialog_parts`,
    `strict_overlap`, the frame helpers) into `ui/tests/`, and each screen's tests into its own file;
    the test count is identical (364 + 3 at the start of the task).
-**Files.** `src/app.rs` → `src/ui/**`, `docs/UI.md` (the "where it lives" column), `plan/STATUS.md`.
+**Files.** `crates/photocat-ui/src/app.rs` → `crates/photocat-ui/src/**`, `docs/UI.md` (the "where it lives" column), `plan/STATUS.md`.
 
-**Step 1 (2026-11-29).** `src/app.rs` is `src/ui/app.rs`, and the first move took out the palette
+**Step 1 (2026-11-29).** The single `app.rs` moved into the UI crate (`crates/photocat-ui/src/app.rs`), and the first move took out the palette
 (`theme.rs`, 300 lines), the text helpers (`text.rs`, 67), the drawn icons (`icon.rs`, 694 with
 `paint_icon` at 475), the buttons (`buttons.rs`, 179), the preview fitting (`image.rs`, 116), the
 widgets (`widgets.rs`, 608) and the frame metrics (`frame.rs`, 211). `app.rs`: 18 384 → 16 397
@@ -2989,7 +2989,7 @@ button and preview code did not fit one 700-line file without a new budget exemp
 tests pass unchanged; `cargo test` 367 + 3, clippy clean, `check.sh` 129 / 0, `rust-analyzer
 diagnostics` 0 errors.
 
-**Step 2 (2026-11-29).** The shell left `app.rs` for `src/ui/shell/`: `top_strip.rs` (490: the mark,
+**Step 2 (2026-11-29).** The shell left `app.rs` for `crates/photocat-ui/src/shell/`: `top_strip.rs` (490: the mark,
 the search well, the "Tiles" pill, the pass rows, the verify banner, the reminder check),
 `catalog.rs` (435: the pill, its menu, the scope, the storage actions), `left_panel.rs` (280),
 `ribbon.rs` (277: the measured title/controls row; the ribbon and the selection bar, both inline in
@@ -3000,7 +3000,7 @@ and free helpers are `pub(crate)` and `App` with its fields is `pub(super)`, so 
 test body changed; `app.rs` re-imports what it still calls. The frame tests pass unchanged; `cargo
 test` 367 + 3, clippy clean, `check.sh` 152 / 0, `rust-analyzer diagnostics` 0 errors.
 
-**Step 3 (2026-11-29).** The grid and the cells left `app.rs` for `src/ui/screens/`: `grid.rs` (282:
+**Step 3 (2026-11-29).** The grid and the cells left `app.rs` for `crates/photocat-ui/src/screens/`: `grid.rs` (282:
 `draw_files` and the three cell views `draw_tiles`/`draw_flow`/`draw_list`, with `frame_aspect`,
 `row_fit`, the list metrics and `caption_date`), `cards.rs` (556: the file tile `draw_cell` and
 `caption_name`, the face tile `FaceCells`/`FaceTile`/`draw_face_cell`), `album_cards.rs` (432: the
@@ -3011,7 +3011,7 @@ grew by 69 lines. `caption_name` is re-exported from `app.rs`, so `ui/shell/cata
 change; the frame tests pass unchanged; `cargo test` 367 + 3, clippy clean, `check.sh` 158 / 0,
 `rust-analyzer diagnostics` 0 errors.
 
-**Step 4a (2026-11-29).** The inspector left `app.rs` for `src/ui/screens/`: `inspector.rs` (551:
+**Step 4a (2026-11-29).** The inspector left `app.rs` for `crates/photocat-ui/src/screens/`: `inspector.rs` (551:
 `details_panel`, `file_card` and the one `file_card_content` entry, `card_preview`, `card_identity`,
 `card_albums`, `card_text`, `highlight_job`) and `card_tags.rs` (278: `card_ai_tags`,
 `card_own_tags`). The 656-line card function became five, each under 200 lines, so the
@@ -3020,7 +3020,7 @@ lines, 23 315 → 22 560 in total. `date_source` and `LOCATION_HINT` are `pub(su
 methods `pub(crate)`; the frame tests pass unchanged; `cargo test` 367 + 3, clippy clean,
 `check.sh` 163 / 0, `rust-analyzer diagnostics` 0 errors.
 
-**Step 4b (2026-11-29).** The viewer left `app.rs` for five files in `src/ui/screens/`:
+**Step 4b (2026-11-29).** The viewer left `app.rs` for five files in `crates/photocat-ui/src/screens/`:
 `viewer.rs` (606: the list for paging, `open_viewer`, the steps, the series of the day,
 `face_focus_for`, `viewer_modal` (158), `viewer_advance`, `viewer_apply`, and the per-frame records
 `ViewerActions`, `ViewerView`, `ViewerMedia`, `ViewerCtx`), `viewer_media.rs` (397: the photo queue,
@@ -3032,8 +3032,8 @@ falls 14 → 13. `app.rs`: 12 007 → 10 159 production lines, 22 560 → 20 712
 `Clone` and the viewer structs and methods are `pub(crate)`; the frame tests pass unchanged;
 `cargo test` 367 + 3, clippy clean, `check.sh` 175 / 0, `rust-analyzer diagnostics` 0 errors.
 
-**Step 6i (2026-11-30) — the last acceptance criterion.** The test module left `src/ui/app/` for
-`src/ui/tests/`: `mod.rs` (1 820: `window_frame`, `window_layout`, `dialog_parts`, `strict_overlap`,
+**Step 6i (2026-11-30) — the last acceptance criterion.** The test module left `crates/photocat-ui/src/app.rs` for
+`crates/photocat-ui/src/tests/`: `mod.rs` (1 820: `window_frame`, `window_layout`, `dialog_parts`, `strict_overlap`,
 the shape collectors, the event builders and the builders of rows, albums, settings and calendars)
 and one file per screen next to it — `shell` (1 262), `grid` (1 035), `albums` (954), `faces` (753),
 `inspector` (669), `viewer` (594), `calendar` (592), `settings` (550), `integrity` (474),
@@ -3060,7 +3060,7 @@ is closed; the seven crates (M27.7) are next.
    `rename`), the one HTTP client and its modules, the English rule, the budget, and the
    dependency-in-DECISIONS rule. The layer and `egui` checks become "the crate cannot" and are
    replaced by a `cargo tree` assertion.
-4. `tests/source_language.rs` walks `crates/*/src` instead of `src/`, and keeps failing on the same
+4. `tests/source_language.rs` walks `crates/*/src` instead of the old `src/`, and keeps failing on the same
    things.
 5. The Windows build of ADR 0050 still links: `cargo xwin build --release` for
    `x86_64-pc-windows-msvc` produces the exe of the same size (±2 %).
@@ -3088,11 +3088,26 @@ The numbers and the full comparison are in `plan/STATUS.md`.
    (`touch crates/photocat-ui/src/screens/grid.rs`), `cargo test` wall time, and the counts of
    `check.sh`.
 2. `AGENTS.md` §3 table, `plan/I18N.md`, `docs/UI.md`, `docs/DECISIONS.md` cross-references and the
-   four skills name the new paths; a `grep -rn "src/app.rs" docs/ plan/ AGENTS.md` finds nothing.
+   four skills name the new paths; no document names the old one-crate `src/` tree as if it were the
+   code's home today.
 3. `plan/STATUS.md` closes M27 with the numbers; the `BUDGET_EXEMPT` list is empty or holds only the
    files the owner agreed to leave.
-**Files.** `docs/ARCHITECTURE.md` + `.ru.md`, `plan/STATUS.md` + `.ru.md`, `plan/I18N.md`,
-`AGENTS.md` + `.ru.md`, `.pi/skills/**`.
+**Files.** `docs/ARCHITECTURE.md`, `plan/STATUS.md`, `plan/I18N.md`, `AGENTS.md`, `.pi/skills/**`.
+
+**Done (2026-11-30).** The last four `BUDGET_EXEMPT` items are gone and the list is empty:
+`derive.rs` → `derive/` (`hash`, `exif`, `preview`, `video`, `text`, `vision`),
+`organize/export.rs` → `export/` (`plan`, `names`, `apply`, `cache`, `cli`), `paint_icon` → `icon/`
+(a `Brush` with the primitives and four geometry groups) and `library::reload` → `load_index` +
+`apply_loaded`. No behaviour changed; the moves are `use` paths and the visibility the new modules
+need. `crates/*/src` is **56 181 lines in 181 files** (from 52 104 in 17; production 39 878), the
+biggest production file is `crates/photocat-ml/src/embed/model.rs` at **697** lines, and there are
+**8** crates. `cargo build --release` **3 min 47 s** from scratch and **8.8 s** incremental after
+`touch crates/photocat-ui/src/screens/grid.rs`; `cargo test` **6 min 07 s** cold and **7.4 s** warm,
+**370 passed, 18 ignored**; `check.sh` **47 checks, 0 violations**; clippy clean;
+`rust-analyzer diagnostics .` 0 errors. The documents were rewritten to the crate paths — the
+`docs/ARCHITECTURE.md` crate table, module tree and dated § Measurements row, `AGENTS.md` §3,
+`plan/I18N.md`, `docs/UI.md`, `docs/DECISIONS.md`, the four skills — and a search for the old
+application-module path finds nothing. `plan/STATUS.md` carries the numbers.
 
 **Not doing.** A behaviour change of any kind (no screen is redesigned while it moves); a rename of
 the public vocabulary (`App`, `FileRow`, `Settings`, `View`); an async runtime; a plugin system; a
@@ -3104,7 +3119,7 @@ parser stays, it is not what hurts).
 `rust-analyzer diagnostics .`, a headless frame of the changed screen at 1240×840 and 700×600, the
 test count unchanged, and the numbers in `plan/STATUS.md`.
 
-**Files.** `Cargo.toml`, `src/**` → `crates/**`, `tests/`, `check.sh`, `docs/ARCHITECTURE.md`,
+**Files.** `Cargo.toml`, `crates/**` (the old `src/**` moved there), `tests/`, `check.sh`, `docs/ARCHITECTURE.md`,
 `docs/UI.md`, `AGENTS.md`, `.pi/skills/**`, `plan/`.
 
 ---
@@ -3304,7 +3319,7 @@ previous LTS is not chased". The decision turns on a user, not on the calendar.
 `runtimes/linux-x64/native/`, 29 345 384 B) needs `GLIBC_2.28` and `GLIBCXX_3.4.22` at most, so:
 1. `Cargo.toml`: a feature `dynamic-ort = ["ort/load-dynamic"]`, off by default — the owner's build
    and the 24.04 package keep the static link.
-2. `src/embed.rs` (L2): before `ort::init()`, if `ORT_DYLIB_PATH` is unset, point it at the library
+2. `crates/photocat-ml/src/embed/` (L2): before `ort::init()`, if `ORT_DYLIB_PATH` is unset, point it at the library
    next to the binary (`exe_dir/libonnxruntime.so`) or at the packaged path; when it is absent, the
    ML passes fail with a sentence naming the file, and every other view keeps working.
 3. `packaging/linux/`: fetch the `.so` from the pinned NuGet version with its sha256, put it in
@@ -3317,7 +3332,7 @@ previous LTS is not chased". The decision turns on a user, not on the calendar.
 is missing instead of crashing; the 24.04 package is unchanged and the Arch package still builds;
 and `plan/STATUS.md` records the sizes (the `.so` is 29.3 MB on disk).
 
-**Files (expected).** `Cargo.toml`, `src/embed.rs`, `packaging/linux/`,
+**Files (expected).** `Cargo.toml`, `crates/photocat-ml/src/embed/`, `packaging/linux/`,
 `.github/workflows/release.yml`, `docs/PACKAGING.md` + `.ru.md`, `plan/STATUS.md`.
 
 ### M28.3 — AUR and the channel (done 2026-11-29)
@@ -3391,11 +3406,11 @@ saved and nothing is said about it; “если во время индексац
 закрытии приложения и отключение питания”.
 
 **The defect, as read from the code.** The writer thread opens one transaction for the whole run
-(`src/index.rs:121-136`), `busy_timeout` is 2 s (`src/db/schema.rs:52`), so the `UPDATE` of a name
+(`crates/photocat-engine/src/index.rs:121-136`), `busy_timeout` is 2 s (`crates/photocat-data/src/db/schema.rs:52`), so the `UPDATE` of a name
 waits 2 s and fails with `database is locked`; the error is written into `self.status`
-(`src/ui/app.rs:10019-10041`) and the status bar shows the pass word instead of it
-(`src/ui/shell/status_bar.rs:30-36`); the reload happens only at the end of the run
-(`src/ui/app.rs:7371-7381`), so nothing on screen could have changed anyway; and the save runs on
+(`crates/photocat-ui/src/app.rs:10019-10041`) and the status bar shows the pass word instead of it
+(`crates/photocat-ui/src/shell/status_bar.rs:30-36`); the reload happens only at the end of the run
+(`crates/photocat-ui/src/app.rs:7371-7381`), so nothing on screen could have changed anyway; and the save runs on
 the frame thread together with `match_named`.
 
 **M29.1 — the index commits in batches.**
@@ -3409,7 +3424,7 @@ succeeds; measured: the longest wait under 2 s, the label written once.
 is `ok`, the already-committed rows are there and are not re-processed by the next run.
 4. The cost is measured and stays under 5 % of the run: `index` of the corpus with 1, 10 and 100
 batches per second.
-**Files.** `src/index.rs`, `src/db/schema.rs` (the pragmas and the doc comment about the version).
+**Files.** `crates/photocat-engine/src/index.rs`, `crates/photocat-data/src/db/schema.rs` (the pragmas and the doc comment about the version).
 
 **M29.2 — the status line keeps the last message.**
 **Goal.** A failed action says so, at the moment it fails.
@@ -3420,7 +3435,7 @@ the message is never hidden by a running pass, and an error keeps its own tone.
 and never by the end of a pass.
 3. Every `self.status = …` on a failure path is reachable in the frame tests: the name save, the
 tag save, the album name, the trash action, the face split.
-**Files.** `src/ui/shell/status_bar.rs`, `src/ui/app.rs`, `src/i18n/terms/*`.
+**Files.** `crates/photocat-ui/src/shell/status_bar.rs`, `crates/photocat-ui/src/app.rs`, `crates/photocat-core/src/i18n/terms/*`.
 
 **M29.3 — a write from the window runs in the background, with a spinner on the button.**
 **Goal.** A press that writes never freezes the frame, and the owner sees that it is working.
@@ -3433,7 +3448,7 @@ answer arrives.
 3. The status names both ends: “saving the name…” and then “the group is named: “…”” or the reason.
 4. Measured on the corpus database: no frame over 16 ms while the save runs; the same for the tag
 save and the decision on a duplicate.
-**Files.** `src/ui/buttons.rs`, `src/ui/app.rs`, `src/ui/shell/faces_block.rs`, `src/faces/matches.rs`.
+**Files.** `crates/photocat-ui/src/buttons.rs`, `crates/photocat-ui/src/app.rs`, `crates/photocat-ui/src/shell/faces_block.rs`, `crates/photocat-ml/src/faces/matches.rs`.
 
 **M29.4 — an unavailable action is disabled and explains itself.**
 **Goal.** No press lands on a dead button.
@@ -3444,7 +3459,7 @@ every such button is drawn inside `add_enabled_ui` with `on_disabled_hover_text`
 3. The list is honest and short after M29.1: `VACUUM`, “Clear previews”, “Clear faces”, “Rebuild
 groups” — everything else keeps working during a run.
 4. The frame test walks every screen and asserts that no disabled button lacks a reason.
-**Files.** `src/ui/app.rs`, `src/ui/shell/*`, `src/ui/screens/*`, `src/i18n/terms/*`.
+**Files.** `crates/photocat-ui/src/app.rs`, `crates/photocat-ui/src/shell/*`, `crates/photocat-ui/src/screens/*`, `crates/photocat-core/src/i18n/terms/*`.
 
 **M29.5 — a crash never leaves a half-file.**
 **Goal.** What we write is either there or not there.
@@ -3454,7 +3469,7 @@ renamed into place; a stale `.tmp`/`.part` is removed by the next pass and never
 2. The preview is not registered in `files.thumb` until the rename succeeded.
 3. `organize --apply` and `export --apply` are covered by a test that kills the process mid-copy and
 finds no `.part` file, no truncated copy and the same source tree (size, mtime, sha256).
-**Files.** `src/derive.rs`, `src/organize/apply.rs`, `src/organize/export.rs`, `src/storage.rs`.
+**Files.** `crates/photocat-core/src/derive/`, `crates/photocat-engine/src/organize/apply.rs`, `crates/photocat-engine/src/organize/export/`, `crates/photocat-data/src/storage.rs`.
 
 **M29.6 — an interrupted run leaves a mark.**
 **Goal.** After a crash the window says what happened instead of pretending nothing did.
@@ -3464,8 +3479,8 @@ end and on `Stop`.
 2. A window opened on a stale mark shows one line — “the last pass was interrupted after N files” —
 and offers the same run again; no pass starts by itself.
 3. The mark survives a `kill -9`; the test of M29.1 is the test of this one.
-**Files.** `src/db/settings.rs`, `src/index.rs`, `src/ui/app.rs`, `src/ui/shell/top_strip.rs`,
-`src/i18n/terms/*`.
+**Files.** `crates/photocat-data/src/db/settings.rs`, `crates/photocat-engine/src/index.rs`, `crates/photocat-ui/src/app.rs`, `crates/photocat-ui/src/shell/top_strip.rs`,
+`crates/photocat-core/src/i18n/terms/*`.
 
 **M29.7 — the guard test: the archive is only read.**
 **Goal.** “The originals do not suffer” is a test, not a promise.
@@ -3476,7 +3491,7 @@ set (index, embed with a stub, ocr with a stub, faces with a stub) and asserts t
 leaves no `.tmp`/`.part` behind.
 3. `check.sh` keeps the static rule (no `remove_file`, no `rename` outside the cache) and names this
 test as its dynamic half.
-**Files.** `tests/archive_untouched.rs`, `src/index.rs`, `src/storage.rs`.
+**Files.** `tests/archive_untouched.rs`, `crates/photocat-engine/src/index.rs`, `crates/photocat-data/src/storage.rs`.
 
 **Checks.** `cargo test`, `cargo clippy --all-targets`, `cargo test --test source_language`,
 `bash .pi/skills/enforce-architecture/scripts/check.sh`, `rust-analyzer diagnostics .`, a headless
@@ -3511,7 +3526,7 @@ branch outside one file.
 2. Either `sysinfo` (MIT) or ~80 lines of our own code — the ADR records which and why, with the
 licence and what we would do without it.
 3. `photocat doctor` prints the three numbers and the resulting default budget.
-**Files.** `crates/photocat-core/src/sysinfo.rs`, `docs/DECISIONS.md` (a new ADR), `src/cli/doctor.rs`.
+**Files.** `crates/photocat-core/src/sysinfo.rs`, `docs/DECISIONS.md` (a new ADR), `crates/photocat-cli/src/doctor.rs`.
 
 **M30.2 — one budget for every pass.**
 **Goal.** A pass asks the budget for threads and memory and gets what the machine can give.
@@ -3525,7 +3540,7 @@ threads come from it too; a pass that cannot fit waits and says so.
 4. Measured on a 4 GB / 2-core machine (a container) and on the corpus: the peak RSS stays under the
 limit and no pass swaps.
 **Files.** `crates/photocat-engine/src/index*`, `crates/photocat-ml/src/{embed,ocr,faces}/**`,
-`crates/photocat-core/src/sysinfo.rs`, `src/cli/*`.
+`crates/photocat-core/src/sysinfo.rs`, `crates/photocat-cli/src/*`.
 
 **M30.3 — the settings page “Resources”.**
 **Goal.** The owner decides how much the app may take, and the choice is stored.
@@ -3679,7 +3694,7 @@ random 4 KB reads; the ratio decides `Hdd` vs `Ssd`; the result is cached per mo
 source (“the system” / “measured”) and a date.
 3. The folder block names the medium next to each root, and `doctor` prints it.
 **Files.** `crates/photocat-core/src/media.rs`, `crates/photocat-ui/src/shell/left_panel.rs`,
-`src/cli/doctor.rs`.
+`crates/photocat-cli/src/doctor.rs`.
 
 **M32.4 — the profile of a medium.**
 **Goal.** One table decides the readers, the order and the batching for a medium.
@@ -3851,7 +3866,7 @@ create one: GitHub is both the place the version is read from and the place the 
 print the version, the `.deb`, the PKGBUILD, the `Info.plist` and the changelog carry it separately.
 The Windows exe has no PE resources at all — there is no `build.rs` and no `.ico`, `packaging/windows/`
 holds two `.cmd` launchers and a readme — while the visible window icon comes from `window_icon()` at
-runtime (`src/ui/app.rs:1487`). Explorer, the Start menu and a shortcut read the file's icon
+runtime (`crates/photocat-ui/src/app.rs:1487`). Explorer, the Start menu and a shortcut read the file's icon
 resource, and an exe without one is drawn with the generic blank icon; macOS is not affected
 (`make-app.sh` builds `photocat.icns`), and Linux is not either (hicolor icons from `assets/`).
 
@@ -3865,7 +3880,7 @@ the PKGBUILD take it from there (`build.rs` → `PHOTOCAT_VERSION`, the packagin
 2. `check.sh` fails when `Cargo.toml`, the first `## [X.Y.Z]` heading of `CHANGELOG.md` and the tag
 of the newest release disagree, and when a packaging file holds a literal version.
 3. `--version --json` prints `{version, asset, date}`: scriptable, no colour, one line.
-**Files.** `Cargo.toml`, `build.rs`, `src/cli/mod.rs`, `src/cli/doctor.rs`, `check.sh`,
+**Files.** `Cargo.toml`, `build.rs`, `crates/photocat-cli/src/lib.rs`, `crates/photocat-cli/src/doctor.rs`, `check.sh`,
 `packaging/**`, `.github/workflows/release.yml`.
 
 **M34.2 — the release asset that fits this build.**
@@ -3878,7 +3893,7 @@ stored flag.
 2. Every asset is shown with its name and its size as GitHub reports them; a release without an
 asset for this build says so and offers the release page instead.
 3. `--version --json` and `doctor` print the preferred asset name, so a script can fetch it.
-**Files.** `crates/photocat-core/src/update.rs`, `src/cli/doctor.rs`, `src/cli/mod.rs`.
+**Files.** `crates/photocat-core/src/update.rs`, `crates/photocat-cli/src/doctor.rs`, `crates/photocat-cli/src/lib.rs`.
 
 **M34.3 — the check for a newer release, at GitHub.**
 **Goal.** The app can learn the newest version from the same release page a person downloads from,
@@ -3907,7 +3922,7 @@ reveals an IP to GitHub exactly as a manual download already does, and it reads 
 token lives in the binary, and a fork with a different `repository` in `Cargo.toml` checks itself
 (the rule of `AGENTS.md` §1 is amended, not bent).
 **Files.** `crates/photocat-core/src/update.rs`, `crates/photocat-data/src/db/settings.rs`,
-`src/cli/update.rs`, `src/cli/doctor.rs`, `docs/DECISIONS.md` (a new ADR).
+`crates/photocat-cli/src/update.rs`, `crates/photocat-cli/src/doctor.rs`, `docs/DECISIONS.md` (a new ADR).
 
 **M34.4 — the notification and “What's new”.**
 **Goal.** The owner sees that an update exists, and what it brings, without leaving the window.
@@ -3999,7 +4014,7 @@ inside the card; the author's name and the copyright are not translated.
 6. Measured: opening the card reads no file but the sizes (one `metadata` per folder, cached while the
 card is open) and makes no network request.
 **Files.** `crates/photocat-ui/src/dialogs/about.rs`, `crates/photocat-ui/src/dialogs/settings*`,
-`crates/photocat-i18n/terms/**`, `src/cli/doctor.rs`, `build.rs`, `docs/UI.md`.
+`crates/photocat-i18n/terms/**`, `crates/photocat-cli/src/doctor.rs`, `build.rs`, `docs/UI.md`.
 
 **Not doing.** An updater in any form: installation is manual while the program exists only on GitHub
 (the owner's call of 2026-11-30), so there is no download of ours, no self-replace, no package-manager
@@ -4007,7 +4022,7 @@ command, no install-channel detection, no delta updates and no silent restart; a
 `version.json` of our own (GitHub is the source); a GitHub token in the binary; a telemetry counter of
 “how many installed”.
 
-**Files.** `build.rs`, `assets/**`, `crates/photocat-{core,data,ui,cli}/src/**`, `src/cli/**`,
+**Files.** `build.rs`, `assets/**`, `crates/photocat-{core,data,ui,cli}/src/**`, `crates/photocat-cli/src/**`,
 `packaging/**`, `.github/workflows/release.yml`, `docs/{DECISIONS,PACKAGING,ARCHITECTURE,UI}.md`,
 `plan/STATUS.md`.
 
@@ -4022,11 +4037,11 @@ happens, and the two weight sets are verified from the page that owns the settin
 настройках, если она не несёт пользы в этом окне.”
 
 **What the code says.** The button on the People page calls `faces::check_model`
-(`src/ui/app.rs:10060`), which re-hashes the two 182.4 MiB weight files in the frame — while every
-face pass already calls the same check before it loads the model (`src/faces/embed.rs:30`). The
+(`crates/photocat-ui/src/app.rs:10060`), which re-hashes the two 182.4 MiB weight files in the frame — while every
+face pass already calls the same check before it loads the model (`crates/photocat-ml/src/faces/embed.rs:30`). The
 window's own model line already says “Downloaded · verified”. So the button duplicates an automatic
 check and freezes the window for the duration of a 182 MiB sha256 (measured in M35.1). Settings →
-Models has its own “Check the model” (`src/ui/app.rs:4960`), and it checks **only** the CLIP weights.
+Models has its own “Check the model” (`crates/photocat-ui/src/app.rs:4960`), and it checks **only** the CLIP weights.
 
 **M35.1 — the People page loses the button.**
 **Goal.** No control that repeats an automatic check.

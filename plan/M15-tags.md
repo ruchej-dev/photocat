@@ -24,13 +24,13 @@ M14d was committed as a separate topic ("Do not stay silent, tag filter: the thr
 counters"):
 the tag filter stopped silently showing zero.
 
-- `src/app.rs`: the threshold slider next to the tag picker and in "Settings → Tags";
+- `crates/photocat-ui/src/app.rs`: the threshold slider next to the tag picker and in "Settings → Tags";
   the scale 0–100% **of the strongest weight in the whole index**; 100% = that weight;
   an old threshold above the maximum becomes 100% when the index is read, and the status says why;
-- `src/app.rs`: each tag in the filter carries the number of shots at the current threshold; an
+- `crates/photocat-ui/src/app.rs`: each tag in the filter carries the number of shots at the current threshold; an
   empty filter
   explains the threshold and offers "Reset the filter";
-- `src/embed.rs`: `max_score()` — the strongest weight among the tags of a file;
+- `crates/photocat-ml/src/embed/`: `max_score()` — the strongest weight among the tags of a file;
 - `docs/UI.md`, `docs/ARCHITECTURE.md`, `docs/DECISIONS.md`, `plan/STATUS.md` are updated;
 - tests: `cargo test` — 108 tests, 104 passed, 4 `#[ignore]`; `clippy` — clean,
   `check.sh` — 39/0.

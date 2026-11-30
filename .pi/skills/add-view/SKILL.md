@@ -12,16 +12,16 @@ metadata:
 
 A view is a way to look at the same index: the grid, duplicates, the timeline. There will be more
 views (tags, faces, documents), so adding a view is a repeatable operation, not creativity in
-`app.rs`.
+`crates/photocat-ui/src/app.rs`.
 
 ## Order
 
 1. **Decision.** Write a row in `docs/UI.md` §Screens: the view name, what is on it, the main
    action. If the view changes the structure on disk or introduces a new filter in the DB — a row in
    `docs/DECISIONS.md`.
-2. **Data.** Answer: does the view need new fields/a table? If yes — `db/` first (`ALTER TABLE` in `schema.rs`,
+2. **Data.** Answer: does the view need new fields/a table? If yes — `crates/photocat-data/src/db/` first (`ALTER TABLE` in `schema.rs`,
    `open`, a fetch function), then the UI. A view does not run SQL itself.
-3. **Enum.** `enum View` in `app.rs` + `selectable_value` in the left panel. The label is in
+3. **Enum.** `enum View` in `crates/photocat-ui/src/model.rs` + `selectable_value` in the left panel. The label is in
    English, an infinitive or a noun: "All files", "Duplicates and series", "By dates".
 4. **Branch.** In `CentralPanel` add `View::X => { … }`. Tiles are drawn only through `draw_cell` —
    a second copy of the tile is forbidden.

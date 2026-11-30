@@ -25,7 +25,7 @@ have (see §5); a missing function is not "a layout detail" and is not implement
 
 ### 2.1 Tokens and two themes
 
-One `Theme` struct in `src/app.rs` is the only source of colour. Two palettes: `DARK` (the main one)
+One `Theme` struct in `crates/photocat-ui/src/app.rs` is the only source of colour. Two palettes: `DARK` (the main one)
 and `LIGHT`. `settings.theme` is `dark | light | system`; `system` follows the OS and is re-read every
 frame, so a change of the system theme needs no restart. `apply_theme` fills `egui::Visuals` from the
 palette and sets the radius scale; the screens never hard-code a colour except text over a darkened
@@ -239,12 +239,12 @@ in the same commit.
 
 **Goal.** One palette source, two themes, a choice in the settings.
 1. `db::ThemeMode {Dark, Light, System}` in `settings.theme` (key/value, `SCHEMA_VERSION` unchanged).
-2. `app::Theme` with the tokens of §2.1, `DARK`/`LIGHT`, `apply_theme`, `theme()`/`accent()`/`dim()`.
+2. `ui/theme.rs::Theme` with the tokens of §2.1, `DARK`/`LIGHT`, `apply_theme`, `theme()`/`accent()`/`dim()`.
 3. Radius 4/6/8 px, no shadows, the type scale and the mono/caps helpers in `apply_theme`.
 4. "Settings → Interface" has "Interface theme" (three options), saved at once; `system` follows the OS.
 5. Tests: the palette switches, the radius is zero, the settings roundtrip.
 
-**Files.** `src/db.rs`, `src/app.rs`, `src/i18n.rs`, `docs/UI.md`, `docs/DECISIONS.md`, `plan/`.
+**Files.** `crates/photocat-data/src/db/`, `crates/photocat-ui/src/app.rs`, `crates/photocat-core/src/i18n/`, `docs/UI.md`, `docs/DECISIONS.md`, `plan/`.
 
 ### M22.2 — the main screen ✅ (this change)
 
@@ -264,7 +264,7 @@ in the same commit.
    and a stale preview is overwritten when its dimensions do not match (ADR 0045, `SCHEMA_VERSION` 8).
 7. Month heading 14 px + 11 px mono facts.
 
-**Files.** `src/app.rs`, `src/i18n.rs`, `docs/UI.md`, `plan/STATUS.md`.
+**Files.** `crates/photocat-ui/src/app.rs`, `crates/photocat-core/src/i18n/`, `docs/UI.md`, `plan/STATUS.md`.
 
 ### M22.2a — the list view scales with the size slider ✅ (this change)
 
@@ -296,7 +296,7 @@ runs `draw_list` in a headless frame with two rows — 90 px at 100 and 141 px a
 cursor is constant, the difference is exactly 2 × 25.6); `ползунок_размера_виден_во_всех_трёх_видах`
 asserts the label "Плитки 200" is drawn in the tile, rows and list views.
 
-**Files.** `src/app.rs` (`draw_list`, the header), `docs/UI.md`, `plan/STATUS.md`.
+**Files.** `crates/photocat-ui/src/app.rs` (`draw_list`, the header), `docs/UI.md`, `plan/STATUS.md`.
 
 ### M22.2b — scrolling with a trackpad and the wheel ✅ (this change)
 
@@ -321,7 +321,7 @@ dozen pixels in a 2000-row grid.
 
 **Result.** One profile, in two places: `apply_theme` sets `line_scroll_speed` = 280 px (a third of
 the 840 px default window), `scroll_animation` 2400 pts/s (0.10–0.30 s) and `kinetic.decay_time` =
-0.35 s; `Scroll` (`src/app.rs`) does the trackpad half. winit reports `MouseWheelSource::Unknown` on
+0.35 s; `Scroll` (`crates/photocat-ui/src/app.rs`) does the trackpad half. winit reports `MouseWheelSource::Unknown` on
 Linux and Windows, so egui gives a precision trackpad no inertia at all: the profile estimates the
 gesture velocity from point deltas (60 Hz bound, smoothed by 50 ms), and once the fingers are gone for
 80 ms it keeps adding `v · dt` to `smooth_scroll_delta` with exponential decay until the remaining
@@ -334,7 +334,7 @@ the grid, the left panel, the card and the dialogs move the same way.
 grid — p50 6.4–6.7 ms (149–157 fps), p95 6.6–6.9 ms (145–152 fps), p99 6.7–7.4 ms over six runs;
 idle frames request nothing.
 
-**Files.** `src/app.rs` (`apply_theme`, `Scroll`, `App::ui`), `docs/UI.md`, `plan/STATUS.md`.
+**Files.** `crates/photocat-ui/src/app.rs` (`apply_theme`, `Scroll`, `App::ui`), `docs/UI.md`, `plan/STATUS.md`.
 
 ### M22.3 — left panel: years and tag chips ✅ (this change)
 
@@ -377,7 +377,7 @@ when a tag is picked (`the_tag_chips_do_not_jump_when_a_tag_is_picked` compares 
 places of two frames); the percent slider sits right under it and the model block warns "no tag
 passes the threshold" as before.
 
-**Files.** `src/app.rs`, `src/i18n.rs`, `docs/UI.md`, `plan/STATUS.md`.
+**Files.** `crates/photocat-ui/src/app.rs`, `crates/photocat-core/src/i18n/`, `docs/UI.md`, `plan/STATUS.md`.
 
 ### M22.4 — month headings pinned while scrolling (folds in M13e) ✅ (this change)
 
@@ -410,7 +410,7 @@ owner's settings keep "Flat", so the bench switches to "By months" itself); the 
 measurement of M22.2b repeats it: p50 6.9–7.0 ms, p95 8.9–9.6 ms, p99 11.2–13.7 ms against p50
 6.77 ms on the code before the change — one rect and one text row per frame are below the noise.
 
-**Files.** `src/app.rs` (`month_labels`, `month_row`, `MonthHead`, `draw_sticky_month`, the grid loop
+**Files.** `crates/photocat-ui/src/app.rs` (`month_labels`, `month_row`, `MonthHead`, `draw_sticky_month`, the grid loop
 and the benchmark), `docs/UI.md`, `plan/`.
 
 ### M22.5 — calendar (month, year) ✅ (this change)
@@ -454,8 +454,8 @@ then forwards).
 The whole year layer fits the window (December's card at y 442); a month grid of five weeks is 510 px,
 so its day list sits below the fold and is reached by the same scroll as the grid.
 
-**Files.** `src/app.rs` (`cal_cell`, `cal_bar`, `day_title`, `day_heading`, `day_strip`, `caption_date`,
-`Cells::time_only`, the four layers), `src/i18n.rs`, `docs/UI.md`, `docs/ARCHITECTURE.md`, `plan/`.
+**Files.** `crates/photocat-ui/src/app.rs` (`cal_cell`, `cal_bar`, `day_title`, `day_heading`, `day_strip`, `caption_date`,
+`Cells::time_only`, the four layers), `crates/photocat-core/src/i18n/`, `docs/UI.md`, `docs/ARCHITECTURE.md`, `plan/`.
 
 ### M22.6 — albums ✅ (this change)
 
@@ -509,7 +509,7 @@ headless tests (the series of the day and its absence without a date, the turn's
 not following the next file, the strip in a frame, the face chip, the inspector's card, the English
 labels); `cargo test` 261, `clippy` clean, `check.sh` 55 checks, `rust-analyzer diagnostics` 0 errors.
 
-**Files.** `src/app.rs`, `src/db.rs`, `src/i18n.rs`, `docs/UI.md`, `docs/ARCHITECTURE.md`, `plan/`.
+**Files.** `crates/photocat-ui/src/app.rs`, `crates/photocat-data/src/db/`, `crates/photocat-core/src/i18n/`, `docs/UI.md`, `docs/ARCHITECTURE.md`, `plan/`.
 
 ### M22.8 — settings dialog, and the icons of the mock-up ✅ (this change)
 
@@ -554,8 +554,8 @@ the section list's caps line sits at y 168. The grid pass of M22.2b repeats over
 icons, below the noise. `cargo test` 268, `clippy` clean, `check.sh` 55 checks, `rust-analyzer
 diagnostics` 0 errors.
 
-**Files.** `src/app.rs` (`Icon`, `paint_icon`, `WordButton`, `settings_nav_item`, `SettingsTab::icon`,
-the button sweep), `src/i18n.rs`, `docs/UI.md`, `docs/DECISIONS.md` (ADR 0048), `plan/`.
+**Files.** `crates/photocat-ui/src/app.rs` (`Icon`, `paint_icon`, `WordButton`, `settings_nav_item`, `SettingsTab::icon`,
+the button sweep), `crates/photocat-core/src/i18n/`, `docs/UI.md`, `docs/DECISIONS.md` (ADR 0048), `plan/`.
 
 ### M22.9 — screens without a mock-up ✅ (this change)
 
@@ -604,7 +604,7 @@ tile decodes its crop within the 8-per-frame budget; trash p50 5.08–5.13 ms (1
 integrity p50 4.77 ms (210 fps), p95 ≤ 7.29. `cargo test` 272 passed (268 + 4), `cargo clippy
 --all-targets` clean, `check.sh` 55 checks, `rust-analyzer diagnostics .` 0 errors.
 
-**Files.** `src/app.rs` (`card_block`, `View::Dupes`, `draw_face_cell`, `View::Faces`, `View::Trash`,
+**Files.** `crates/photocat-ui/src/app.rs` (`card_block`, `View::Dupes`, `draw_face_cell`, `View::Faces`, `View::Trash`,
 `integrity_panel`, `highlight_job`, the four tests and the measurement), `docs/UI.md`, `docs/ARCHITECTURE.md`, `plan/`.
 
 ### M22.10 — dialogs and reports ✅ (this change)
@@ -656,9 +656,9 @@ list cost 0.84 ms per frame before its counters were counted on a reload. `cargo
 (272 + 3), `cargo clippy --all-targets` clean, `check.sh` 55 checks, `rust-analyzer diagnostics .`
 0 errors.
 
-**Files.** `src/app.rs` (`dialog_frame`, the six modals, `album_delete_facts`, `root_counts`,
+**Files.** `crates/photocat-ui/src/app.rs` (`dialog_frame`, the six modals, `album_delete_facts`, `root_counts`,
 `WordButton::danger` in the trash confirmation, the export report body, the three tests and the
-measurement), `src/i18n.rs`, `docs/UI.md`, `docs/ARCHITECTURE.md`, `plan/`.
+measurement), `crates/photocat-core/src/i18n/`, `docs/UI.md`, `docs/ARCHITECTURE.md`, `plan/`.
 
 ### M22.11 — light theme pass ✅
 
@@ -699,7 +699,7 @@ settings row was already there.
 | `danger` on `panel` / `card` | 5.31 / 5.07 | 5.90 / 6.46 |
 | `on_accent` on `accent` / `accent_hover` | 8.66 / 5.84 | 5.02 / 7.09 |
 
-**Files.** `src/app.rs` (`LIGHT`, `DARK`, `nav_item`, `palette`, `contrast`, `over`, `window_parts_in`,
+**Files.** `crates/photocat-ui/src/app.rs` (`LIGHT`, `DARK`, `nav_item`, `palette`, `contrast`, `over`, `window_parts_in`,
 `assert_palette`, the three tests), `docs/UI.md`, `docs/ARCHITECTURE.md`, `docs/DECISIONS.md`, `plan/`.
 
 ### M22.12 — the right panel keeps its width ✅
@@ -724,7 +724,7 @@ window — the 13.5 px seen on screen — and passes now. Measured (the real DB,
 farthest painted edge is 1240.0 at 1240 and 1691.0 at 1691; nothing is painted outside the window.
 `cargo test` 279, `clippy` clean, `check.sh` 55 checks, `rust-analyzer diagnostics` 0 errors.
 
-**Files.** `src/app.rs` (`file_card`, the load path, `collect_text_rects`, `collect_rect_bounds`,
+**Files.** `crates/photocat-ui/src/app.rs` (`file_card`, the load path, `collect_text_rects`, `collect_rect_bounds`,
 `window_rects_at`, the test), `docs/UI.md`, `docs/ARCHITECTURE.md`, `plan/`.
 
 ### M22.13 — every action button carries an icon ✅
@@ -747,7 +747,7 @@ banner), "Open full screen" and "Show the full text" (file card), "restore hidde
 fails on the pre-M22.13 code with the six offenders. `cargo test` 279, `clippy` clean, `check.sh` 55
 checks, `rust-analyzer diagnostics` 0 errors.
 
-**Files.** `src/app.rs` (`WordButton` call sites, `Icon::Sort`, `paint_icon`, the guard),
+**Files.** `crates/photocat-ui/src/app.rs` (`WordButton` call sites, `Icon::Sort`, `paint_icon`, the guard),
 `docs/UI.md`, `docs/DECISIONS.md` (ADR 0048 revision), `plan/`.
 
 ### M22.14 — the tile card and the file card after `photocat_1` ✅
@@ -781,8 +781,8 @@ frame leaves the window. `the_light_ground_is_neutral_and_the_tile_well_is_the_f
 `the_file_card_fits_the_right_panel` cover both; `cargo test` 279, `cargo test --test source_language`
 3, `clippy` clean, `check.sh` 55 checks, `rust-analyzer diagnostics` 0 errors.
 
-**Files.** `src/app.rs` (`draw_cell`, `round_preview`, `card_block`, `caps_row`, `card_chip`,
-`file_card`, `details_panel`, the tests), `src/i18n.rs`, `docs/UI.md`, `plan/`.
+**Files.** `crates/photocat-ui/src/app.rs` (`draw_cell`, `round_preview`, `card_block`, `caps_row`, `card_chip`,
+`file_card`, `details_panel`, the tests), `crates/photocat-core/src/i18n/`, `docs/UI.md`, `plan/`.
 
 ### M22.15 — the tile preview fills the tile frame ✅
 
@@ -811,8 +811,8 @@ field well shows only while a preview loads. `a_portrait_covers_the_tile_and_kee
 284, `cargo test --test source_language` 3, `clippy` clean, `check.sh` 55 checks, `rust-analyzer
 diagnostics` 0 errors.
 
-**Files.** `src/app.rs` (`cover_rect`, `ThumbFit`, `paint_thumb_as`, `paint_thumb_filling`,
-`draw_cell`, `draw_tiles`, the tooltip, five tests), `src/i18n.rs`, `src/db.rs` (the `CellStyle`
+**Files.** `crates/photocat-ui/src/app.rs` (`cover_rect`, `ThumbFit`, `paint_thumb_as`, `paint_thumb_filling`,
+`draw_cell`, `draw_tiles`, the tooltip, five tests), `crates/photocat-core/src/i18n/`, `crates/photocat-data/src/db/` (the `CellStyle`
 doc), `docs/UI.md`, `plan/`.
 
 ### M22.16 — the right panel after `photocat_12` ✅
@@ -853,7 +853,7 @@ locks the band, the × and the 12 px air; `the_file_card_fits_the_right_panel`, 
 `cargo test --test source_language` 3, `clippy` clean, `check.sh` 55 checks, `rust-analyzer
 diagnostics` 0 errors.
 
-**Files.** `src/app.rs` (`details_panel`, `file_card`, `PANEL_HEAD_H`, `PANEL_PAD`, `card_chip`,
+**Files.** `crates/photocat-ui/src/app.rs` (`details_panel`, `file_card`, `PANEL_HEAD_H`, `PANEL_PAD`, `card_chip`,
 `Icon::Location`, the right panel's frame, one test), `docs/UI.md`, `plan/`.
 
 ### M22.17 — the word of a chip acts, the "×" removes ✅
@@ -884,7 +884,7 @@ gives `Body`, at 8 px of the right edge `Remove`), `a_click_on_a_tag_in_the_card
 `cargo test --test source_language` 3, `clippy` clean, `check.sh` 55 checks, `rust-analyzer
 diagnostics` 0 errors.
 
-**Files.** `src/app.rs` (`card_chip`, `ChipClick`, the three chip blocks, three tests), `src/i18n.rs`
+**Files.** `crates/photocat-ui/src/app.rs` (`card_chip`, `ChipClick`, the three chip blocks, three tests), `crates/photocat-core/src/i18n/`
 (three labels), `docs/UI.md`, `plan/`.
 
 ### M22.18 — the own-tag field gets its room back ✅
@@ -917,7 +917,7 @@ share one line (the test fails on the top-aligned text of the theme, 3.5 px off)
 `cargo test` 289, `cargo test --test source_language` 3, `clippy` clean, `check.sh` 55 checks,
 `rust-analyzer diagnostics` 0 errors.
 
-**Files.** `src/app.rs` (the own-tag row, one test), `docs/UI.md`, `plan/`.
+**Files.** `crates/photocat-ui/src/app.rs` (the own-tag row, one test), `docs/UI.md`, `plan/`.
 
 ### M22.19 — the top strip, the ribbon and the selection bar after `photocat_1` ✅
 
@@ -973,13 +973,13 @@ chip row. `the_content_controls_keep_their_own_row`, `the_size_slider_shows_in_a
 pill is a 1 px frame of 100–140 px in the top strip in all three cell views),
 `the_chips_row_shows_the_selection_and_the_buttons` (the tests read the words of the bar),
 `the_left_panel_fits_the_years_above_the_summary` and `the_picked_month_and_day_are_framed_in_the_accent`
-(only frames below the strip count) cover it. A clean `git checkout` of `src/app.rs` during this
+(only frames below the strip count) cover it. A clean `git checkout` of `crates/photocat-ui/src/app.rs` during this
 pass wiped the uncommitted M22.16–M22.18 work; it was replayed from the session log of that pass and
 verified by the 289 tests of M22.18 passing again before M22.19 was re-applied.
 
-**Files.** `src/app.rs` (`top_bar`, `search_field`, `tile_pill`, `status_bar`, the ribbon, the
+**Files.** `crates/photocat-ui/src/app.rs` (`top_bar`, `search_field`, `tile_pill`, `status_bar`, the ribbon, the
 "pick-bar", `years_block`, `toggle_icon_button`, `text_width`/`mono_width`, `hairline_vertical`,
-four tests), `src/i18n.rs` (five labels; `found` is gone), `docs/UI.md`, `plan/`.
+four tests), `crates/photocat-core/src/i18n/` (five labels; `found` is gone), `docs/UI.md`, `plan/`.
 
 ### M22.20 — the album layout of `photocat_3` and the way into an album ✅
 
@@ -1019,11 +1019,11 @@ model at 100 and 260 px, the list row, the control row inside the content panel 
 picker that adds and makes an album (a DB test), the picker frame, the selection bar without and
 with albums, the dashed "+ Add" of the card, and the DB order of the cards with `updated_at`.
 
-**Files.** `src/app.rs` (`draw_album_cell`, `draw_album_row`, `draw_album_cards`, `album_card_size`,
+**Files.** `crates/photocat-ui/src/app.rs` (`draw_album_cell`, `draw_album_row`, `draw_album_cards`, `album_card_size`,
 `album_row_height`, `album_cards_of`, `album_sort_label`, `album_date`, `cover_badge`,
 `dashed_add_chip`, `AlbumPick`, `album_pick_open`/`album_pick_commit`/`album_pick_modal`, the
-`View::Albums` branch, the selection bar, the file card), `src/db.rs` (`AlbumSort`, `album_order`,
-`AlbumNode::updated_at`, the touched stamps, two settings keys), `src/i18n.rs` (28 labels),
+`View::Albums` branch, the selection bar, the file card), `crates/photocat-data/src/db/` (`AlbumSort`, `album_order`,
+`AlbumNode::updated_at`, the touched stamps, two settings keys), `crates/photocat-core/src/i18n/` (28 labels),
 `docs/UI.md`, `plan/`.
 
 ### M22.21 — the album card opens from the root and shows a mosaic ✅
@@ -1052,7 +1052,7 @@ four painted previews (`the_album_cover_paints_four_previews`: four meshes for s
 order (`an_album_carries_up_to_four_previews_in_its_order`: the album order wins, a trashed file and
 a file without a preview drop out).
 
-**Files.** `src/db.rs` (`AlbumNode::covers`, `ALBUM_COVERS`, `albums_tree`), `src/app.rs`
+**Files.** `crates/photocat-data/src/db/` (`AlbumNode::covers`, `ALBUM_COVERS`, `albums_tree`), `crates/photocat-ui/src/app.rs`
 (`cover_cells`, `paint_cover_mosaic`, `album_covers`, `draw_album_cell`, `draw_album_row`,
 `draw_album_cards`, `album_apply`), `docs/UI.md`, `docs/ARCHITECTURE.md`, `docs/DECISIONS.md`,
 `plan/`.
@@ -1079,7 +1079,7 @@ stores the choice and makes the grid a list, "Плитки" brings the tiles bac
 stays) and `the_albums_view_holds_one_look_switch` (one "Список" at the root and inside an album, the
 ribbon's "Плитка / Ряды" gone).
 
-**Files.** `src/app.rs` (the ribbon, the album control row, `grid_cell_style`, two tests),
+**Files.** `crates/photocat-ui/src/app.rs` (the ribbon, the album control row, `grid_cell_style`, two tests),
 `docs/UI.md`, `plan/`.
 
 ### M22.24 — the album lists carry folder icons ✅
@@ -1097,7 +1097,7 @@ clean, `check.sh` 55 checks, `rust-analyzer diagnostics .` 0 errors. The test
 `a_click_on_the_folder_glyph_of_a_tree_row_opens_the_album` clicks 12 px left of the name — on the
 glyph — and lands in the sub-album.
 
-**Files.** `src/app.rs` (`album_tree_row`, `draw_album_tree`, the empty covers of `draw_album_cell`
+**Files.** `crates/photocat-ui/src/app.rs` (`album_tree_row`, `draw_album_tree`, the empty covers of `draw_album_cell`
 and `draw_album_row`, one test), `docs/UI.md`, `plan/`.
 
 ### M22.25 — the right panel keeps 280 px with a long file name ✅
@@ -1117,7 +1117,7 @@ the "All files" switch of an album goes through `t()`.
 `a_long_file_name_does_not_widen_the_right_panel` checks the panel width at the window edge, that no
 frame or word leaves the window, and that the tile widths are equal before and after the selection.
 
-**Files.** `src/app.rs` (the identity row, the "All files" switch, one test), `docs/UI.md`, `plan/`.
+**Files.** `crates/photocat-ui/src/app.rs` (the identity row, the "All files" switch, one test), `docs/UI.md`, `plan/`.
 
 ### M22.26 — the People screen after the owner's look ✅
 
@@ -1144,7 +1144,7 @@ before — the 617-row list with a face icon per row, still below 16.7 ms. The n
 `the_faces_screen_keeps_its_list_in_the_right_panel` holds the position of "Groups" and "All people"
 and the absence of the dead controls; the palette and caption tests of the screen were updated.
 
-**Files.** `src/app.rs` (`Icon::Pick`/`Icon::NotHim`, `tile_icon_target`, `face_list_rows`,
+**Files.** `crates/photocat-ui/src/app.rs` (`Icon::Pick`/`Icon::NotHim`, `tile_icon_target`, `face_list_rows`,
 `face_avatar`, `faces_panel`, the panel wiring and the top strip, three tests), `docs/UI.md`,
 `plan/I18N.md`, `plan/`.
 
@@ -1162,8 +1162,8 @@ target no longer selects the row or the tile as well.
 `cargo test --test source_language` 3, `cargo clippy --all-targets` clean, `check.sh` 55 checks,
 `rust-analyzer diagnostics .` 0 errors; the window lives through `timeout 6`.
 
-**Files.** `src/app.rs` (`restore_icon`, `tile_icon_target`, `draw_cell`, `draw_list`, two tests),
-`src/i18n.rs`, `docs/UI.md`, `plan/I18N.md`, `plan/`.
+**Files.** `crates/photocat-ui/src/app.rs` (`restore_icon`, `tile_icon_target`, `draw_cell`, `draw_list`, two tests),
+`crates/photocat-core/src/i18n/`, `docs/UI.md`, `plan/I18N.md`, `plan/`.
 
 ### M22.28 — the full screen: a close target, face boxes on demand, a panel of one face's photos ✅
 
@@ -1186,9 +1186,9 @@ clean, `check.sh` 55 checks, `rust-analyzer diagnostics .` 0 errors; the window 
 `a_picked_face_lists_its_photos_in_the_right_panel` checks the chronological group, the panel words
 and the ungrouped case.
 
-**Files.** `src/app.rs` (`Viewer`, `FaceFocus`, `viewer_modal`, `viewer_face_panel`,
-`face_focus_for`, `draw_viewer_image`, `paint_face_chips`, two tests), `src/db.rs` (`FaceBox`),
-`src/i18n.rs`, `docs/UI.md`, `plan/I18N.md`, `plan/`.
+**Files.** `crates/photocat-ui/src/app.rs` (`Viewer`, `FaceFocus`, `viewer_modal`, `viewer_face_panel`,
+`face_focus_for`, `draw_viewer_image`, `paint_face_chips`, two tests), `crates/photocat-data/src/db/` (`FaceBox`),
+`crates/photocat-core/src/i18n/`, `docs/UI.md`, `plan/I18N.md`, `plan/`.
 
 ### M22.29 — an album cover has no margins ✅
 
@@ -1213,7 +1213,7 @@ clean, `check.sh` 55 checks, `rust-analyzer diagnostics .` 0 errors; the window 
 `timeout 6`. `the_album_cover_paints_four_previews` now also checks that each of the four painted
 rectangles covers its cell, so a return of the margins fails the test.
 
-**Files.** `src/app.rs` (`paint_cover_mosaic`, `ThumbFit`, `draw_album_cell`, `draw_album_row`, one
+**Files.** `crates/photocat-ui/src/app.rs` (`paint_cover_mosaic`, `ThumbFit`, `draw_album_cell`, `draw_album_row`, one
 test), `docs/UI.md`, `plan/`.
 
 ## 7. Not doing in M22

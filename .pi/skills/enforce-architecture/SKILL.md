@@ -111,7 +111,7 @@ change: the list only shrinks.
 
 ### `photocat-ml` (L2)
 - Allowed: L0, L1, `ort`, `tokenizers`, `image`, `rayon`, `serde_json`; `ureq` only in
-  `src/embed/download.rs`.
+  `crates/photocat-ml/src/embed/download.rs`.
 - Forbidden: `egui`, `eframe`, an HTTP client anywhere else, sending anything about the archive.
 - Check: the weights come only from the consented download or a local folder; `eval` reads the
   CLIP tags rather than re-running the model.

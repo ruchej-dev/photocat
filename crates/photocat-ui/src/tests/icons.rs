@@ -37,7 +37,7 @@ fn every_icon_paints_inside_its_box() {
 /// nobody can add an icon that no test ever paints.
 #[test]
 fn the_icon_inventory_covers_the_enum() {
-    let src = include_str!("../icon.rs");
+    let src = include_str!("../icon/mod.rs");
     let head = src.find("enum Icon {").expect("the Icon enum is gone");
     let body = &src[head + "enum Icon {".len()..];
     let body = &body[..body.find("\n}").expect("an unterminated enum")];
@@ -128,7 +128,7 @@ fn every_button_of_the_window_has_an_icon() {
         include_str!("../app.rs"),
         include_str!("../widgets.rs"),
         include_str!("../buttons.rs"),
-        include_str!("../icon.rs"),
+        include_str!("../icon/mod.rs"),
     ];
     // Only the production code: the test module constructs widgets of its own.
     let production: String = sources

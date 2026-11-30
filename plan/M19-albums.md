@@ -102,7 +102,7 @@ CREATE INDEX IF NOT EXISTS album_files_file ON album_files(file_id);
 
 ## 4. The API and the CLI
 
-`src/db.rs` (L1), without interface logic:
+`crates/photocat-data/src/db/` (L1), without interface logic:
 
 | Function | What it does |
 |---|---|
@@ -117,7 +117,7 @@ CREATE INDEX IF NOT EXISTS album_files_file ON album_files(file_id);
 | `album_items(conn, id) -> Vec<FileRow>` | by `position` |
 | `albums_of_file(conn, file_id) -> Vec<String>` | for the inspector |
 
-The CLI (`src/main.rs`), headless — we check with it:
+The CLI (`crates/photocat/src/main.rs`), headless — we check with it:
 
 ```
 photocat albums list [--tree]
@@ -192,7 +192,7 @@ photocat export --album N --out DIR [--name TEMPLATE] [--apply]
   the
   app, and the order of the "data" is provided by the numbers in the file names.
 - An empty album — an empty folder: the structure matters more than "do not create an empty one".
-- The code in `src/organize.rs` (L2): `plan_album(...)` + `apply_copy(plan)`. We do not start a new
+- The code in `crates/photocat-engine/src/organize/` (L2): `plan_album(...)` + `apply_copy(plan)`. We do not start a new
   module,
   so that an L2→L2 dependency does not appear; `organize` can already copy and clean names.
   The existing `apply` (hard/copy/symlink for the showcase) does not change.
@@ -324,7 +324,7 @@ Schema 5, `db.rs` (CRUD of the tree and the order, `albums_tree`, `album_items`,
 `main.rs` (`albums …`), `app.rs` (the "Albums" view, the tree, the subalbums, the chip, "Album
 order",
 the file card), `storage.rs` (an index reset cleans `album_files`), ADR 0034.
-Not a single file operation: `fs::remove_*`/`fs::rename` are still absent from `src/`.
+Not a single file operation: `fs::remove_*`/`fs::rename` are still absent from `crates/`.
 
 - **The data.** `parent_id=0` — the root, the name is unique among siblings (`parent_id`,
   `name_key`),

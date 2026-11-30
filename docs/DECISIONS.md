@@ -62,12 +62,12 @@ human makes the decision).
 
 The showcase is built with hardlinks (`ln`, 0 bytes) or copies. The original stays where it lay, cloud
 syncs and backups do not break.
-**Forbids:** `fs::remove_*` and `fs::rename` in `src/` — checked by the boundary script.
+**Forbids:** `fs::remove_*` and `fs::rename` in `crates/` — checked by the boundary script.
 
 **Checked by the owner (2026-11-23).** The owner asked for renaming files on disk (one, the selected
 ones, by a mask), then looked at the consequences and **withdrew the task**: a mass rename breaks
 `sha256sum` manifests, external backups and the showcase, and after a failure it can only be undone
-by hand. The rule stays without exceptions; there is no `fs::rename` in `src/`, and `check.sh` gets
+by hand. The rule stays without exceptions; there is no `fs::rename` in `crates/`, and `check.sh` gets
 no new exceptions. Renaming originals lives in the owner's file manager, not in photocat.
 
 ## 0006. Date: EXIF → file name → mtime, with the source recorded
@@ -137,7 +137,7 @@ save half but would need another dependency and lose precision on a small corpus
 **Network.** The app downloads only model weights — by the owner's explicit consent (ADR 0015),
 nothing else. The binary is the only path to the weights (`models download`, the Settings button) and
 there is no shell script for it (M24.1: a cross-platform application is one binary); the download is
-made in-process by `ureq`/`rustls` (ADR 0047); the sha256 is pinned in `src/embed.rs` and checked on
+made in-process by `ureq`/`rustls` (ADR 0047); the sha256 is pinned in `crates/photocat-ml/src/embed/` and checked on
 download. On the first build `ort-sys` downloads ONNX Runtime itself
 (cache `~/.cache/ort.pyke.io`); that is a build step, not runtime. The model needs AVX2 (int8
 quantisation), otherwise the fp32 variant is required.
@@ -190,7 +190,7 @@ The downloader was a `curl` process, like `ffmpeg` for video (ADR 0010): present
 in Windows 10+, it knows TLS, redirects and retries, and no TLS code entered the project. The owner
 reversed this on 2026-11-24 — a cross-platform application is one binary — so the weights are
 downloaded in-process with `ureq`/`rustls`. The module boundary this ADR introduced is kept: the
-downloader is the only network code, it lives in `src/embed.rs` and does nothing but `GET` a
+downloader is the only network code, it lives in `crates/photocat-ml/src/embed/` and does nothing but `GET` a
 catalogue file. See ADR 0047.
 **Forbids:** a second way to download and network calls outside the model catalogue.
 
@@ -244,8 +244,8 @@ binary's own HTTPS client (ADR 0047). For the programs that remain — one contr
 4. Where to look is shown by `photocat doctor`: the versions of ffmpeg/ffprobe/tesseract, the
    tesseract languages against `ocr_lang`, the presence of the model and the DB size. One screen
    instead of guesses.
-5. The launching of all three programs lives in `src/tools.rs` and they are called by
-   `src/derive.rs`; the downloader needs no program at all (ADR 0047). The boundary check guards
+5. The launching of all three programs lives in `crates/photocat-core/src/tools.rs` and they are called by
+   `crates/photocat-core/src/derive/`; the downloader needs no program at all (ADR 0047). The boundary check guards
    this.
 **Forbids:** bundling binaries in the repository, calling `sh`/`cmd`, the network for OCR, downloading
 OS packages from the app. The fallback contract is `PATH`; explicit paths are ADR 0020.
@@ -395,10 +395,10 @@ different mechanisms, and neither deletes permanently:
 - **The app trash.** `files.trashed_at` — a DB row only: the file on disk does not change, it is
   hidden from ordinary views, "Restore" clears the field. There is no physical deletion.
 - **Emptying the trash.** Only after confirmation, with the count and the size. Every file goes to the
-  **OS** trash through the `trash` crate (`src/recycle.rs`); the app does not call `remove_file` and
+  **OS** trash through the `trash` crate (`crates/photocat-data/src/recycle.rs`); the app does not call `remove_file` and
   does not overwrite the file. The index row is deleted only after a successful move.
 - **The cache.** "Settings → Storage" removes only `<cache>/photocat/thumbs` and `faces`, as well as
-  index rows. `src/storage.rs` canonicalises the path and refuses anything outside the cache. This
+  index rows. `crates/photocat-data/src/storage.rs` canonicalises the path and refuses anything outside the cache. This
   code does not touch the archive or the models.
 
 **Why the `trash` dependency.** An own implementation of the system trash on Linux/macOS/Windows is
@@ -632,7 +632,7 @@ transfer of someone else's model: they are our own data in the DB, without file 
 PhotoPrism's photoshopped "albums"; they are made separately. The structure is transferred, the
 foreign archive model is not.
 
-**Consequences.** Only `src/app.rs` and the documents change: the DB schema, indexing, duplicates,
+**Consequences.** Only `crates/photocat-ui/src/app.rs` and the documents change: the DB schema, indexing, duplicates,
 CLIP, OCR, faces, the player, the trash and the network are untouched. The "newest first" order and
 the month headings change a habit, but not the data: `filtered()` still returns row indices, the sort
 lives in the drawing. The metrics are in `docs/UI.md` §Metrics, the rules — in
@@ -724,7 +724,7 @@ stored in the file system, so it has to be encoded in the file name.
 **Consequences.** `organize.rs` gets `plan_album`/`apply_export` and the only allowed exception:
 copying into a user folder by an explicit `--apply`. `db::album_export_data` returns the subtree and
 the files in album order. `organize` now uses `derive::sha256_file` (L0), so the layer map in
-`check.sh` allows `derive` for `organize`; there is still no deletion or renaming in `src/`.
+`check.sh` allows `derive` for `organize`; there is still no deletion or renaming in `crates/`.
 
 **Forbids:** exporting with links and adding `--mode` to `export`; deleting, renaming or
 "synchronising" anything in `--out`; writing manifests and `.photocat/` into `--out`; exporting
@@ -902,7 +902,7 @@ stayed in place, `user_version` 7.
 The existing Russian documentation is kept as the second variant (`*.ru.md` next to the English main
 file) and linked from it — nothing is deleted. Communication with the owner stays Russian.
 
-The interface is bilingual: `src/i18n.rs` holds `Lang` (`En` default, `Ru`) and a table of
+The interface is bilingual: `crates/photocat-core/src/i18n/` holds `Lang` (`En` default, `Ru`) and a table of
 Russian→English pairs. The source text in the code stays Russian, and `i18n::t(lang, "…")` returns
 the English translation when English is chosen; a string that is not in the table yet is shown in
 Russian instead of disappearing. The choice lives in `settings.lang` (`en`/`ru`), is made in
@@ -1089,7 +1089,7 @@ came from `egui::Visuals`, the only own colour was the blue accent `rgb(90,170,2
 4 px, the caption under a tile was 26 px with the date, and `docs/UI.md` listed "theme settings" as
 something the interface would not have.
 
-**Decision.** The palette moves into one `app::Theme` struct with two constants, `DARK` (the default)
+**Decision.** The palette moves into one `ui/theme.rs::Theme` struct with two constants, `DARK` (the default)
 and `LIGHT`; `settings.theme` is `dark | light | system` and is stored in the key/value `settings`
 table, so `SCHEMA_VERSION` does not move. `apply_theme` fills `egui::Visuals` from the tokens and sets
 the shape for both palettes: the mock-up's radii (4 px for controls, chips and badges, 6 px for
@@ -1165,7 +1165,7 @@ reports the rotated size).
 29 MB on the corpus) and regenerate them for nothing, and it would also have to regenerate video
 covers. Overwriting a file in our own cache is not an archive operation: the archive is never
 touched, and the cache is cleaned only by `storage.rs`, which already has that right. Deleting the
-stale file instead is forbidden by the architecture check ("no deleting or renaming in `src/`") and
+stale file instead is forbidden by the architecture check ("no deleting or renaming in `crates/`") and
 unnecessary.
 
 **Cost.** `apply_orientation` allocates a rotated copy for the six non-trivial orientations, so a
@@ -1176,7 +1176,7 @@ untouched files are not rewritten: the dimensions match and the write is skipped
 
 **What it forbids.** Building a preview without the orientation; storing raw `width`/`height` while
 the preview is rotated; writing a preview "because the code changed" without checking its own
-dimensions; deleting or renaming a cache file anywhere outside `src/storage.rs`; touching the
+dimensions; deleting or renaming a cache file anywhere outside `crates/photocat-data/src/storage.rs`; touching the
 archive to "fix" a preview.
 
 ## 0046. English is the source of the code and of the interface; Russian is a translation
@@ -1184,7 +1184,7 @@ archive to "fix" a preview.
 **Decision (the owner, 2026-11-24).** The repository speaks English everywhere: identifiers,
 comments and doc comments, log and error text, the source text of the interface, and the defaults
 the code writes into the DB. Cyrillic exists only as a translation — the Russian column of `PAIRS`
-in `src/i18n.rs`, the `*.ru.md` documents, and the prompts of the multilingual model (`embed.rs`).
+in `crates/photocat-core/src/i18n/`, the `*.ru.md` documents, and the prompts of the multilingual model (`embed.rs`).
 `tests/source_language.rs` enforces it.
 
 This reverses ADR 0040, which kept the Russian source and translated to English. What 0040 decided
@@ -1225,7 +1225,7 @@ code" weak warnings, all from `#[cfg]` branches); `check.sh` — 54 checks, 0 vi
 cache with `LC_ALL=C photocat settings` prints English; the owner's DB (`lang=ru`) still prints
 Russian. Behaviour is unchanged: the inverted table reproduces the same two languages.
 
-**What it forbids.** A Cyrillic identifier, comment or string outside `src/i18n.rs` (and the model
+**What it forbids.** A Cyrillic identifier, comment or string outside `crates/photocat-core/src/i18n/` (and the model
 prompts in `embed.rs`); a Russian word in a screen or a report built by `format!` instead of `t()`
 or `fill()`; a translated string in the code; growing `PENDING`; translating the owner's own
 names, album titles or tags.
@@ -1257,10 +1257,10 @@ download protocol (impossible: HTTPS is not hand-rollable safely). If `ureq` eve
 unmaintained, the replacement is `reqwest` (blocking, `rustls`) behind the same two functions.
 
 **Boundary.** The client exists for one thing: `GET` of a catalogue file into the models folder.
-`agent.get(...)` only — no POST/PUT/body, no headers carrying user data (`src/embed.rs`). The mirror
+`agent.get(...)` only — no POST/PUT/body, no headers carrying user data (`crates/photocat-ml/src/embed/`). The mirror
 (hf-mirror) and three retries stay, the sha256 check stays, consent is still required. The boundary
 check (`check.sh` §4) now enforces: no second HTTP client in `Cargo.toml`, `ureq` only in
-`src/embed.rs`, no verbs other than `get` there.
+`crates/photocat-ml/src/embed/`, no verbs other than `get` there.
 
 **Consequences.** `curl` disappears from the external programs: `Tool::Curl`, `settings.tool_curl`,
 `--curl`, the Settings field, the `doctor` line and the "without it" hint are gone. A machine with no
@@ -1272,7 +1272,7 @@ download without a human action.
 
 **Decision (the owner, 2026-11-25).** "Take the icons from the mock-up." The mock-up is Material
 Symbols throughout (q. 11 of `plan/M22-ui-spec.md`); photocat adopts its **choices** — which sign
-stands for which action — and draws every glyph itself in `app::paint_icon`, as it already drew the
+stands for which action — and draws every glyph itself in `ui/icon/mod.rs::paint_icon`, as it already drew the
 player signs since M13.
 
 **Why not the font.** The font is an external dependency of ~300 KB (a variable font) plus a glyph
@@ -1579,19 +1579,19 @@ link into the channel himself — which is what happened for 0.1.0.
 or an SSH key inside the repository, in a log or in a commit; a post that names paths, counts or any
 statistic of the owner's archive; a Markdown parse mode in the post.
 
-## 0055. The workspace: six crates and a module budget, so that no file is the program (accepted)
+## 0055. The workspace: eight crates and a module budget, so that no file is the program (accepted)
 
 **Status: accepted by the owner (M27, 2026-11-27); the work started on 2026-11-28 with M27.1.** No
 code is moved yet. This is the target the tasks of M27 walk to, and the reason each of them exists.
 
-**The facts (measured 2026-11-27).** `src/` is 51 859 lines in 17 files. `app.rs` alone is 28 650 —
+**The facts (measured 2026-11-27).** The one-crate `src/` (now `crates/`) is 51 859 lines in 17 files. `app.rs` alone is 28 650 —
 18 309 of production and 10 344 of tests; the `impl eframe::App for App` block is 13 279 lines with a
 single `ui()` of 2 955 lines inside it, `impl App` another 9 025 with `index_roots` at 860 and
 `viewer_modal` at 859. `db.rs` 4 753, `i18n.rs` 2 594, `embed.rs` 2 386, `main.rs` 2 179 (17
 subcommands in one `match`), `organize.rs` 2 005, `player.rs` 1 808, `faces.rs` 1 613, `verify.rs`
 1 428.
 
-**The facts re-measured (2026-11-28, the start of M27.1).** `src/` is 52 104 lines; `app.rs` 28 895 —
+**The facts re-measured (2026-11-28, the start of M27.1).** The one-crate `src/` (now `crates/`) is 52 104 lines; `app.rs` 28 895 —
 18 381 of production and 10 514 of tests. The `impl eframe::App for App` block is 2 935 lines from its
 first line to its closing brace, and its `ui()` is 2 933; the 13 279 in the first measurement does not
 reproduce. `impl App` is 9 061, `viewer_modal` 855, `file_card_content` 656, `paint_icon` 475;
@@ -1635,7 +1635,9 @@ compiler cannot say a word about the layer map: today it is a `grep` in `check.s
 `check.sh` counts the lines and keeps a `BUDGET_EXEMPT` list of today's offenders with their numbers;
 the list only shrinks, and an entry whose file is now under the budget fails the check — the same
 mechanism `tests/source_language.rs` already uses for Russian. The budget is a limit, not a style:
-it is what stops the next 28 000-line file from appearing one screen at a time.
+it is what stops the next 28 000-line file from appearing one screen at a time. M27.8 split the last
+four offenders (`derive.rs` and `organize/export.rs` by subject, `paint_icon` into `icon/`, and
+`reload` into `load_index`/`apply_loaded`), so the list is empty since 2026-11-30.
 
 **Why crates and not only modules.** The layer map, the "core knows nothing about egui" rule and the
 "no second HTTP client" rule are checked today by matching text in `check.sh`; a crate boundary makes

@@ -1,6 +1,6 @@
 # Measure the module budget of one Rust file (AGENTS.md §3, ADR 0053).
 #
-#   awk -v file=src/app.rs -f budget.awk src/app.rs
+#   awk -v file=crates/photocat-ui/src/app.rs -f budget.awk crates/photocat-ui/src/app.rs
 #
 # Output, one record per line, tab separated:
 #   file  -   <production lines>

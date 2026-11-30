@@ -1,0 +1,135 @@
+//! Previews and frames: a scaled preview in the cache and a fast frame for the viewer.
+
+use anyhow::{Context, Result};
+use image::GenericImageView;
+use std::path::{Path, PathBuf};
+
+/// Save a scaled preview into the cache. Returns the preview file name relative to the cache.
+pub fn save_thumb(src: &Path, thumbs_dir: &Path, key: &str, max_side: u32) -> Result<String> {
+    let img = image::ImageReader::open(src)?
+        .with_guessed_format()?
+        .decode()
+        .with_context(|| format!("decoding {}", src.display()))?;
+    let (w, h) = img.dimensions();
+    let scale = (max_side as f32 / w.max(h) as f32).min(1.0);
+    let (nw, nh) = ((w as f32 * scale).round() as u32, (h as f32 * scale).round() as u32);
+    let small = img.resize_exact(nw.max(1), nh.max(1), image::imageops::FilterType::Triangle);
+    let sub = &key[..2.min(key.len())];
+    let dir = thumbs_dir.join(sub);
+    std::fs::create_dir_all(&dir)?;
+    let rel = format!("{sub}/{key}.jpg");
+    let path = thumbs_dir.join(&rel);
+    if !path.exists() {
+        small.to_rgb8().save_with_format(&path, image::ImageFormat::Jpeg)
+            .with_context(|| format!("writing the preview {}", path.display()))?;
+    }
+    Ok(rel)
+}
+
+pub fn thumb_path(thumbs_dir: &Path, rel: &str) -> PathBuf {
+    thumbs_dir.join(rel)
+}
+
+
+/// Decode a photo with the EXIF rotation applied: everything that looks for coordinates (faces,
+/// OCR) must see the frame the way a person does.
+pub fn load_oriented(src: &Path) -> Result<image::DynamicImage> {
+    use image::ImageDecoder;
+    let mut decoder = image::ImageReader::open(src)?
+        .with_guessed_format()?
+        .into_decoder()?;
+    let orientation = decoder.orientation()?;
+    let mut img = image::DynamicImage::from_decoder(decoder)?;
+    img.apply_orientation(orientation);
+    Ok(img)
+}
+
+/// A fast frame for the full-screen viewer: a JPEG is decoded downscaled straight away
+/// through libjpeg-turbo (Linux), the EXIF rotation is applied afterwards. Other formats
+/// and platforms go through `load_oriented` + `thumbnail`.
+pub fn fast_view(src: &Path, max_side: u32) -> Result<(usize, usize, Vec<u8>)> {
+    #[cfg(target_os = "linux")]
+    if let Ok(frame) = fast_jpeg(src, max_side) {
+        return Ok(frame);
+    }
+    let img = load_oriented(src)?.thumbnail(max_side, max_side).to_rgba8();
+    Ok((
+        img.width() as usize,
+        img.height() as usize,
+        img.into_raw(),
+    ))
+}
+
+/// TurboJPEG DCT scaling: for a 108 MP photo 1/4 gives 3008 px in ~0.5 s instead of a full
+/// decode of 12 032×9 024 and a later resize (~1.3 s).
+#[cfg(target_os = "linux")]
+fn fast_jpeg(src: &Path, max_side: u32) -> Result<(usize, usize, Vec<u8>)> {
+    use turbojpeg::{Decompressor, PixelFormat, ScalingFactor};
+    let data = std::fs::read(src)?;
+    let mut d = Decompressor::new()?;
+    let head = d.read_header(&data)?;
+    let long = head.width.max(head.height);
+    let target = max_side.max(64) as usize;
+    let factor = if long / 8 >= target {
+        ScalingFactor::new(1, 8)
+    } else if long / 4 >= target {
+        ScalingFactor::new(1, 4)
+    } else if long / 2 >= target {
+        ScalingFactor::new(1, 2)
+    } else {
+        ScalingFactor::ONE
+    };
+    d.set_scaling_factor(factor)?;
+    let scaled = head.scaled(factor);
+    let mut img = turbojpeg::Image {
+        pixels: vec![0u8; scaled.width * scaled.height * 4],
+        width: scaled.width,
+        pitch: scaled.width * 4,
+        height: scaled.height,
+        format: PixelFormat::RGBA,
+    };
+    d.decompress(&data, img.as_deref_mut())?;
+    let orientation = exif_orientation(src).unwrap_or(1);
+    Ok(orient_rgba(scaled.width, scaled.height, img.pixels, orientation))
+}
+
+/// The EXIF orientation without decoding pixels.
+pub fn exif_orientation(src: &Path) -> Option<u8> {
+    use std::io::BufReader;
+    let file = std::fs::File::open(src).ok()?;
+    let r = exif::Reader::new();
+    let exif = r.read_from_container(&mut BufReader::new(file)).ok()?;
+    exif.get_field(exif::Tag::Orientation, exif::In::PRIMARY)?
+        .value
+        .get_uint(0)
+        .map(|v| v as u8)
+}
+
+/// Apply the EXIF rotation to already decoded RGBA pixels.
+fn orient_rgba(w: usize, h: usize, data: Vec<u8>, orientation: u8) -> (usize, usize, Vec<u8>) {
+    if orientation <= 1 {
+        return (w, h, data);
+    }
+    let Some(img) = image::RgbaImage::from_raw(w as u32, h as u32, data) else {
+        return (w, h, Vec::new());
+    };
+    let out = match orientation {
+        2 => image::imageops::flip_horizontal(&img),
+        3 => image::imageops::rotate180(&img),
+        4 => image::imageops::flip_vertical(&img),
+        5 => {
+            let t = image::imageops::rotate90(&img);
+            image::imageops::flip_horizontal(&t)
+        }
+        6 => image::imageops::rotate90(&img),
+        7 => {
+            let t = image::imageops::rotate90(&img);
+            image::imageops::flip_vertical(&t)
+        }
+        8 => image::imageops::rotate270(&img),
+        _ => img,
+    };
+    let (w, h) = out.dimensions();
+    (w as usize, h as usize, out.into_raw())
+}
+

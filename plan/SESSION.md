@@ -21,15 +21,15 @@ The state: done, see `plan/STATUS.md`.
 
 | Step | File | The essence |
 |---|---|---|
-| 1 | `src/app.rs` | `Viewer`: a modal full screen, a background decode of 1920 px, ←/→, a slideshow, zoom, the OCR text, a return to the same view |
-| 2 | `src/app.rs` | a double click in `draw_cell`, the "Open full screen" button; a portioned decode of textures (8 per frame) and smooth scrolling |
-| 3 | `src/app.rs` | the right panel closes with "Hide"/"Details"; the calendar "Year/Month/Week" |
-| 4 | `src/app.rs`, `src/db.rs`, `src/faces.rs` | faces: a click leads to the day, "pick" on crops, a batch name, "Photo where everyone is together" |
-| 5 | `src/app.rs` | explanations at "keep", "Export the plan", "Compute tags"; the full OCR text |
-| 6 | `src/app.rs`, `src/db.rs` | folders: `settings.roots`, the built-in folder picker, indexing of several, removing from the index |
-| 7 | `src/db.rs`, `src/recycle.rs`, `Cargo.toml` | the trash: `trashed_at`, the "Trash" view, the OS trash on a confirmation |
-| 8 | `src/storage.rs`, `src/app.rs` | the used space, a cleanup of previews/faces, an index reset |
-| 9 | `src/embed.rs`, `src/db.rs`, `src/app.rs` | 14 CLIP hints, "Compute tags", own tags `user_tags` |
+| 1 | `crates/photocat-ui/src/app.rs` | `Viewer`: a modal full screen, a background decode of 1920 px, ←/→, a slideshow, zoom, the OCR text, a return to the same view |
+| 2 | `crates/photocat-ui/src/app.rs` | a double click in `draw_cell`, the "Open full screen" button; a portioned decode of textures (8 per frame) and smooth scrolling |
+| 3 | `crates/photocat-ui/src/app.rs` | the right panel closes with "Hide"/"Details"; the calendar "Year/Month/Week" |
+| 4 | `crates/photocat-ui/src/app.rs`, `crates/photocat-data/src/db/`, `crates/photocat-ml/src/faces/` | faces: a click leads to the day, "pick" on crops, a batch name, "Photo where everyone is together" |
+| 5 | `crates/photocat-ui/src/app.rs` | explanations at "keep", "Export the plan", "Compute tags"; the full OCR text |
+| 6 | `crates/photocat-ui/src/app.rs`, `crates/photocat-data/src/db/` | folders: `settings.roots`, the built-in folder picker, indexing of several, removing from the index |
+| 7 | `crates/photocat-data/src/db/`, `crates/photocat-data/src/recycle.rs`, `Cargo.toml` | the trash: `trashed_at`, the "Trash" view, the OS trash on a confirmation |
+| 8 | `crates/photocat-data/src/storage.rs`, `crates/photocat-ui/src/app.rs` | the used space, a cleanup of previews/faces, an index reset |
+| 9 | `crates/photocat-ml/src/embed/`, `crates/photocat-data/src/db/`, `crates/photocat-ui/src/app.rs` | 14 CLIP hints, "Compute tags", own tags `user_tags` |
 | 10 | `docs/`, `check.sh`, `AGENTS.md` | the UI rules, the schema, ADR 0025/0026, the exception for `storage.rs` |
 
 ## Acceptance criteria

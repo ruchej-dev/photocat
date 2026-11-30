@@ -52,23 +52,23 @@ checking the canonical path; it does not touch the archive or the models.
 
 ## Modules and crates
 
-Before M27 the program was one crate: `src/` was 52 104 lines in 17 files, and `app.rs` alone was
+Before M27 the program was one crate: `src/` (now `crates/`) was 52 104 lines in 17 files, and `app.rs` alone was
 28 895 — 18 381 of production and 10 514 of tests. A reader looking for the duplicates screen
 scrolled the whole file, and the layer map above was a `grep` in `check.sh` rather than something
 the compiler knows. M27 walked to the target of ADR 0055 in two moves — modules first (M27.2–M27.6),
 crates second (M27.7) — and every step kept the behaviour and the tests identical.
 
-**The crates (M27.7, done 2026-11-30).** `Cargo.toml` is a virtual manifest; the code lives in
-`crates/`. Eight crates, `crates/*/src` is 55 629 lines in 164 files:
+**The crates (M27.7, done 2026-11-30; the M27.8 splits included).** `Cargo.toml` is a virtual
+manifest; the code lives in `crates/`. Eight crates, `crates/*/src` is 56 181 lines in 181 files:
 
 | Crate | Holds | Lines | May depend on |
 |---|---|---|---|
-| `photocat-core` | `derive`, `tools`, `i18n`, `flags` | 4 583 | nothing of ours |
+| `photocat-core` | `derive`, `tools`, `i18n`, `flags` | 4 650 | nothing of ours |
 | `photocat-data` | `db`, `storage`, `recycle` | 5 113 | core |
-| `photocat-engine` | `index`, `dupes`, `organize`, `verify` | 4 625 | core, data |
+| `photocat-engine` | `index`, `dupes`, `organize`, `verify` | 4 682 | core, data |
 | `photocat-ml` | `embed`, `faces`, `ocr`, `eval` | 5 434 | core, data (`ort`, `tokenizers` live here alone) |
 | `photocat-player` | `player` | 1 857 | core (the `rff-*` decoders and `cpal` live here alone) |
-| `photocat-ui` | `ui/**` | 31 710 | every crate below, `egui`/`eframe` |
+| `photocat-ui` | `ui/**` | 32 138 | every crate below, `egui`/`eframe` |
 | `photocat-cli` | `cli/**` | 2 237 | every crate below, no `egui` |
 | `photocat` | `main.rs` | 70 | all |
 
@@ -87,21 +87,22 @@ changed; the only edits are the `use` paths, the `include_str!`/`include_bytes!`
 crates/
   photocat/src/main.rs   the dispatch match and nothing else
   photocat-cli/src/      lib.rs declares one module per subcommand, flags re-exported from core
-  photocat-core/src/     derive.rs, tools.rs, flags.rs, i18n/ (lang.rs, table.rs, terms/ with one
-                         file per area), lib.rs
+  photocat-core/src/     derive/ (hash.rs, exif.rs, preview.rs, video.rs, text.rs, vision.rs),
+                         tools.rs, flags.rs, i18n/ (lang.rs, table.rs, terms/ with one file
+                         per area), lib.rs
   photocat-data/src/     db/ (schema.rs with the CREATE/ALTER, SCHEMA_VERSION, init and open,
                          settings.rs, files.rs, albums.rs, tags.rs, faces.rs, progress.rs,
                          human.rs), storage.rs, recycle.rs
-  photocat-engine/src/   index.rs, dupes.rs, organize/ (plan.rs, apply.rs, export.rs),
-                         verify/ (compare.rs, manifest.rs)
+  photocat-engine/src/   index.rs, dupes.rs, organize/ (plan.rs, apply.rs, export/ with plan.rs,
+                         names.rs, apply.rs, cache.rs, cli.rs), verify/ (compare.rs, manifest.rs)
   photocat-ml/src/       embed/ (model.rs, download.rs, tags.rs, search.rs, kmeans.rs),
                          faces/ (detect.rs, align.rs, embed.rs, clusters.rs, matches.rs),
                          ocr.rs, eval.rs
   photocat-player/src/   player/ (demux.rs, decode.rs, audio.rs, present.rs)
-  photocat-ui/src/       lib.rs declares the modules; theme.rs, text.rs, icon.rs, buttons.rs,
-                         image.rs, widgets.rs, frame.rs, model.rs, app.rs (the struct `App`, `run`
-                         and the router) and tests/ (the frame harness in `mod.rs` and one file
-                         per screen)
+  photocat-ui/src/       lib.rs declares the modules; theme.rs, text.rs, icon/ (brush.rs, shell.rs,
+                         views.rs, files.rs, player.rs), buttons.rs, image.rs, widgets.rs,
+                         frame.rs, model.rs, app.rs (the struct `App`, `run` and the router) and
+                         tests/ (the frame harness in `mod.rs` and one file per screen)
                          shell/    top_strip, left_panel, ribbon, status_bar, selection, catalog,
                                    chips, years, tags, faces_block, model_block
                          screens/  grid, cards, album_cards; inspector, card_tags; viewer,
@@ -128,41 +129,44 @@ stripped before the braces are counted; the `#[cfg(test)] mod tests` block and e
 in `BUDGET_EXEMPT` with the line count they had when they were written down. The list only shrinks:
 an item that grows past its number fails the check, and so does an entry that is now under the budget
 — the `PENDING` mechanism `crates/photocat/tests/source_language.rs` uses. The rule is part of
-`AGENTS.md` §3. After M27.7 four items remain: `icon::paint_icon` (475), `library::reload` (282),
-`derive.rs` (776 production lines) and `organize/export.rs` (987).
+`AGENTS.md` §3. M27.8 split the last four offenders: `paint_icon` became `icon/` (a `Brush` with
+the primitives and four geometry groups), `library::reload` became `load_index` + `apply_loaded`,
+`derive.rs` became `derive/` by subject and `organize/export.rs` became `export/` by step. Since
+then `BUDGET_EXEMPT` is empty; an entry may be added only with the owner's agreement.
 
 **How it got there.** The measurements below are the record of each step of M27, from the 28 895-line
-`app.rs` of 2026-11-27 to the four files still over the budget today.
+`app.rs` of 2026-11-27 to the empty `BUDGET_EXEMPT` of M27.8.
 
 **Where M27.1 starts (measured 2026-11-28).** Production lines are those before the test module; an
 item is measured from its first line to its closing brace.
 
-| File | Production | Tests | Biggest item |
-|---|---|---|---|
-| `src/app.rs` | 18 381 | 10 514 | `impl App` 9 061; `impl eframe::App for App` 2 935 with `ui()` 2 933; `viewer_modal` 855; `file_card_content` 656 |
-| `src/db.rs` | 3 243 | 1 510 | `init` 271 |
-| `src/i18n.rs` | 2 352 | 242 | the table itself |
-| `src/embed.rs` | 1 928 | 458 | `impl Model` 257 |
-| `src/main.rs` | 1 847 | 332 | `main()` 1 177; `albums_cli` 294 |
-| `src/player.rs` | 1 594 | 214 | `present_loop` 173 |
-| `src/organize.rs` | 1 484 | 521 | `cli` 141 |
-| `src/faces.rs` | 1 249 | 364 | `run` 175 |
-| `src/verify.rs` | 1 104 | 324 | `verify_report` 109 |
-| `src/derive.rs` | 776 | 167 | `exif_meta` 49 |
-| the other seven | ≤ 572 each | | `src/eval.rs` 572, `src/tools.rs` 563, `src/dupes.rs` 539, `src/ocr.rs` 336, `src/index.rs` 321, `src/storage.rs` 143, `src/recycle.rs` 115 |
+| File (before M27) | Its crate home today | Production | Tests | Biggest item |
+|---|---|---|---|---|
+| `app.rs` | `crates/photocat-ui/src/app.rs` | 18 381 | 10 514 | `impl App` 9 061; `impl eframe::App for App` 2 935 with `ui()` 2 933; `viewer_modal` 855; `file_card_content` 656 |
+| `db.rs` | `crates/photocat-data/src/db/` | 3 243 | 1 510 | `init` 271 |
+| `i18n.rs` | `crates/photocat-core/src/i18n/` | 2 352 | 242 | the table itself |
+| `embed.rs` | `crates/photocat-ml/src/embed/` | 1 928 | 458 | `impl Model` 257 |
+| `main.rs` | `crates/photocat/src/main.rs` | 1 847 | 332 | `main()` 1 177; `albums_cli` 294 |
+| `player.rs` | `crates/photocat-player/src/player/` | 1 594 | 214 | `present_loop` 173 |
+| `organize.rs` | `crates/photocat-engine/src/organize/` | 1 484 | 521 | `cli` 141 |
+| `faces.rs` | `crates/photocat-ml/src/faces/` | 1 249 | 364 | `run` 175 |
+| `verify.rs` | `crates/photocat-engine/src/verify/` | 1 104 | 324 | `verify_report` 109 |
+| `derive.rs` | `crates/photocat-core/src/derive/` | 776 | 167 | `exif_meta` 49 |
+| the other seven | `crates/photocat-ml/src/eval.rs`, `crates/photocat-core/src/tools.rs`, `crates/photocat-engine/src/dupes.rs`, `crates/photocat-ml/src/ocr.rs`, `crates/photocat-engine/src/index.rs`, `crates/photocat-data/src/storage.rs`, `crates/photocat-data/src/recycle.rs` | ≤ 572 each | | the biggest is `eval.rs` at 572 |
 
 Twenty-five items are over the budget on this date and are written into `BUDGET_EXEMPT`: ten files,
-two `impl` blocks and thirteen functions. All but `src/derive.rs` (776 lines) belong to a move that
-M27.2–M27.6 already plans; `derive.rs` needs a split of its own. The list must be empty by M27.8.
+two `impl` blocks and thirteen functions. All but `derive.rs` (776 lines, now
+`crates/photocat-core/src/derive/`) belong to a move that M27.2–M27.6 already plans; `derive.rs`
+needed a split of its own. The list is empty since M27.8.
 
-**After M27.2 (2026-11-28).** `src/main.rs` is **85 lines**: the flag parser's home, the dispatch
-`match` and nothing else. The subcommands live in `src/cli/` — one file per command, `report.rs` for
+**After M27.2 (2026-11-28).** `crates/photocat/src/main.rs` is **85 lines**: the flag parser's home, the dispatch
+`match` and nothing else. The subcommands live in `crates/photocat-cli/src/` — one file per command, `report.rs` for
 the shared progress line, spinner and short version — and the biggest of them is `albums.rs` at 376
-lines with every function under 200. `check.sh` now walks `src/` recursively and treats the whole
+lines with every function under 200. `check.sh` walks every crate's `src/` recursively and treats the whole
 folder as the `cli` layer, so the files under it are held to the same rule. `BUDGET_EXEMPT` is down
 to 22 items: the nine files still to move, two `impl` blocks and eleven functions.
 
-**After M27.3 (2026-11-28).** `src/db.rs` is a folder of eight subject files. `schema.rs` is the only
+**After M27.3 (2026-11-28).** `crates/photocat-data/src/db/` is a folder of eight subject files. `schema.rs` is the only
 place the DDL, `SCHEMA_VERSION`, `open` and `init` live; `settings.rs`, `files.rs`, `albums.rs`,
 `tags.rs`, `faces.rs`, `progress.rs` and `human.rs` hold the queries of their table; `mod.rs` holds
 the module list and the re-exports only. `init` was 271 lines and is now `create_tables` (183) plus
@@ -172,22 +176,21 @@ and after, and the real DB keeps its sha256, mtime, size and `user_version = 10`
 runs. `BUDGET_EXEMPT` is down to 20 items: the eight files still to move, two `impl` blocks and ten
 functions.
 
-**After M27.4 (2026-11-28).** The 2 352-line `src/i18n.rs` is now a folder: `lang.rs` keeps the mechanism (`Lang`,
+**After M27.4 (2026-11-28).** The 2 352-line `i18n.rs` is now `crates/photocat-core/src/i18n/`, a folder: `lang.rs` keeps the mechanism (`Lang`,
 `t`, `fill`, `count`, the month, weekday and plural words), `table.rs` the ordered list of the ten
 area tables, and `terms/` one file per screen area — `shell`, `grid`, `inspector`, `dupes`, `faces`,
 `albums`, `calendar`, `settings`, `reports`, `dialogs`. `pairs()` flattens the areas once, so `t()`
 still does one lookup; the 1 966 lines of the table are byte-identical after the move (1 201
 pairs), and the headless frame tests of the viewer, the card and the settings dialog pass unchanged.
-The biggest file is `terms/reports.rs` at 603 lines. `check.sh` treats every file under `src/i18n/`
+The biggest file is `terms/reports.rs` at 603 lines. `check.sh` treats every file under `crates/photocat-core/src/i18n/`
 as the `i18n` layer; `BUDGET_EXEMPT` is down to 19 items: the seven files still to move, two `impl`
 blocks and ten functions.
 
-**After M27.5, partly (2026-11-28).** `src/organize.rs` is `organize/` — `plan.rs` (312 lines),
-`apply.rs` (53), `export.rs` (987), `mod.rs` (167) — `src/verify.rs` is `verify/` — `compare.rs`
-(451), `manifest.rs` (550), `mod.rs` (130) — and `src/player.rs` is `player/` — `demux.rs` (131),
-`decode.rs` (409), `audio.rs` (386), `present.rs` (293), `mod.rs` (418) — `src/embed.rs` is
-`embed/` — `model.rs` (697), `download.rs` (333), `tags.rs` (676), `search.rs` (72), `kmeans.rs`
-(187), `mod.rs` (23) — and `src/faces.rs` is `faces/` — `detect.rs` (134), `align.rs` (87),
+**After M27.5, partly (2026-11-28).** `organize.rs` is now `crates/photocat-engine/src/organize/` — `plan.rs` (312 lines),
+`apply.rs` (53), `export.rs` (987), `mod.rs` (167) — `verify.rs` is now `crates/photocat-engine/src/verify/` — `compare.rs`
+(451), `manifest.rs` (550), `mod.rs` (130) — and `player.rs` is now `crates/photocat-player/src/player/` — `demux.rs` (131),
+`decode.rs` (409), `audio.rs` (386), `present.rs` (293), `mod.rs` (418) — `embed.rs` is now `crates/photocat-ml/src/embed/` — `model.rs` (697), `download.rs` (333), `tags.rs` (676), `search.rs` (72), `kmeans.rs`
+(187), `mod.rs` (23) — and `faces.rs` is now `crates/photocat-ml/src/faces/` — `detect.rs` (134), `align.rs` (87),
 `embed.rs` (168), `clusters.rs` (479), `matches.rs` (296), `mod.rs` (145). The public surface did
 not change: `organize::cli`, `organize::export_cli`, `verify::cli`, `verify::manifest_cli`,
 `player::Player`, `player::cli` and every `embed::` and `faces::` name are re-exports, and no call
@@ -200,7 +203,7 @@ assigned afresh) stay the same. `check.sh` maps the folders to their layers; `BU
 down to 15 items: the two files still to move (`app.rs`, `derive.rs`), two `impl` blocks, ten
 functions and `organize/export.rs` (987). M27.5 is closed; `app.rs` is next (M27.6).
 
-**After M27.6, step 1 (2026-11-29).** `src/app.rs` is `src/ui/app.rs`, and the first of the six
+**After M27.6, step 1 (2026-11-29).** The single `app.rs` moved into the UI crate (`crates/photocat-ui/src/app.rs`), and the first of the six
 moves took out everything a screen composes from: `theme.rs` (300 lines) holds the palette, the
 radii, the scroll profile and `apply_theme`; `text.rs` (67) the mono numbers, the caps headings and
 the width measuring; `icon.rs` (694) the drawn `Icon` enum, `paint_icon` (475), the play overlay and
@@ -209,13 +212,13 @@ texture cache lookup and the fitted/filling preview; `widgets.rs` (608) the chip
 dialog frame; `frame.rs` (211) the layout metrics, `PickClick` and `Cells`. `app.rs` is **16 397**
 production lines, from 18 384, and 26 950 in total, from 28 644. The plan named five files; the move
 adds `buttons.rs` and `image.rs`, because the icons, the buttons and the preview code did not fit
-one 700-line file without a new budget exemption. `check.sh` maps `src/ui/` to the `ui` layer and
+one 700-line file without a new budget exemption. `check.sh` maps `crates/photocat-ui/src/` to the `ui` layer and
 the egui rule now names the folder instead of `app.rs`; `BUDGET_EXEMPT` stays at 15 — `paint_icon`
 moved with its 475 lines to `icon.rs`, and the `app.rs` ceiling fell to 16 397. The window is
 identical: the frame tests pass without edits, `cargo test` 367 + 3, clippy clean, `check.sh` 129 /
 0, `rust-analyzer diagnostics` 0 errors. Step 1 of six; the shell is next.
 
-**After M27.6, step 2 (2026-11-29).** The shell of the window is `src/ui/shell/`: `top_strip.rs`
+**After M27.6, step 2 (2026-11-29).** The shell of the window is `crates/photocat-ui/src/shell/`: `top_strip.rs`
 (490 lines) holds the mark and the search well, the "Tiles" pill, the pass rows and the verify
 banner; `catalog.rs` (435) the catalog pill, its menu, the scope and the storage actions;
 `left_panel.rs` (280) the map of the application; `ribbon.rs` (277) the measured title/controls row
@@ -231,7 +234,7 @@ pass without edits and the 192 `#[test]` functions are untouched. `cargo test` 3
 clean, `check.sh` 152 / 0, `rust-analyzer diagnostics` 0 errors. Step 2 of six; the grid and the
 cards were next.
 
-**After M27.6, step 3 (2026-11-29).** The grid and the cells are `src/ui/screens/`: `grid.rs` (282
+**After M27.6, step 3 (2026-11-29).** The grid and the cells are `crates/photocat-ui/src/screens/`: `grid.rs` (282
 lines) holds `draw_files` and the three cell views — `draw_tiles`, `draw_flow` and `draw_list` —
 with `frame_aspect`, `row_fit`, the three list metrics and `caption_date`; `cards.rs` (556) the file
 tile `draw_cell` with `caption_name`, and the face tile `FaceCells`, `FaceTile` and `draw_face_cell`;
@@ -248,12 +251,12 @@ pass without edits and the 192 `#[test]` functions are untouched. `cargo test` 3
 clean, `check.sh` 158 / 0, `rust-analyzer diagnostics` 0 errors. Step 3 of six; the inspector and
 the viewer are next.
 
-**After M27.6, step 4a (2026-11-29).** The inspector is `src/ui/screens/inspector.rs` (551 lines):
+**After M27.6, step 4a (2026-11-29).** The inspector is `crates/photocat-ui/src/screens/inspector.rs` (551 lines):
 `details_panel` (45) with the 44 px band and the "×", `file_card` (5), `file_card_content` (33) as
 the one entry, `card_preview` (85: the 4:3 well, the fitted snapshot and the corner badge),
 `card_identity` (162: the name and the size, the path, the actions, the shooting parameters and the
 checksum), `card_albums` (68) and `card_text` (72) with the OCR block and `highlight_job` (40). The
-tag blocks are `src/ui/screens/card_tags.rs` (278): `card_ai_tags` (155) with the confidence, the
+tag blocks are `crates/photocat-ui/src/screens/card_tags.rs` (278): `card_ai_tags` (155) with the confidence, the
 chips and the hidden ones, and `card_own_tags` (103) with the framed field. The 656-line
 `file_card_content` is five functions now, each under the 200-line budget, so its `BUDGET_EXEMPT`
 entry is gone and the list falls 15 → 14; `date_source` and `LOCATION_HINT` are `pub(super)` and
@@ -263,7 +266,7 @@ entry is gone and the list falls 15 → 14; `date_source` and `LOCATION_HINT` ar
 edits and the 192 `#[test]` functions are untouched. `cargo test` 367 + 3, clippy clean, `check.sh`
 163 / 0, `rust-analyzer diagnostics` 0 errors. Step 4a of step 4; the viewer is next.
 
-**After M27.6, step 4b (2026-11-29).** The viewer is five files in `src/ui/screens/`: `viewer.rs`
+**After M27.6, step 4b (2026-11-29).** The viewer is five files in `crates/photocat-ui/src/screens/`: `viewer.rs`
 (606) holds the list for paging (`viewer_ids`), `open_viewer`, `viewer_step`, `viewer_goto`,
 `face_focus_for`, `set_series`, `viewer_series`, the orchestrator `viewer_modal` (158),
 `viewer_advance` (37) and `viewer_apply` (115), with the four per-frame records `ViewerActions`,
@@ -529,7 +532,7 @@ under `sha256[..24]` as the photos. An `ffmpeg`/`ffprobe` error is soft: the row
 without a preview and the `errors` counter grows. The console window is suppressed on Windows
 (`CREATE_NO_WINDOW`), on Unix it is a plain `Command`.
 
-**Video playback.** Since M14 a video plays in the built-in player (`src/player/`, ADR 0030): the
+**Video playback.** Since M14 a video plays in the built-in player (`crates/photocat-player/src/player/`, ADR 0030): the
 frame is drawn in the app window, the sound goes through `cpal`. External programs are no longer
 needed for viewing. A file the player cannot handle (a codec out of scope, a broken container) is
 refused honestly: nothing is started, the viewer shows the reason and offers `ffplay` / the system
@@ -770,7 +773,7 @@ numbers are in ADR 0043 and `plan/STATUS.md` § M15.6 tail.
 ## Labelled check of the tags (M15.7)
 
 Tags are hints, so the only honest way to tell whether a change helped is a sample labelled by a
-human and scored by code. `src/eval.rs` (L2: `db`, `embed`, the `image` crate) does the mechanical
+human and scored by code. `crates/photocat-ml/src/eval.rs` (L2: `db`, `embed`, the `image` crate) does the mechanical
 half:
 
 ```bash
@@ -928,17 +931,17 @@ not with a different labelled set.
 | 2026-11-24 | each of the three variants, the same DB | process-level `search "документ"` | 2.8–4.6 s int8, 4.2–5.1 s int8+fp16 text, 3.9–4.0 s fp16 — dominated by the sha256 of the weight files and the ONNX session load; the query itself is milliseconds |
 | 2026-11-24 | a copy of the real DB, 2232 files, 1240×840 headless frames (M22.2b) | 160 frames of continuous scrolling over the grid: 80 wheel notches and a 80-frame trackpad gesture with the coast (release, `PHOTOCAT_BENCH_DB=<db> cargo test --release -- --ignored grid_scroll_measurement`) | p50 6.4–6.7 ms (149–157 fps), p95 6.6–6.9 ms (145–152 fps), p99 6.7–7.4 ms over six runs — layout, culling and preview decoding stay far below the 16.7 ms of 60 fps; a wheel notch is 280 px (a third of the window), a short trackpad flick coasts 274 px in 81 frames |
 | 2026-11-25 | the real DB, 2232 files, 1240×840 headless frames (M22.4) | one wheel notch over the grouped grid, then 24 frames (`PHOTOCAT_BENCH_DB=<db> cargo test --release -- --ignored sticky_heading_measurement`) | the group heading "октябрь 2026" is drawn at y 132 on the first screen and at y 132 after the notch — pinned at the top edge of the grid area (the owner's settings keep "Flat", so the bench switches to "By months" itself) |
-| 2026-11-25 | the same DB, the code with the pinned heading | the 160-frame scrolling measurement of 2026-11-24, six runs (`… --ignored grid_scroll_measurement`) | p50 6.9–7.0 ms (142–148 fps), p95 8.9–9.6 ms, p99 11.2–13.7 ms; the same DB on the code before the change (a stash of `src/app.rs`) gave p50 6.77 ms, p95 9.75 ms, p99 12.24 ms — one rect and one text row per frame stay below the noise |
+| 2026-11-25 | the same DB, the code with the pinned heading | the 160-frame scrolling measurement of 2026-11-24, six runs (`… --ignored grid_scroll_measurement`) | p50 6.9–7.0 ms (142–148 fps), p95 8.9–9.6 ms, p99 11.2–13.7 ms; the same DB on the code before the change (a stash of `crates/photocat-ui/src/app.rs`) gave p50 6.77 ms, p95 9.75 ms, p99 12.24 ms — one rect and one text row per frame stay below the noise |
 | 2026-11-25 | the real DB, 2232 files, 1240×840 headless frames (M22.5) | 16 frames in the calendar's year layer, then 16 in the month layer (`PHOTOCAT_BENCH_DB=<db> cargo test --release -- --ignored calendar_measurement`) | year layer p50 5.56 ms (180 fps), p95 5.65 ms, p99 5.65 ms; month layer p50 5.85–5.90 ms (169–171 fps), p95 6.26–7.39 ms — twelve covers, 31 day cells and the preview budget stay inside a 60 fps frame; the whole year layer fits a 1240×840 window (December's card at y 442) |
 | 2026-11-25 | a copy of the real DB, 2232 files, 1240×840 headless frames (M22.6) | an album with eight sub-album cards over real previews, 16 frames of the Albums view (`PHOTOCAT_BENCH_DB=<db> cargo test --release -- --ignored albums_measurement`) | p50 6.94–7.51 ms (133–144 fps), p95 7.18–7.99 ms over four runs — eight covers and the snapshot grid stay inside a 60 fps frame; the cards end above the grid and three snapshot tiles are drawn under them, so the card area never eats the album's files |
 | 2026-11-25 | the real DB, 2232 files, 1240×840 headless frames (M22.7) | the full screen on the day with most snapshots (2019-12-17: 16 in the series strip), one face on the frame, 16 frames with the inspector off and 16 with it on (`PHOTOCAT_BENCH_DB=<db> cargo test --release -- --ignored viewer_measurement`) | over four runs without the inspector p50 6.91–8.65 ms (116–145 fps), p95 7.73–10.45 ms; with the inspector p50 6.89–7.89 ms (127–145 fps), p95 9.47–11.46 ms — the header, the tools row, the frame, the face chips, sixteen 64×48 strip thumbnails and (with the inspector) the whole file card stay inside a 60 fps frame; the first version computed the series on every frame and cost p50 9.66 ms, so the series is computed on a file change now |
 | 2026-11-25 | the real DB, 2232 files, 1240×840 headless frames (M22.8) | the settings dialog on its seven sections, 16 frames each after three warm-up frames (`PHOTOCAT_BENCH_DB=<db> cargo test --release -- --ignored settings_measurement`) | p50 6.89–8.01 ms (125–145 fps), p95 ≤ 8.13 ms — the tag dictionary is the heaviest pane; the section list's caps line stands at y 168 and all seven rows fit the 620 px dialog. The grid pass of M22.2b repeats after the icons over four runs: p50 6.73–6.84 ms (146–149 fps), p95 ≤ 7.18 ms over 160 frames against the 6.4–6.7 ms of the code before them (one run on a busy machine: p95 8.50 ms) |
 | 2026-11-25 | the real DB, 2232 files, 52 duplicate groups, 2498 faces, 1240×840 headless frames (M22.9) | 40 frames of each screen without a mock-up (`PHOTOCAT_BENCH_DB=<db> cargo test --release -- --ignored screens_without_a_mock_up_measurement`) | duplicates p50 5.61–5.71 ms (175–178 fps), p95 ≤ 7.21 ms; faces p50 8.07–8.49 ms (118–124 fps), p95 ≤ 10.63 ms — the heaviest of the four, every face tile decodes its crop within the 8-per-frame budget; trash p50 5.08–5.13 ms (195–197 fps), p95 ≤ 6.96 ms; integrity p50 4.77 ms (210 fps), p95 ≤ 7.29 ms — the four screens stay far below the 16.7 ms of a 60 fps frame |
 | 2026-11-25 | a copy of the real DB, 2232 files, an album with 500 files, 1240×840 headless frames (M22.10) | each dialog of the window, 16 frames after four warm-up frames (`PHOTOCAT_BENCH_DB=<a copy of the DB> cargo test --release -- --ignored dialogs_measurement`) | folder list p50 0.03 ms, p95 0.04 ms (the counted roots are cached: they cost 0.84 ms per frame before); picker p50 0.08 ms; storage 0.02 ms; album delete 0.02 ms; export with a 500-line plan p50 0.18 ms, p95 0.32 ms; trash 0.02 ms; settings p50 0.06 ms, p95 0.08 ms — a dialog costs a fraction of the 16.7 ms of a 60 fps frame, and the plan text is laid out once and comes from the galley cache afterwards |
-| 2026-11-25 | both palettes of `app::Theme` (M22.11) | `cargo test both_themes_pass_the_contrast_ratio` — the WCAG 2.1 ratio of every pair the screens paint; `every_screen_paints_only_the_tokens_of_its_theme` renders the grid, the four calendar layers, the albums and the full screen in both palettes | the light accent `#d97706` read 2.91:1 on the panel and 2.86:1 on the selection fill, now `#b45309` 4.58:1 and 4.51:1 (5.02:1 on the card, white on it 5.02:1); the dark danger word `#ef4444` was 4.34:1 on the card, now `#f45c5c` 5.07:1, the light one `#dc2626` 4.41:1 on the panel, now `#ba1a1a` 5.90:1; `text_med` 6.15–8.32:1, `text_dim` 3.63–4.88:1 on every ground, `accent_soft` composited for dark (amber 15 % over the card) 4.59:1 under the accent; the active navigation row moved from the `field` tone to the `card` one (accent 4.07:1 → 5.02:1 in light); on the real DB of 2232 files the four screens without a mock-up cost the same in the light palette as in the dark one — p50 duplicates 5.93 vs 5.72 ms, faces 8.46 vs 8.41, trash 5.25 vs 5.23, integrity 4.88 vs 4.90 (40 frames each, `--ignored screens_without_a_mock_up_measurement`), and no word, fill or line fell off either palette on real previews, tags and faces; `cargo test` 278 passed, `clippy` clean, `check.sh` 55 checks |
+| 2026-11-25 | both palettes of `ui/theme.rs::Theme` (M22.11) | `cargo test both_themes_pass_the_contrast_ratio` — the WCAG 2.1 ratio of every pair the screens paint; `every_screen_paints_only_the_tokens_of_its_theme` renders the grid, the four calendar layers, the albums and the full screen in both palettes | the light accent `#d97706` read 2.91:1 on the panel and 2.86:1 on the selection fill, now `#b45309` 4.58:1 and 4.51:1 (5.02:1 on the card, white on it 5.02:1); the dark danger word `#ef4444` was 4.34:1 on the card, now `#f45c5c` 5.07:1, the light one `#dc2626` 4.41:1 on the panel, now `#ba1a1a` 5.90:1; `text_med` 6.15–8.32:1, `text_dim` 3.63–4.88:1 on every ground, `accent_soft` composited for dark (amber 15 % over the card) 4.59:1 under the accent; the active navigation row moved from the `field` tone to the `card` one (accent 4.07:1 → 5.02:1 in light); on the real DB of 2232 files the four screens without a mock-up cost the same in the light palette as in the dark one — p50 duplicates 5.93 vs 5.72 ms, faces 8.46 vs 8.41, trash 5.25 vs 5.23, integrity 4.88 vs 4.90 (40 frames each, `--ignored screens_without_a_mock_up_measurement`), and no word, fill or line fell off either palette on real previews, tags and faces; `cargo test` 278 passed, `clippy` clean, `check.sh` 55 checks |
 | 2026-11-25 | the real DB, 2232 files, headless frames at 1240×840 and 1691×1021 (M22.12) | the whole window with a selected file; every painted rectangle (`cargo test --release the_file_card_fits_the_right_panel`, plus a temporary helper for the two sizes) | the farthest right edge is 1240.0 in a 1240 px window and 1691.0 in a 1691 px one — nothing is painted outside the window; on the code before the fix the panel's frame reached 1253.5 at 1240 (13.5 px outside), because the own-tag row (a fixed 150 px field plus the word button) was wider than the 263 px card and egui widened the 280 px panel to fit it |
 
-| 2026-11-24 | `src/` — 17 modules, 205 Russian message strings in ten of them (M23.5) | `cargo test --test source_language` after the conversion | 0 Russian messages left in test code; both probes fail the new check — an `assert!(…, "…")` message and an `expect("…")` text — while the compared data (`assert_eq!(t(Lang::Ru, "Settings"), "Настройки")`) passes; `cargo test` 236 + 3 passed, `clippy` clean |
+| 2026-11-24 | the old one-crate `src/` (now `crates/`) — 17 modules, 205 Russian message strings in ten of them (M23.5) | `cargo test --test source_language` after the conversion | 0 Russian messages left in test code; both probes fail the new check — an `assert!(…, "…")` message and an `expect("…")` text — while the compared data (`assert_eq!(t(Lang::Ru, "Settings"), "Настройки")`) passes; `cargo test` 236 + 3 passed, `clippy` clean |
 | 2026-11-24 | 2230 files, 21.2 GiB (`Фотографии с телефона`), a `/tmp` bench DB | `index --jobs 16`, release, after the English conversion (M23.6) | 67.7 s, 1 error (the known broken JPEG), DB 1.4 MB, 2229 previews 28.1 MiB (24.4 photos + 3.8 video covers) |
 | 2026-11-24 | the same corpus and DB | repeated `index --jobs 16` | 0.029 s, 2229 unchanged, the broken JPEG read again |
 | 2026-11-24 | the same DB, 2230 files | `stats` under `lang=en` and `lang=ru` | the same numbers in both: 2230 files, 21.2 GiB, 258 videos, 3:19:46 in total, 1 without a dHash, 0 without a date; only the labels and the units differ (`КиБ`/`KiB`) |
@@ -977,6 +980,8 @@ not with a different labelled set.
 | 2026-11-27 | this machine with `PATH` pointing at an empty folder — no `ffmpeg`, `ffprobe`, `tesseract` — a fresh cache (M24.3) | `doctor`, `index` of 5 photos + 2 videos, `ocr --dry-run`, `ocr`, `models download --id clip-vit-b32-en --yes`, the GUI | `doctor` names every program "не работает … No such file or directory" and what is lost; the index takes **0.2 s**, 7/7 rows, 2 errors ("видео без превью … running ffprobe …"), the videos without dHash and duration, the photos intact; `ocr --dry-run` names tesseract as not found and `ocr` refuses with the message; **148.6 MiB** of the English CLIP model downloaded with no program at all (the in-process client, ADR 0047); the window opens with the warning mark, the grid, "Без превью · 2" and the People block's disabled download with its consent line; `photocat stats \| head -2` used to panic with "failed printing to stdout: Broken pipe (os error 32)" and exits 0 now |
 | 2026-11-27 | a copy of the real DB, 2234 files, 2498 faces in 621 groups, 6 named people (Лиза 72, Настя 252, Ника 163, Федя 59, Саша 70, Ярослав 362) (M26.16/M26.17) | `faces --dry-run` at `face_match` 0.50 and 0.40, then `faces --recluster` and `faces --quarantine` on the copy, release | at 0.50 nothing is proposed (the closest free face is 0.448); at 0.40 the plan proposes **23 faces to 5 named people**, 1 left for a small lead and 1493 farther, in **82 ms** of wall clock; `faces --recluster` rewrites the same 23 proposals in **0.545 s** (621 groups, 9 pinned) and moves no face; `faces --quarantine` lists them with the person and the cosine, `faces confirm --id N` joins one and pins it, and the next dry run offers 22 |
 | 2026-11-27 | 1240×840 headless frames, a People page with one named group (M26.16) | the position of the open group's first row on the page (`cargo test the_people_page_keeps_its_thresholds_behind_one_switch`) | the settings block is three lines and one row of actions: with the thresholds closed the group's name field stands at **y 255.5** (the group heading at 223), with them open at 379.5 — the three sliders cost 124 px **only** while "Tuning" is pressed, and the switch itself carries `0.45 / 0.50 / 0.03`; the plan line under the sliders is a background dry run and never a per-frame computation |
+| 2026-11-30 | the repository after M27.8 (8 crates, 181 files under `crates/*/src`) | `cargo clean` then `cargo build --release`; `touch crates/photocat-ui/src/screens/grid.rs` then `cargo build --release`; `cargo test` cold and warm; `cargo test --test source_language`; `bash .pi/skills/enforce-architecture/scripts/check.sh`; `budget.awk` over every file | **52 104 lines in 17 files → 56 181 lines in 181 files** (an average file 3 065 → 310 lines; production 39 878, test code and comments/strings excluded), the biggest production file `crates/photocat-ml/src/embed/model.rs` at **697** lines, from the 28 895-line `app.rs`; `cargo build --release` **3 min 47 s** from scratch (226 s) and **8.8 s** incremental; `cargo test` **6 min 07 s** cold (367 s) and **7.4 s** warm, **370 passed, 18 ignored**; `cargo test --test source_language` 3 checks; `check.sh` **47 checks, 0 violations**, `BUDGET_EXEMPT` empty |
+
 Rule: numbers without a corpus and a date do not enter the table.
 
 ## Long passes: cancel and resume
@@ -994,7 +999,7 @@ not take all cores and the window does not stutter.
 The app is one Rust binary; everything that needs a C stack runs as a process (ADR 0019). The path
 to each program is a setting (ADR 0020): an empty field means a `PATH` lookup, a non-empty one means
 starting that file. The lookup, the launch and the Windows console suppression live in
-`src/tools.rs`: `derive` asks for `Tool::Ffmpeg`/`Tool::Tesseract`, not for a name as a string. The
+`crates/photocat-core/src/tools.rs`: `derive` asks for `Tool::Ffmpeg`/`Tool::Tesseract`, not for a name as a string. The
 weight downloader needs no program: it is an HTTPS client inside the binary (ADR 0047).
 
 | Program | Module it works for | Setting | Without it |

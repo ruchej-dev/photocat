@@ -25,8 +25,8 @@ with no network shows the structure but not the final look. The `screen.png` fil
 | `photocat_4/` | an older shell: top navigation, a settings dialog with autostart, GPU and backup | refused — see `plan/M22-ui-spec.md` §5 |
 
 **The icons.** The mock-ups are Material Symbols throughout; photocat adopts the *choices* — which
-sign stands for which action — and draws every glyph as geometry in `src/app.rs` (`app::Icon`,
-`app::paint_icon`). No font and no image file is taken from this set, so the binary does not grow
+sign stands for which action — and draws every glyph as geometry in `crates/photocat-ui/src/app.rs` (`ui/icon/mod.rs::Icon`,
+`ui/icon/mod.rs::paint_icon`). No font and no image file is taken from this set, so the binary does not grow
 (ADR 0048, M22.8).
 
 **Do not "fix" the mock-ups.** They are the owner's design, kept as exported; the difference between

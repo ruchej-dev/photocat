@@ -44,7 +44,7 @@ cannot be changed alone, and what is checked by eye. The sections "Layout", "Int
 in a second" are requirements for the interface; what the code does not do yet is in § Debt against
 the interface rules at the end of the file.
 
-- **Two themes, one token palette** (M22, ADR 0044). `app::Theme` is the only source of colour:
+- **Two themes, one token palette** (M22, ADR 0044). `ui/theme.rs::Theme` is the only source of colour:
   `DARK` (the main one) and `LIGHT`; `settings.theme` is `dark | light | system`, `system` follows the
   OS and is re-read every frame. `apply_theme` fills `egui::Visuals` from the tokens and sets the
   shape: step `8×6`, button padding `10×4`, minimum target `32×26`, nesting indent 16, slider 120 px,
@@ -116,13 +116,13 @@ the interface rules at the end of the file.
   the OS trash.
 - **Readable text** is the `text_med`/`text_dim` tier of the theme: the caption under a tile
   `text_dim`, the word "spare" `text`, text on a dimmed frame `gray(235)` (a photograph, not a
-  theme). Contrast is checked in both themes by `app::tests::both_themes_pass_the_contrast_ratio`
+  theme). Contrast is checked in both themes by `ui::tests::theme::both_themes_pass_the_contrast_ratio`
   (M22.11): body text and the accent words ≥ 4.5:1 on `canvas`/`panel`/`card` and on the selection
   fill, dim hints ≥ 3.0:1, the danger word ≥ 4.5:1. A token that fails is changed, not the rule —
   that is why the light accent is the design system's `amber-focus` `#b45309`, not the drawn
   screen's `#d97706` (2.91:1 on the panel). The accent on the `field` tone is not a pair the
   screens paint (an idle chip and a disabled row carry `text_med`/`text_dim`), so it is not claimed.
-- **The window is looked at in both themes** (M22.11): `app::tests::every_screen_paints_only_the_
+- **The window is looked at in both themes** (M22.11): `ui::tests::theme::every_screen_paints_only_the_
   tokens_of_its_theme` renders the grid, the four calendar layers, the albums and the full screen in
   dark and in light and fails on a word, fill or line that is not a token of the palette in use; the
   four screens without a mock-up and all nine dialogs do the same in their own tests.
@@ -182,7 +182,7 @@ the interface rules at the end of the file.
 - **A narrow window keeps the layout** (M26.6; the window cannot be made smaller than 700×600 —
   `with_min_inner_size`, the size the test uses). Nothing is
   painted outside the window, no two words overlap and no two interactive targets overlap —
-  `app::tests::the_layout_survives_a_narrow_window` renders 700×600, 900×700, 1100×800, 1240×840,
+  `ui::tests::layout::the_layout_survives_a_narrow_window` renders 700×600, 900×700, 1100×800, 1240×840,
   1691×1021 and 2539×1000 in both languages, over the seven screens, and fails on a word or a button
   outside the window, on two of them that overlap, and on a dialog wider than the window minus 48 px.
   The breakpoints are **measured, not spelled as one number**, because the Russian column is longer:
@@ -244,7 +244,7 @@ the interface rules at the end of the file.
   card past the 280 px.
   egui widens a panel to fit an overflowing row and remembers the wider size, so the defect outlives
   the file that caused it: the card is shifted right and clipped on both sides, and the canvas of the
-  central panel paints over its left margin. `app::tests::the_file_card_fits_the_right_panel` draws
+  central panel paints over its left margin. `ui::tests::inspector::the_file_card_fits_the_right_panel` draws
   the whole window at 1240×840 with a file selected and fails on any painted rectangle outside the
   window or on a title that left the panel's left edge.
 - **Forms:** input fields 380–420 px, long paths 520 px, a line no longer than 80 characters.
@@ -259,7 +259,7 @@ the interface rules at the end of the file.
 - **Forbidden:** shadows, gradients, radii beyond the 4/6/8 scale, emoji icons (except "▶"), an
   icon without a label as the only path, skeletons and full-screen spinners.
 - **Icons (M22.8, M22.13).** The set is the mock-up's Material Symbols by name, drawn as geometry
-  by `app::paint_icon` — no icon font, no image file, the binary does not grow (ADR 0048). Every
+  by `ui/icon/mod.rs::paint_icon` — no icon font, no image file, the binary does not grow (ADR 0048). Every
   action button is one `WordButton`: the icon 14 px (12 px in a compact row), a 1.5 px stroke, the
   colour of its word, 6 px before the word. The word always stays: an icon is never the only path.
   Navigation rows (`All files`, `Albums`, `Calendar`, `People`, `Duplicates & series`, `Integrity`,
@@ -270,7 +270,7 @@ the interface rules at the end of the file.
   glyph stands before the name as its mark. The colour
   comes from the theme, so both themes and the disabled state need no second drawing.
 - **Where a button keeps its word alone.** A few kinds of target are too small or too special for
-  an icon, and each is checked by `every_button_of_the_window_has_an_icon` in `src/app.rs`:
+  an icon, and each is checked by `every_button_of_the_window_has_an_icon` in `crates/photocat-ui/src/tests/icons.rs`:
   the per-tile action placed into a fixed 20 px rect (`keep`), the
   "×" of a filter chip (it is part of the chip), the collapse triangle of the album tree, the
   "×" that removes a row from an album, the "×" that closes the right panel (M22.16: a 22 px
@@ -380,7 +380,7 @@ The full rules are in `.pi/skills/ui-design/references/vzaimodeystvie.md`. In sh
   once they lift, coasts with an exponential decay of 0.35 s: a short flick glides 270–290 px, a
   long one keeps going until it dies out (≈1.3 s). A new touch, the opposite direction or a wheel
   notch stops the coast in the same frame, so a direction change never jumps; in idle nothing
-  requests a frame. `Scroll` in `src/app.rs` holds these numbers and `apply_theme` the rest.
+  requests a frame. `Scroll` and `apply_theme` in `crates/photocat-ui/src/theme.rs` hold these numbers.
 - **Reversibility:** hidden tags come back, a duplicate decision is replayed, a group name is
   cleared, a file comes back from the trash. The only confirmations are "Empty the trash" (the OS
   trash) and cleaning the cache/index: there the state on disk changes or the index is lost.
@@ -459,7 +459,7 @@ a rare one.
   purpose, so the slider never leaves the chips it cuts. At 840 px the threshold stands at 588 px
   and the "Tags" heading at 652.5 px without a scroll (M26.7: the catalog pill took 33 px less than
   the old field and its two buttons; checked by
-  `ui::app::tests::the_left_panel_pins_the_threshold_above_the_tag_cloud`; on the corpus the years
+  `ui::tests::shell::the_left_panel_pins_the_threshold_above_the_tag_cloud`; on the corpus the years
   heading lands at 908 px in the owner's 1021 px window, the bottom strip at 812 / 993 px). A new
   function is not added to the panel if it already scrolls when nothing is selected: move it into
   the view screen, into "Settings", or replace an existing one.
@@ -478,7 +478,7 @@ a rare one.
 | Cell view "Rows" | the row height comes from the slider and never falls below 70 % of it; the row fills the available width, so a tile's width follows its frame's aspect; the preview fills the tile (no crop, no margins) | `ui/screens/grid.rs::draw_flow`, `row_fit` |
 | Cell view "List" | the row height `24 + 0.16 × slider` (40 px at 100, 66 px at 260), a 4:3 thumbnail `row − 8` high, the name at 12–14 px, the date · size in mono 10–12, the kind/duration on the right in mono; the two text lines are centred as one block and never leave the row; gap 4 px | `ui/screens/grid.rs::draw_list`, `list_row_height` |
 | Grid step | 10 px between tiles inside a row and between rows (the mock-up's `gap-2.5`); other screens live on the common `item_spacing` 8×6 | `ui/screens/grid.rs::draw_tiles`, `draw_flow` |
-| Month heading | "May 2024" at 14 px on the left, "· 132 files · 5.4 GiB" at 11 px next to it, 4 px before the tiles and 16 px after the group; the heading of the group under the top edge of the grid area is pinned there on the canvas tone and pushed out by the next group's heading (M22.4) | `app.rs::month_header`, `draw_sticky_month` |
+| Month heading | "May 2024" at 14 px on the left, "· 132 files · 5.4 GiB" at 11 px next to it, 4 px before the tiles and 16 px after the group; the heading of the group under the top edge of the grid area is pinned there on the canvas tone and pushed out by the next group's heading (M22.4) | `ui/screens/month_heading.rs::month_header`, `draw_sticky_month` |
 | Content panel | one 44 px ribbon (M22.19): the view title 18 px with the facts 12 px mono on the left; on the right the controls as 20 px buttons — the three cell views, "By months / Flat" and the "Sort" menu (11 px label) — divided by 1 × 16 px lines; the chips row with "×" and "Reset" appears only while a filter is on | `ui()` → `ui/shell/chips.rs::draw_filter_chips` |
 | Content ribbon in a narrow window | the row is measured before it is drawn (`ribbon_title_width`, `ribbon_controls_width` on an invisible ui): one row while the title and the controls fit with `RIBBON_ROW_GAP` (24 px) to spare — 836 px of window in English, 984 px in Russian; otherwise a second `HEAD_ROW_H` (24 px) row of controls that wraps; the layout switch leaves the row for the "Sort" menu below 675 / 793 px (M26.6) | `ui/shell/ribbon.rs::ribbon_controls`, `ribbon_controls_width`, `App::ui` |
 | Navigation item | 28 px high, a 14 px icon 8 px from the left edge, the 13 px label 6 px after it, the 11 px number on the right; the selected one — the `field` tone and accent text (M22.3, the mock-up's row without a bar) | `ui/widgets.rs::nav_item` |
@@ -492,7 +492,7 @@ a rare one.
 | Duplicates group | one `card_block` per group: the `card` tone, a 1 px `border`, an 8 px radius, 8 px inside; the row "#N" in mono 11 `text_dim`, the reason at 13 px strong, the facts "N files · X spare" in mono 11 at the right edge; the advice at 11 px `text_dim`; the tiles lie on the card tone; no red on this screen | `View::Dupes`, `ui/widgets.rs::card_block` |
 | Trash | the counter "N files · size" in mono 11 `text_dim`; "Restore all" in the neutral tone; "Empty the trash (N)" with the one `danger` border in the window and no fill; the tiles marked "in trash" with a round 24 px restore target, its word in the hint (M22.27) | `View::Trash` |
 | Face crop in the cache | 112×112, JPEG, key `<sha256[..24]>-<number>` | `faces.rs` → `<cache>/faces/` |
-| Calendar cell | years (M25.10): cards of 92 px with a 6 px gap in rows of four — the year at 12 px, its counter in mono 10, a 16:10 cover of the year's first snapshot fitted whole, the volume bar against the fullest year and its size; above them the caps line "THE YEARS OF THE ARCHIVE" and the number of years · files · size in mono 10. months: 4×3 month cards of the same height — the mono number and the month's name, the counter, the cover, the volume bar and the size, above the caps line "12 MONTHS OF 2024" and the facts of the year. weeks (M25.11): 4–6 week tiles of the picked month, three to a row, with the date range ("12–18 May", "29 Apr – 5 May" for a week that starts in the previous month), the counter, the cover and the bar. days (M25.11): the seven days Monday–Sunday of the picked week, each with the weekday and the date, the counter, up to three thumbnails and the bar. A cell holds files → `card` tone and a 1 px line, is empty → the `panel` tone, is picked → the `accent_soft` fill and a 1 px accent frame. A double click on a year/month drills down a layer | `View::Calendar`, `app.rs::cal_cell`, `paint_arch_card`, `cal_bar` |
+| Calendar cell | years (M25.10): cards of 92 px with a 6 px gap in rows of four — the year at 12 px, its counter in mono 10, a 16:10 cover of the year's first snapshot fitted whole, the volume bar against the fullest year and its size; above them the caps line "THE YEARS OF THE ARCHIVE" and the number of years · files · size in mono 10. months: 4×3 month cards of the same height — the mono number and the month's name, the counter, the cover, the volume bar and the size, above the caps line "12 MONTHS OF 2024" and the facts of the year. weeks (M25.11): 4–6 week tiles of the picked month, three to a row, with the date range ("12–18 May", "29 Apr – 5 May" for a week that starts in the previous month), the counter, the cover and the bar. days (M25.11): the seven days Monday–Sunday of the picked week, each with the weekday and the date, the counter, up to three thumbnails and the bar. A cell holds files → `card` tone and a 1 px line, is empty → the `panel` tone, is picked → the `accent_soft` fill and a 1 px accent frame. A double click on a year/month drills down a layer | `View::Calendar`, `ui/screens/calendar.rs::cal_cell`, `paint_arch_card`, `cal_bar` |
 | Calendar photos of the period | under the tiles of every layer (M25.12): a hairline, the heading at 14 px ("May 2024", "12–18 May", "2024", "Wed, 01.05.2024") with "· N files, size" at 11 px in mono, then exactly the files of the picked period drawn by `draw_files` in the ribbon's cell view — the year, the month, the week or the day. Only the day layer keeps the time in the caption instead of the repeated date (`caption_date`); every other layer shows the date | `App::ordered`, `draw_files`, `day_heading` |
 | Refused video (full screen) | when the built-in player cannot open a file, the frame area becomes a card on the `card` tone with all four corners cut and a 1 px `border`: a warning glyph and "The built-in player cannot open this video" at 14 px, the file name in mono 11, the reason (the container or codec, in mono 11, wrapped) and three worded actions — "Copy the reason", "Play with ffplay in a separate window" (only when `ffplay` is found) and "Open in the system player", each with the hint "the video leaves the app — a separate window"; nothing is started by itself, and ▶ in the playback bar retries the built-in player (M26.12) | the codec is out of scope or the file is broken; the reason and a way out without hunting |
 | Full-screen view | a modal window over the whole window; the header line ("Back to the grid", the name 14 px, the date and the facts in mono 11, "N of M" in the accent and the mock-up's "×" at the right — the close target of the screen) and the tools row ("Zoom out" · the percentage in mono · "Zoom in" · "Fit" · "1:1" · "Rotate" · "Text on the photo" · "Show faces" · "In the system viewer" · "Inspector") — every tool has a word and a hint, there is no icon-only path; the 320 px thumbnail is not stretched; a 1920 px frame from the preload queue; 100% = fit, 1:1 = one image pixel per screen pixel (zoom 50–800 %); above 100% the frame is dragged with the left button (the cursor is a hand, the hint "drag to move the frame" sits in the tools row) and never leaves the area; "Rotate" turns the view by 90° (the file on disk is unchanged) and a new file starts at the centre and unturned; the playback row: icon buttons ⏮ ▶/⏸ ⏭ of 32 px, ←/→, "Slideshow" with a 3/5/10 s interval, "Text on the photo" | `ui/screens/viewer.rs::viewer_modal`, `ui/screens/viewer_frame.rs::draw_viewer_image`, `paint_frame` |
@@ -500,7 +500,7 @@ a rare one.
 | Face chips in the full screen | a tool, off by default: "Show faces" in the tools row (the silhouette glyph) draws a 1.5 px accent box for every face the model found on this file and, above it, a dark plate with the name of the group (or "face") and the detection score (`Lisa (92%)`); the boxes follow a turn of the view; the button is disabled with the hint "no faces found in this file" when the model found none; nothing is drawn while the faces are not computed | `paint_face_chips`, `db::load_face_boxes` |
 | Face panel in the full screen | the right column of 280 px, opened by a click on a face box and closed by a click on the empty part of the frame or by its "×": the same 44 px band with the face glyph and the name of the group, the count ("N photos") and every photo of that face, oldest first — a 56 px row with 4 px of air, a 64×48 thumbnail, the name at 12 px, the date and the size in mono 10; the frame on screen carries a 1.5 px accent outline; a click on a row opens that photo in place; an ungrouped face says "This face is not in a group yet." and lists only the frame on screen | `ui/screens/viewer_face_panel.rs::viewer_face_panel`, `ui/screens/viewer.rs::face_focus_for` |
 | Inspector in the full screen | the right column of 280 px, off by default, toggled by "Inspector" or I: the same file card as the right panel, scrolled, for the frame on screen — one card for the whole interface; the face panel takes this column while a face is picked and the card comes back when it closes | `ui/screens/inspector.rs::file_card`, `ui/screens/viewer.rs::viewer_modal` |
-| Video in the full screen | a 320 px cover frame + a big ▶ button in the centre (a 76×76 plate, rounding 4, the label "video · press ▶ to play"); the built-in player plays it: ▶/⏸, seek, sound, "Stop the video"; the end of the file opens the next one | `ui/screens/viewer.rs::viewer_modal`, `src/player/mod.rs` |
+| Video in the full screen | a 320 px cover frame + a big ▶ button in the centre (a 76×76 plate, rounding 4, the label "video · press ▶ to play"); the built-in player plays it: ▶/⏸, seek, sound, "Stop the video"; the end of the file opens the next one | `ui/screens/viewer.rs::viewer_modal`, `crates/photocat-player/src/player/mod.rs` |
 | Preview in the cache | 320 px on the long side, JPEG q≈80 | `index.rs` → `derive::analyze_image` |
 | Tooltip preview | up to 400 px on the long side, proportions kept | `ui/screens/cards.rs::draw_cell` |
 | Left panel | 260 px, width not draggable | `Panel::left(...).exact_size` |
@@ -519,7 +519,7 @@ a rare one.
 | Bottom strip | 28 px, `panel` tone, 1 px top line, mono counters: a dot and the last fact, then — while an external program does not start — a 16 px amber warning target 2 px after the state word (M26.2, the glyph `Warning`, the hint "some features are limited — click for the details"), then the count of files and their volume; on the right the selected file (name · frame · size) | `ui/shell/status_bar.rs::status_bar`, `icon_button_tone` |
 | Selection | a 2 px accent outline on the selected tile and a square accent check flag; while anything is picked, a floating bar at the bottom edge of the grid (the mock-up's pill): a dot, "N selected · size" in mono 11 in the accent, then "Add to an album… (N)" while albums exist (M22.20), "Select all (M)" and "Clear selection" (M22.19); it lies over the grid on its own layer and never moves the tiles | `ui/screens/cards.rs::draw_cell`, `ui/shell/selection.rs::selection_bar` |
 | Album tree | a row 26 px, a 14 px indent per level, a 22 px triangle, a 14 px folder glyph and the name at 14 px; "N files · M subalbums · size" at 11 px next to it; the whole row is one click target (the glyph included); the open album keeps the `accent_soft` fill and the 2 px accent edge; the tree area no higher than 190 px | `draw_album_tree`, `album_tree_row` |
-| Album header | above the actions of an open album: the name 14 px strong, the facts next to it in mono 11 — "N files · M sub-albums · size" and " · N in the trash" when it is not empty; the view heading keeps "Albums" with the count of albums, so the name is printed once | `app.rs::album_header` |
+| Album header | above the actions of an open album: the name 14 px strong, the facts next to it in mono 11 — "N files · M sub-albums · size" and " · N in the trash" when it is not empty; the view heading keeps "Albums" with the count of albums, so the name is printed once | `ui/screens/album_tree.rs::album_header` |
 | Album card | the width from the "Tiles" slider (100–260 px) and 10 px of air on every side (M22.20, after `photocat_3`): a 16:10 `canvas` cover with a mosaic of up to four of the album's first photos, every photo filling its cell edge to edge (M22.21; cropped on the sides that do not fit since M22.29, so a cell has no margins: one fills it, two split it into columns, three give the first a half and the others the right stack, four a 2×2 grid, 2 px seams; the corners of the cover are cut to its 4 px radius; a folder glyph when it has none) and two dark plates over it — "N sub-albums" at the top left, "N files" at the bottom right, both mono 10 on black 60 %; the name 13 px, then "size · date" in mono 10; the `card` tone with a 1 px `border`, the accent frame and the accent name on the open album, the accent line under the cursor; 10 px apart; inside an album the cards take one row, two at most, the rest scrolls, and the grid keeps 220 px | `ui/screens/album_cards.rs::draw_album_cell`, `draw_album_cards`, `album_card_size`, `cover_badge`, `cover_cells`, `paint_cover_mosaic` |
 | Album list row | the "List" look of the albums: full width, 38–57 px high following the "Tiles" slider (`26 + 0.12 × value`), a 16:10 mosaic cover 26–48 px high in the `canvas` well (M22.21, cells filled and cropped, M22.29), the name 12–14 px and "N files · M sub-albums · size · date" in mono 10–12; the accent edge and the `accent_soft` fill on the open album | `ui/screens/album_cards.rs::draw_album_row`, `album_row_height`, `paint_cover_mosaic` |
 | Album control row | under the ribbon of the "Albums" view, right to left: the filter field 150 px ("Filter the albums"), the "Sort" menu, the "Cards / List" switch at the 20 px rhythm and the primary "+ New album"; every control fits the content panel at 1240 px. The ribbon's cell views are hidden on this screen (M22.23), so this switch is the one look switch: it changes the album cards to rows and the album's photos to tiles or a list, and leaves the global cell view of the other screens alone | `App::ui` (the `View::Albums` branch), `ui/screens/album_cards.rs::album_cards_of`, `album_sort_label`, `App::grid_cell_style` |
