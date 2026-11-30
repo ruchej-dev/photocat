@@ -31,8 +31,8 @@ frame to `ui/content/`, so `impl eframe::App` is a 16-line router; step 6f moved
 `impl App` — the rows, the albums, the selection, the passes, the faces and `new` — to
 `ui/actions/`; step 6g moved the vocabulary of the window to `ui/model.rs`, the month heading to
 `ui/screens/month_heading.rs` and the `WordButton` widget to `ui/buttons.rs`, so `app.rs` is 492
-production lines and under the budget; what is left of the step is the test module, still in
-`app.rs`) → planned:M27.7–M27.8 (modules first, then seven crates); the product builds the 2026-11-27 plan asked
+production lines and under the budget; step 6h moved the whole test module to
+`ui/app/tests.rs`, so `app.rs` is 494 lines and holds no test body) → planned:M27.7–M27.8 (modules first, then seven crates); the product builds the 2026-11-27 plan asked
 for (ADR 0056) shipped as the release pipeline of 2026-11-29 — ADR 0053 and 0054 — with one
 difference: the man page is still missing.
 → done:M28.3 (AUR: the PKGBUILD AUR carries is built from the release tarball with a real checksum, `push-to-aur.sh` commits the PKGBUILD and its `.SRCINFO`, and the name `photocat` was free; the channel: an `announce` job posts a plain-text message with the version and the release link, guarded by two secrets) → released:0.1.0 (2026-11-29 — the tag `v0.1.0` published a `.deb` 19 616 072 B, an Arch package
@@ -79,6 +79,15 @@ four skills are deleted, every English document lost its "Russian version" line,
 `src/i18n/terms/`, the CLI help and report strings, `CHANGELOG.ru.md`, `README.ru.md`,
 `docs/index.ru.md`, the package readme and the channel post — because nothing reads a development
 document in Russian except the owner, who reads the source in English.
+
+**M27.6, step 6h (done, with one part left).** The test module left `app.rs`: the 10 548-line body is
+`src/ui/app/tests.rs`, declared as `#[cfg(test)] mod tests;`, so every test path (`ui::app::tests::*`)
+and every `super::` reference stayed as it was; only the six `include_str!` paths gained `../`.
+`app.rs` is **494** production lines. `budget.awk` counts a `tests.rs` module as nothing, so the test
+file is outside the budget. What the acceptance criterion still asks is a per-screen split (each
+screen's tests next to it under `ui/tests/`); that is left for the next step, and this file keeps
+the harness and all 367 tests together for now. `cargo test` 367 + 3, clippy clean, `check.sh`
+257 / 0, `rust-analyzer diagnostics` 0 errors.
 
 **M27.6, step 6g (done).** The last production code left `app.rs`, which is now **492** production
 lines, from 1 003 and under the 700-line budget, so its `BUDGET_EXEMPT` entry is gone (4 items now,

@@ -81,7 +81,8 @@ src/
   verify/        compare.rs, manifest.rs
   ui/            theme.rs, text.rs, icon.rs, buttons.rs, image.rs, widgets.rs, frame.rs,
                  model.rs (the views, the filters, the scope and the reply types, step 6g),
-                 app.rs (the struct `App`, `run`, the router and the tests)
+                 app.rs (the struct `App`, `run` and the router) and app/tests.rs (the whole
+                 test module — the frame harness and every screen's tests, step 6h)
                  shell/    top_strip, left_panel, ribbon, status_bar, selection, catalog,
                            chips, years, tags, faces_block, model_block
                  screens/  grid, cards, album_cards (step 3); inspector, card_tags (step 4a);
