@@ -1,6 +1,10 @@
 //! M29.1: an index run that is killed mid-way keeps the rows it had committed, and the next run
 //! treats them as unchanged instead of decoding those files a second time.
 //!
+//! M29.6: the same kill leaves the mark of the run in `settings` — the folder, the started time and
+//! the count — and the next run that ends takes it away. That is the test of the window's line
+//! "the last pass was interrupted after N files".
+//!
 //! A real process is needed — `SIGKILL` cannot be delivered in-process — so the test starts the
 //! binary and kills it as soon as a batch has landed in the database file.
 
@@ -134,6 +138,22 @@ fn a_killed_run_keeps_the_batch_it_committed() {
         (kept as usize) < FILES,
         "the run was interrupted by the kill, but {kept} of {FILES} rows are in"
     );
+    // M29.6: the dead run left its mark — the folder, the started time and the count of files it
+    // had finished with — so a window opened on this database can say what happened.
+    let mark = {
+        let conn = rusqlite::Connection::open(&db).expect("the file opens after the kill");
+        photocat_data::db::RunMark::load(&conn).expect("the dead run left a mark")
+    };
+    let root = std::fs::canonicalize(&archive).expect("the archive reads back");
+    assert_eq!(mark.root, root.display().to_string(), "the mark names the folder");
+    assert!(
+        !mark.started.is_empty(),
+        "the mark names the moment the run started: {mark:?}"
+    );
+    assert!(
+        mark.count >= kept as u64,
+        "the mark counts the finished files, not fewer than the rows that landed: {mark:?} against {kept}"
+    );
 
     // The next run finishes the job and does not decode the rows the kill kept.
     let out = index(&archive, &cache, &db, None)
@@ -152,6 +172,15 @@ fn a_killed_run_keeps_the_batch_it_committed() {
         "the kept rows are skipped, not decoded again: {text}"
     );
     assert_eq!(indexed + unchanged, FILES, "the run completes: {text}");
+    // M29.6: a run that ended — this one, and every run that was stopped — takes its mark with it,
+    // so the next window stays quiet.
+    assert!(
+        photocat_data::db::RunMark::load(
+            &rusqlite::Connection::open(&db).expect("the file opens after the run")
+        )
+        .is_none(),
+        "the finished run left its mark behind"
+    );
 
     let _ = std::fs::remove_dir_all(&base);
 }

@@ -196,6 +196,10 @@ pub(super) struct App {
     /// by itself. "Remind me later" is a decision for this session.
     pub(super) verify_due: db::VerifyDue,
     pub(super) verify_banner_hidden: bool,
+    /// The mark of an index run that died with the process (M29.6): read on `reload`, shown as one
+    /// line in the top strip and cleared by the press that runs the same pass again or dismisses it.
+    /// It starts nothing by itself.
+    pub(super) interrupted: Option<db::RunMark>,
     pub(super) textures: HashMap<i64, egui::TextureHandle>,
     pub(super) missing: HashSet<i64>,
     pub(super) selected: Option<i64>,

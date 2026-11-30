@@ -62,9 +62,19 @@ integration tests freeze a run mid-copy with `SIGSTOP` and kill it. Index cost m
 (62.8 / 65.7 s before, 59.6 / 60.8 s after); the `fsync` of the first version cost 8–14 % and was
 dropped for the cache.
 
-## Next: M29.6 — an interrupted run leaves a mark
+## M29.6 — an interrupted run leaves a mark (done 2026-11-30)
 
-`settings.index_run` holds the started time, the root and the count; it is cleared on a normal end
-and on `Stop`. A window opened on a stale mark shows one line — “the last pass was interrupted after
-N files” — and offers the same run again; no pass starts by itself. The mark survives a `kill -9`,
-and the test of M29.1 is the test of this one.
+Logged in `plan/STATUS.md` § “Where we are” and `plan/BACKLOG.md` § M29.6. In one line: the run
+writes `settings.index_run` (`{ started, root, count }`), the writer moves the count inside the batch
+transaction, the end of the run — complete, stopped or failed — clears it, and the top strip shows
+one line with “Index again” and a “×”. On the corpus a `SIGKILL` 12 s in left 384 rows and a mark
+counting 384; the next run finished with 1 846 indexed + 384 unchanged and no mark; the index time
+stayed at 61.8–67.7 s (59.6–65.7 s before). A second window on the same DB while a run goes sees the
+mark of that run — only the run itself knows it is alive.
+
+## Next: M29.7 — the guard test: the archive is only read
+
+A test indexes a tree, records every path, size, mtime and sha256, then runs the whole app pass set
+(index, embed with a stub, ocr with a stub, faces with a stub) and asserts the tree is identical; the
+same with `SIGKILL` at a random point, which asserts the same and leaves no `.tmp`/`.part` behind.
+`check.sh` keeps the static rule and names this test as its dynamic half.

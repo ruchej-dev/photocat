@@ -32,8 +32,10 @@ pub(crate) enum FaceReply {
     Match(Result<faces::MatchReport>),
 }
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq, Default)]
 pub(crate) enum View {
+    /// The window opens on the grid: the set `PickScope::default()` starts from.
+    #[default]
     Grid,
     Albums,
     Dupes,
@@ -45,8 +47,9 @@ pub(crate) enum View {
 
 /// The format in the grid: everything, photos only, video only (M16). One notion of "filter"
 /// lives in the "Filter" section of the left panel and is repeated by a chip above the grid.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
 pub(crate) enum KindFilter {
+    #[default]
     All,
     Images,
     Videos,
@@ -370,7 +373,9 @@ pub(crate) struct VideoError {
 /// The set of files the selection was made in: the view, the filter, the search, the order.
 /// While it stays the same the selection lives; a change of any field clears it (M18), so
 /// that an action does not touch files that are no longer on the screen.
-#[derive(Clone, PartialEq)]
+/// The initial value is the state before the first frame: the grid, nothing filtered — the same
+/// set `App::pick_scope_now` builds, so the literal of `App::new` stays one line.
+#[derive(Clone, PartialEq, Default)]
 pub(crate) struct PickScope {
     pub(crate) view: View,
     pub(crate) query: String,

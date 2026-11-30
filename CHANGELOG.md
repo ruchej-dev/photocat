@@ -26,6 +26,10 @@ maintainer needs. A release takes the `[Unreleased]` section, gives it a version
   a plain-text message with the version and the links to the release, the releases, the changelog and
   the site, and nothing about the archive; the release body carries a hidden marker, so a release is
   announced once, and `dry_run` shows the text without sending it [M28.3].
+- An index run that dies with the process no longer looks like a healthy one: the run leaves a mark
+  — the folder, the start time and the count — and a window opened after it shows one line, “the last
+  pass was interrupted after N files”, with one button that runs the same pass over the same folder
+  again and a “×” that drops the note; no pass starts by itself [M29.6].
 
 ### Changed
 

@@ -120,6 +120,10 @@ pub fn run(
     std::fs::create_dir_all(&thumbs_dir)?;
     // A killed run leaves `<name>.part` behind; it is never read as a preview and goes now (M29.5).
     photocat_core::atomic::sweep_parts(&thumbs_dir);
+    // The mark of this run (M29.6): a window opened after `kill -9` reads it and tells the owner
+    // what happened. It is written once the walk and the pool are ready — a run that fails before
+    // that point is a failure the caller reports itself, not an interruption to guess at.
+    let mark = db::RunMark::start(&root);
     // A repeated indexing does not re-read unchanged files: the key is path + size + mtime.
     let existing: std::collections::HashMap<String, Existing> = {
         let conn = db::open(db_path)?;
@@ -164,12 +168,20 @@ pub fn run(
     let pool = rayon::ThreadPoolBuilder::new()
         .num_threads(jobs.max(1))
         .build()?;
+    // From here on nothing returns early: the writer owns the mark and `clear_mark` takes it away
+    // whatever the writer answered.
+    mark.save(&db::open(db_path)?)?;
 
     let (tx, rx) = mpsc::channel::<FileRow>();
+    // Files the pool has finished with — indexed, unchanged or failed: the count in the mark
+    // (M29.6). It is read by the writer, so a resumed run that writes few rows still moves it.
+    let done = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let writer = {
         let db_path = db_path.to_path_buf();
         let batch = Batch::from_env();
-        std::thread::spawn(move || write_batches(&db_path, rx, batch))
+        let mark = mark.clone();
+        let done = done.clone();
+        std::thread::spawn(move || write_batches(&db_path, rx, batch, mark, done))
     };
 
     let bytes = std::sync::atomic::AtomicI64::new(0);
@@ -193,6 +205,7 @@ pub fn run(
                 let kind = derive::kind_of(path).unwrap_or("other");
                 if can_skip(existing.get(&key), size, mtime, kind) {
                     skipped.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    done.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                     if let Some(p) = &progress {
                         p.tick();
                     }
@@ -220,15 +233,20 @@ pub fn run(
                     }
                 }
             }
+            done.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             if let Some(p) = &progress {
                 p.tick();
             }
         })
     });
 
-    let indexed = writer
+    let written = writer
         .join()
-        .map_err(|_| anyhow::anyhow!(i18n::t(lang, "the writing thread died")))??;
+        .map_err(|_| anyhow::anyhow!(i18n::t(lang, "the writing thread died")));
+    // The run is over — complete or stopped — so the mark goes. A process that dies before this
+    // line keeps it, and that is exactly what the next window reports (M29.6).
+    clear_mark(db_path);
+    let indexed = written??;
     if let Some(p) = &progress {
         p.set_msg(i18n::t(lang, "done"));
         p.finish();
@@ -245,11 +263,18 @@ pub fn run(
     })
 }
 
-/// The writer: rows arrive from the pool and are committed in batches (M29.1).
+/// The writer: rows arrive from the pool and are committed in batches (M29.1), and the mark of the
+/// run (M29.6) moves with them.
 ///
 /// The last batch is committed when the pool drops the sender, and a `Stop` keeps every batch
 /// that was already committed — the remaining files are simply not read.
-fn write_batches(db_path: &Path, rx: mpsc::Receiver<FileRow>, batch: Batch) -> Result<usize> {
+fn write_batches(
+    db_path: &Path,
+    rx: mpsc::Receiver<FileRow>,
+    batch: Batch,
+    mut mark: db::RunMark,
+    done: Arc<std::sync::atomic::AtomicUsize>,
+) -> Result<usize> {
     let mut conn = db::open(db_path)?;
     let rows = batch.rows.max(1);
     let mut total = 0usize;
@@ -272,6 +297,18 @@ fn write_batches(db_path: &Path, rx: mpsc::Receiver<FileRow>, batch: Batch) -> R
             Err(mpsc::RecvTimeoutError::Timeout) => {
                 // The timer is the other half of the rule: a slow pass still gives the lock back.
                 if in_batch == 0 {
+                    // Nothing to commit, but a resumed run writes few rows and still finishes
+                    // files: the count of the mark (M29.6) is moved here, and only when it moved,
+                    // so an idle writer does not touch the file every second.
+                    let now = done.load(std::sync::atomic::Ordering::Relaxed) as u64;
+                    if now != mark.count {
+                        mark.count = now;
+                        mark.save(&tx)?;
+                        // Committed on its own: a count that only the last commit of the run
+                        // carried would be lost by the crash it is meant to describe.
+                        tx.commit()?;
+                        tx = conn.transaction()?;
+                    }
                     deadline = Instant::now() + batch.every;
                     continue;
                 }
@@ -279,7 +316,10 @@ fn write_batches(db_path: &Path, rx: mpsc::Receiver<FileRow>, batch: Batch) -> R
             Err(mpsc::RecvTimeoutError::Disconnected) => break,
         }
         // The batch is full or its time is up: commit, and keep the lock free long enough for a
-        // writer that is waiting for it (HAND_OVER).
+        // writer that is waiting for it (HAND_OVER). The count of the mark is written inside the
+        // same transaction as the rows, so the two never disagree after a crash (M29.6).
+        mark.count = done.load(std::sync::atomic::Ordering::Relaxed) as u64;
+        mark.save(&tx)?;
         tx.commit()?;
         std::thread::sleep(HAND_OVER);
         tx = conn.transaction()?;
@@ -288,6 +328,14 @@ fn write_batches(db_path: &Path, rx: mpsc::Receiver<FileRow>, batch: Batch) -> R
     }
     tx.commit()?;
     Ok(total)
+}
+
+/// The mark of a run that is over. A failure to remove it is not worth failing the run for: a stale
+/// mark says the truth about what happened (the process died), only later than it could.
+fn clear_mark(db_path: &Path) {
+    if let Ok(conn) = db::open(db_path) {
+        let _ = db::RunMark::clear(&conn);
+    }
 }
 
 /// What the index already holds for this path.
@@ -431,6 +479,8 @@ mod tests {
     use super::{Batch, Existing, can_skip, write_batches};
     use photocat_data::db::{self, FileRow};
     use std::path::{Path, PathBuf};
+    use std::sync::Arc;
+    use std::sync::atomic::AtomicUsize;
     use std::sync::mpsc;
     use std::time::{Duration, Instant};
 
@@ -570,6 +620,20 @@ mod tests {
             .expect("the rows are counted")
     }
 
+    /// The mark the writer carries here: a run that started over `/archive` (M29.6).
+    fn mark() -> db::RunMark {
+        db::RunMark {
+            started: "2026-11-30T12:00:00+00:00".into(),
+            root: "/archive".into(),
+            count: 0,
+        }
+    }
+
+    /// The counter of the files the pool has finished with.
+    fn done() -> Arc<AtomicUsize> {
+        Arc::new(AtomicUsize::new(0))
+    }
+
     #[test]
     fn a_batch_is_committed_before_the_run_ends() {
         let path = temp_db("lands");
@@ -584,6 +648,8 @@ mod tests {
                         rows: 1000,
                         every: Duration::from_millis(50),
                     },
+                    mark(),
+                    done(),
                 )
             })
         };
@@ -618,6 +684,8 @@ mod tests {
                         rows: 1000,
                         every: Duration::from_millis(20),
                     },
+                    mark(),
+                    done(),
                 )
             })
         };
@@ -656,6 +724,8 @@ mod tests {
                         rows: 1000,
                         every: Duration::from_millis(20),
                     },
+                    mark(),
+                    done(),
                 )
             })
         };
@@ -666,5 +736,70 @@ mod tests {
         drop(tx);
         assert_eq!(writer.join().unwrap().unwrap(), 2);
         assert_eq!(count_rows(&path), 2, "the committed batches survive a stop");
+    }
+
+    /// M29.6: a run that ends — complete or stopped — takes the mark away. `run` calls this on both
+    /// paths, right after the writer joined.
+    #[test]
+    fn the_mark_leaves_when_the_run_is_over() {
+        let path = temp_db("over");
+        let mark = mark();
+        {
+            let conn = db::open(&path).expect("the database opens");
+            mark.save(&conn).unwrap();
+            assert_eq!(db::RunMark::load(&conn), Some(mark.clone()));
+        }
+        super::clear_mark(&path);
+        let conn = db::open(&path).expect("the database opens");
+        assert!(
+            db::RunMark::load(&conn).is_none(),
+            "a finished run leaves nothing for the next window to report"
+        );
+    }
+
+    /// M29.6: the writer moves the count of the mark with the batch it commits, and a resumed run
+    /// that writes no rows still moves it — so what a killed run leaves says how far it got.
+    #[test]
+    fn the_mark_counts_the_files_the_writer_finished() {
+        let path = temp_db("mark");
+        let (tx, rx) = mpsc::channel();
+        let done = done();
+        let writer = {
+            let path = path.clone();
+            let done = done.clone();
+            std::thread::spawn(move || {
+                write_batches(
+                    &path,
+                    rx,
+                    Batch {
+                        rows: 1000,
+                        every: Duration::from_millis(20),
+                    },
+                    mark(),
+                    done,
+                )
+            })
+        };
+        // Two files finished, one row for them: the commit carries the count.
+        done.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        tx.send(row("/a.jpg")).unwrap();
+        done.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        std::thread::sleep(Duration::from_millis(120));
+        let conn = db::open(&path).expect("the database opens during the run");
+        let seen = db::RunMark::load(&conn).expect("the run left its mark");
+        assert_eq!(seen.count, 2, "the mark names the files the commit covered");
+        assert_eq!(seen.root, "/archive");
+        assert!(!seen.started.is_empty(), "the start time is in the mark");
+        // A resumed run finishes files without writing rows: the timer moves the mark on its own.
+        // The wait covers `HAND_OVER` (250 ms), the pause the writer keeps after a commit.
+        done.fetch_add(3, std::sync::atomic::Ordering::Relaxed);
+        std::thread::sleep(Duration::from_millis(500));
+        assert_eq!(
+            db::RunMark::load(&conn).expect("the mark stays").count,
+            5,
+            "the count follows the finished files, not only the rows"
+        );
+        drop(tx);
+        writer.join().unwrap().unwrap();
     }
 }

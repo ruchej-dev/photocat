@@ -168,8 +168,8 @@ to 22 items: the nine files still to move, two `impl` blocks and eleven function
 
 **After M27.3 (2026-11-28).** `crates/photocat-data/src/db/` is a folder of eight subject files. `schema.rs` is the only
 place the DDL, `SCHEMA_VERSION`, `open` and `init` live; `settings.rs`, `files.rs`, `albums.rs`,
-`tags.rs`, `faces.rs`, `progress.rs` and `human.rs` hold the queries of their table; `mod.rs` holds
-the module list and the re-exports only. `init` was 271 lines and is now `create_tables` (183) plus
+`tags.rs`, `faces.rs`, `progress.rs`, `run_mark.rs` (the mark of a running index, M29.6) and
+`human.rs` hold the queries of their table; `mod.rs` holds the module list and the re-exports only. `init` was 271 lines and is now `create_tables` (183) plus
 `migrate` (85), so the function left `BUDGET_EXEMPT`; the biggest file is `settings.rs` at 659 lines.
 The `sqlite3 .schema` dump of a fresh DB and of a copy of the real 2 230-file DB is identical before
 and after, and the real DB keeps its sha256, mtime, size and `user_version = 10` when `db::open`
@@ -347,6 +347,21 @@ walkdir → Vec<PathBuf> → rayon(par_iter, jobs threads)
   `photocat-data/src/storage.rs`, and the guard of `check.sh` names that exception
   (`crates/photocat/tests/crash_writes.rs` freezes a run with `SIGSTOP` mid-copy, kills it and
   asserts the target holds no half file and the source tree is byte-identical).
+- **A run that dies with the process leaves a mark (M29.6).** `index::run` writes
+  `settings.index_run` — one JSON value, `{ started, root, count }`, so the schema and the file's
+  `user_version` stay as they are (`photocat-data/src/db/run_mark.rs`) — before the first file is
+  read. The writer moves `count` with each batch inside the same transaction as the rows, so the
+  mark never counts fewer files than the file holds; a resumed run that writes few rows still
+  moves it on the batch timer, in a transaction of its own. A run that ends clears the mark — the
+  end of the work and "Stop" are the same line after the writer joined — so a mark on disk means
+  exactly one thing: the process died. `App::reload` reads it, and the top strip draws one line
+  ("the last pass was interrupted after N files" — the count through `i18n::count`, so the plural
+  forms follow the language) with the folder, the start time, "Index again" (the same pass over the
+  same root through the ordinary `index_roots`) and a "×" that removes the value. No pass starts by
+  itself: the line is a fact and a button, never an automatic retry. `crates/photocat/tests/index_batches.rs`
+  kills a real run with `SIGKILL` and finds the mark with the folder and a count at least the rows
+  that landed; the next run that finishes leaves none. A second window on the same DB while a run
+  goes there sees the mark of that run, since only the run itself knows it is alive.
 - One decode per file: dimensions, dHash, sharpness and the preview come from a single
   `DynamicImage` (`derive::analyze_image`).
 - **A repeated pass does not read unchanged files.** The key is path + size + mtime. If the row is
@@ -410,7 +425,8 @@ embeddings(file_id, model, sha256, dim, vec, PRIMARY KEY(file_id, model))
 settings(key, value)                   -- model, path, limit, thresholds (dupes, tags, faces),
                                        -- threads, OCR languages, program paths, roots, roots_off,
                                        -- root_passes (the disabled passes of a catalog, M26.9),
-                                       -- tile_size, verify_*: the check reminder (M10)
+                                       -- tile_size, verify_*: the check reminder (M10),
+                                       -- index_run: the mark of a run in progress (M29.6)
 ocr(file_id, sha256, lang, text, chars, created_at)   -- text from a photo; PRIMARY KEY(file_id)
 ocr_fts(text)                          -- FTS5, content='ocr', content_rowid='file_id'
 faces(id, file_id, sha256, x, y, w, h, score, quality, thumb,
@@ -1020,6 +1036,7 @@ not with a different labelled set.
 | 2026-11-30 | a copy of the corpus DB, 2 235 files (`PHOTOCAT_BENCH_DB=<copy>`, release, `tests/busy.rs`, M29.4) | the headless frame of three screens (grid, People, Integrity with the settings dialog) at 1240×840 and 700×600 in both languages, with an index pass running | the worst frame is **4.37 / 4.30 ms** (English, 1240×840 / 700×600) and **4.35 / 4.18 ms** (Russian) — 4.18–4.41 ms across three runs; the guard costs the frame the four reasons it builds, **1.6 µs** for all four together; the reason is a string per blocked button, at most four a frame |
 | 2026-11-30 | a headless frame at 1240×840 (`tests/shell.rs`, M29.2) | a failure in the status bar: a short one, then a 780-character one, with a pass running and after its report | the message is cut at the room the counters leave (260 px stay for them), and the 16 px “×” and the counters stay inside the window; a pass does not hide the message and the end of a pass does not erase it |
 | 2026-11-30 | the corpus, 2 230 files / 21.2 GiB, a fresh cache and DB on the home disk for every run, release build (M29.5) | `index --jobs 16` before the change (HEAD `b197726`) and after it, two runs each, so the price of the `.part` + rename is measured and not guessed | **62.8 / 65.7 s** before, **59.6 / 60.8 s** after — the rename costs nothing measurable. An `fsync` per preview was measured too and rejected: **71.2 / 71.6 s** (+8–14 %), so only the copy of an original is flushed. A killed run leaves no half file: `SIGKILL` 12 s into a corpus index left 382 previews on disk and **1 `.part`**, every preview a decodable JPEG; the next run swept the part, kept 360 rows as "unchanged" and finished with **0 parts, 0 zero-length, 0 undecodable** previews. On btrfs a copy is a reflink: 200 album files, 1 425 MB, exported in **0.01 s** with the same tree and no part left |
+| 2026-11-30 | the corpus, 2 230 files / 21.2 GiB, a fresh cache and DB on the home disk for every run, release build (M29.6) | `index --jobs 16` with the mark of the run written and moved, four runs; then `SIGKILL` 12 s into a run and the same pass again on the same cache | **67.7 / 63.0 / 61.8 / 62.9 s** against the **59.6–65.7 s** of the M29.5 runs — the mark (one `settings` upsert per batch, one per second when a resumed run writes no rows) costs nothing measurable. After the kill: **384 rows** in the file and `settings.index_run` = `{"count":384,"root":"…/Фотографии с телефона","started":"2026-11-30T13:48:41Z"}` — the count and the rows agree; the next run says **1 846 indexed + 384 unchanged** in 62.0 s and leaves no mark |
 | 2026-11-30 | the corpus, 2 230 files / 21.2 GiB, a fresh cache and DB for every run, release build (M29.1) | `photocat index` with one transaction for the whole run (the code before M29.1) and with `PHOTOCAT_INDEX_BATCH_HZ` 1, 10 and 100; in parallel a second connection repeats `UPDATE files SET decision='keep'` every 50 ms | the run **57.1 s** in one transaction, **56.6 s** at 1 batch a second, **55.7 s** at 10, **58.3 s** at 100 (+2.1 %); the competing write waits **1.04 / 0.11 / 0.02 s** at most with **0** refusals in 841 / 1 457 / 1 719 writes (before M29.1 every write in that window failed after `busy_timeout`); `SIGKILL` mid-run leaves `integrity_check` = `ok`, the committed rows in place and the next run reporting them as "unchanged" |
 
 Rule: numbers without a corpus and a date do not enter the table.

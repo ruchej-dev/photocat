@@ -208,6 +208,22 @@ impl App {
         self.index_roots(roots);
     }
 
+    /// The note about a run that died with the process leaves the window for good (M29.6): the mark
+    /// is removed from the settings, so the next launch says nothing about it.
+    pub(crate) fn dismiss_run_mark(&mut self) {
+        let lang = self.settings.lang;
+        self.interrupted = None;
+        let res = db::open(&self.db_path).and_then(|c| db::RunMark::clear(&c));
+        match res {
+            Ok(()) => self.status = t(lang, "the note about the interrupted pass is gone").into(),
+            Err(e) => self.fail(i18n::fill(
+                lang,
+                "the note about the interrupted pass is not removed: {}",
+                &[e.to_string()],
+            )),
+        }
+    }
+
     /// Index exactly these catalogs (M26.7): "Re-index" of the catalog menu passes every root and
     /// "Index this catalog" of the folder list passes one. Paths are typed nowhere any more — the
     /// picker and the folder list own them.

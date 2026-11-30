@@ -7,6 +7,7 @@ use crate::app::{App, IntegrityJob, PassKind, View};
 use crate::buttons::*;
 use crate::frame::*;
 use crate::icon::*;
+use crate::shell::catalog::catalog_name;
 use crate::text::*;
 use crate::theme::*;
 use crate::widgets::*;
@@ -420,7 +421,69 @@ impl App {
             // says so in the confirmation.
             progress_row(ui, t(lang, "Compact"), p, false);
         }
+        self.interrupted_banner(ui);
         self.verify_banner(ui);
+    }
+
+    /// The mark of an index run that died with the process (M29.6): one line, one button that runs
+    /// the same pass over the same folder again, and a "×" that drops the note. No pass starts by
+    /// itself, and the line is read from the DB — the archive is not touched to show it.
+    pub(crate) fn interrupted_banner(&mut self, ui: &mut egui::Ui) {
+        let lang = self.settings.lang;
+        // While this window indexes, its pass row is the news: the mark on disk is that same run.
+        if self.rx.is_some() {
+            return;
+        }
+        let Some(mark) = self.interrupted.clone() else {
+            return;
+        };
+        let folder = catalog_name(&mark.root);
+        let when = db::parse_stamp(&mark.started)
+            .map(|t| t.with_timezone(&chrono::Local).format("%Y-%m-%d %H:%M").to_string());
+        let mut again = false;
+        let mut dismiss = false;
+        ui.add_space(2.0);
+        ui.separator();
+        ui.horizontal(|ui| {
+            ui.label(
+                egui::RichText::new(i18n::fill(
+                    lang,
+                    "the last pass was interrupted after {}",
+                    &[i18n::count(lang, mark.count as usize, "file")],
+                ))
+                .size(13.0)
+                .strong()
+                .color(accent(ui)),
+            );
+            let fact = match when {
+                Some(when) => i18n::fill(lang, "{} · started {}", &[folder.clone(), when]),
+                None => folder.clone(),
+            };
+            ui.label(egui::RichText::new(fact).size(11.0).color(dim(ui)));
+            if ui
+                .add(WordButton::new(Icon::Refresh, t(lang, "Index again")))
+                .on_hover_text(t(lang, "the files the dead run wrote are in the index, the rest are not: this starts the same pass over the same folder"))
+                .clicked()
+            {
+                again = true;
+            }
+            if icon_button(
+                ui,
+                Icon::Close,
+                20.0,
+                t(lang, "dismiss the note about the interrupted pass"),
+            )
+            .clicked()
+            {
+                dismiss = true;
+            }
+        });
+        if again {
+            self.index_roots(vec![mark.root.clone()]);
+        }
+        if dismiss {
+            self.dismiss_run_mark();
+        }
     }
 
     /// The "Time to check the archive" banner (M10). It starts nothing by itself: "Check" is a

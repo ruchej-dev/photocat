@@ -467,6 +467,37 @@ fn settings_survive_roundtrip() {
     assert_eq!(back.tools.tesseract, "/opt/tesseract");
 }
 
+/// M29.6: a run in progress leaves one `settings` value — the started time, the folder and the
+/// count — and a run that ends takes it away. A value nobody can read is no mark, not a panic.
+#[test]
+fn an_index_run_mark_survives_a_restart_and_a_broken_value_does_not() {
+    let c = Connection::open_in_memory().unwrap();
+    init(&c).unwrap();
+    assert!(RunMark::load(&c).is_none(), "a fresh DB has no run to report");
+    let mark = RunMark {
+        started: "2026-11-30T21:14:00+00:00".into(),
+        root: "/archive/family".into(),
+        count: 1234,
+    };
+    mark.save(&c).unwrap();
+    assert_eq!(RunMark::load(&c), Some(mark.clone()), "the mark reads back whole");
+    // The count moves without the rest of the mark changing.
+    let moved = RunMark {
+        count: 2000,
+        ..mark.clone()
+    };
+    moved.save(&c).unwrap();
+    assert_eq!(RunMark::load(&c).map(|m| m.count), Some(2000));
+    // A run that ends — complete or stopped — leaves nothing behind.
+    RunMark::clear(&c).unwrap();
+    assert!(RunMark::load(&c).is_none());
+    // An old or foreign value is ignored rather than shown as a crash nobody had.
+    for broken in ["", "{", "[]", "{\"count\": 3}", "{\"started\":\"\",\"root\":\"/a\"}"] {
+        set_setting(&c, "index_run", broken).unwrap();
+        assert!(RunMark::load(&c).is_none(), "a broken mark is no mark: {broken}");
+    }
+}
+
 #[test]
 fn an_unknown_grid_layout_takes_the_default() {
     let c = Connection::open_in_memory().unwrap();

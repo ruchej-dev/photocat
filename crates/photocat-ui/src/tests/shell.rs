@@ -1409,3 +1409,124 @@ fn the_content_controls_keep_their_own_row() {
         "the size label is back in the content panel: {drawn:?}"
     );
 }
+
+/// M29.6: an index run that died with the process leaves one line in the top strip — the count,
+/// the folder, one button that starts the same pass and a "×" that drops the note for good. No
+/// pass starts by itself.
+#[test]
+fn an_interrupted_run_leaves_one_line_and_starts_nothing() {
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let path = std::env::temp_dir().join(format!(
+        "photocat-test-run-mark-{}-{stamp}.db",
+        std::process::id()
+    ));
+    {
+        let c = db::open(&path).unwrap();
+        db::RunMark {
+            started: chrono::Utc::now().to_rfc3339(),
+            root: "/tmp/family archive".into(),
+            count: 1234,
+        }
+        .save(&c)
+        .unwrap();
+    }
+    let mut app = App::new(path.clone());
+    app.settings.lang = i18n::Lang::En;
+    let ctx = egui::Context::default();
+    // The top strip remembers the height of the previous frame: the banner is on the second one.
+    let _ = window_frame(&mut app, &ctx);
+    let texts = window_frame(&mut app, &ctx);
+    assert!(
+        texts
+            .iter()
+            .any(|t| t == "the last pass was interrupted after 1234 files"),
+        "no line about the dead run: {texts:?}"
+    );
+    assert!(
+        texts.iter().any(|t| t.contains("family archive")),
+        "the line does not name the folder: {texts:?}"
+    );
+    assert!(texts.iter().any(|t| t == "Index again"), "{texts:?}");
+    assert!(app.rx.is_none(), "the note started the pass itself");
+    assert!(app.progress.is_none());
+    // The line follows the language and the plural forms of the count.
+    app.settings.lang = i18n::Lang::Ru;
+    app.interrupted = Some(db::RunMark {
+        started: "2026-11-30T21:14:00+00:00".into(),
+        root: "/tmp/family archive".into(),
+        count: 1,
+    });
+    let texts = window_frame(&mut app, &ctx);
+    assert!(
+        texts.iter().any(|t| t == "прошлый проход прерван: 1 файл"),
+        "{texts:?}"
+    );
+    assert!(texts.iter().any(|t| t == "Запустить снова"), "{texts:?}");
+    // A pass of this window is the news: the note steps aside while its own row is drawn.
+    let (_tx, rx) = std::sync::mpsc::channel();
+    app.rx = Some(rx);
+    let texts = window_frame(&mut app, &ctx);
+    assert!(
+        !texts.iter().any(|t| t.starts_with("прошлый проход")),
+        "the note talks over the running pass: {texts:?}"
+    );
+    app.rx = None;
+    // "×" drops the note for good: nothing is left in the settings for the next launch.
+    app.dismiss_run_mark();
+    assert!(app.interrupted.is_none());
+    assert!(
+        db::RunMark::load(&db::open(&path).unwrap()).is_none(),
+        "the mark is still in the settings"
+    );
+    let _ = window_frame(&mut app, &ctx);
+    let texts = window_frame(&mut app, &ctx);
+    assert!(
+        !texts.iter().any(|t| t.starts_with("прошлый проход")),
+        "the note survives its own dismissal: {texts:?}"
+    );
+    assert!(
+        texts
+            .iter()
+            .any(|t| t == "отметка о прерванном проходе снята"),
+        "the status does not say what happened: {texts:?}"
+    );
+}
+
+/// M29.6 at the narrow window: the line of the interrupted run stays inside 700 px in the longer
+/// language — the rule of M26.6 that no row leaves the window.
+#[test]
+fn the_interrupted_run_line_fits_a_narrow_window() {
+    let mut app = App::new(std::path::PathBuf::from("/tmp/photocat-test-run-mark-narrow.db"));
+    app.settings.lang = i18n::Lang::Ru;
+    app.interrupted = Some(db::RunMark {
+        started: chrono::Utc::now().to_rfc3339(),
+        root: "/home/alx/Documents/Фотографии с телефона".into(),
+        count: 2230,
+    });
+    let ctx = egui::Context::default();
+    let size = egui::vec2(700.0, 600.0);
+    let _ = window_frame_at(&mut app, &ctx, Vec::new(), size);
+    let (texts, _) = window_frame_rects(&mut app, &ctx, size);
+    let line = texts
+        .iter()
+        .find(|(t, _)| t.starts_with("прошлый проход прерван"))
+        .unwrap_or_else(|| panic!("no line at 700×600: {texts:?}"));
+    assert!(
+        line.1.right() <= 700.0,
+        "the line leaves the window: {:?}",
+        line.1
+    );
+    let (_, rects) = window_frame_rects(&mut app, &ctx, size);
+    let widest = texts
+        .iter()
+        .map(|(_, r)| r.right())
+        .chain(rects.iter().map(|r| r.right()))
+        .fold(0.0f32, f32::max);
+    assert!(
+        widest <= 700.5,
+        "something of the strip is painted past the window edge: {widest}"
+    );
+}

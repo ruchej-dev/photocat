@@ -3584,8 +3584,23 @@ end and on `Stop`.
 2. A window opened on a stale mark shows one line — “the last pass was interrupted after N files” —
 and offers the same run again; no pass starts by itself.
 3. The mark survives a `kill -9`; the test of M29.1 is the test of this one.
-**Files.** `crates/photocat-data/src/db/settings.rs`, `crates/photocat-engine/src/index.rs`, `crates/photocat-ui/src/app.rs`, `crates/photocat-ui/src/shell/top_strip.rs`,
-`crates/photocat-core/src/i18n/terms/*`.
+**Done (2026-11-30).** `db::RunMark { started, root, count }` lives in its own subject file,
+`crates/photocat-data/src/db/run_mark.rs` — `settings.rs` was at 659 of the 700 lines the budget
+allows — under the one `settings` key `index_run` as JSON, so the schema does not move. `index::run`
+writes the mark once the walk and the pool are ready, the writer moves `count` **inside the batch
+transaction** (so the mark never counts fewer files than landed) and on the batch timer when a resumed
+run writes no rows; the end of the run — complete, stopped or failed — clears it in one line after
+the writer joined. The window reads the mark in `reload` (not while its own index pass runs) and the
+top strip draws one line: “the last pass was interrupted after N files” (the count through
+`i18n::count`), the folder and the start time, “Index again” (the ordinary `index_roots` over the
+same root) and a “×” that removes the value (`App::dismiss_run_mark`). No pass starts by itself.
+Measured on the corpus: `index` 61.8–67.7 s over four runs against 59.6–65.7 s of M29.5; `SIGKILL`
+12 s in left 384 rows and a mark counting 384, the next run 1 846 indexed + 384 unchanged and no mark.
+Tests: +1 db, +2 `index.rs`, +2 frame tests, and the M29.1 `SIGKILL` test asserts the mark and its
+absence. `cargo test` **395 passed, 0 failed, 21 ignored**, clippy clean, `check.sh` 47 / 0,
+`rust-analyzer` 0.
+**Files.** `crates/photocat-data/src/db/run_mark.rs`, `crates/photocat-engine/src/index.rs`, `crates/photocat-ui/src/{app.rs,actions/,shell/top_strip.rs}`,
+`crates/photocat-core/src/i18n/terms/shell.rs`.
 
 **M29.7 — the guard test: the archive is only read.**
 **Goal.** “The originals do not suffer” is a test, not a promise.

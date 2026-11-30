@@ -29,6 +29,8 @@ struct Loaded {
     face_skipped: usize,
     face_todo: usize,
     face_proposals: Vec<db::FaceProposal>,
+    /// The mark of a run that died with the process (M29.6); `None` when the last run ended.
+    run_mark: Option<db::RunMark>,
 }
 
 impl App {
@@ -73,6 +75,7 @@ impl App {
     fn load_index(&mut self) -> Result<Loaded> {
         db::open(&self.db_path).and_then(|c| {
             let settings = db::load_settings(&c);
+            let run_mark = db::RunMark::load(&c);
             let source = embed::tag_source(embed::active_entry(&settings));
             // A switched-off folder is hidden from every view (M26.1). The rows are dropped here,
             // before they reach `items`, so the grid, the calendar, the albums, the duplicates,
@@ -196,6 +199,7 @@ impl App {
                 face_skipped,
                 face_todo,
                 face_proposals,
+                run_mark,
             })
         })
     }
@@ -220,6 +224,7 @@ impl App {
             face_skipped,
             face_todo,
             face_proposals,
+            run_mark,
         } = loaded;
         // The language comes from the settings that have just been read: the `lang` of
         // this frame is still the default one on the first load, and the first status line
@@ -272,6 +277,11 @@ impl App {
         // "Time to check" is recomputed on load and after every pass, not on every frame:
         // the term changes once a day.
         self.verify_due = db::verify_due(&self.settings, chrono::Utc::now());
+        // M29.6: the mark belongs to a run that is over. While this window runs a pass, the pass
+        // row is the news and the mark on disk is that very run.
+        if self.rx.is_none() {
+            self.interrupted = run_mark;
+        }
         self.items = rows;
         self.refresh_missing_previews();
         self.trash_items = trashed;

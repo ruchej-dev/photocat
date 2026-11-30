@@ -316,4 +316,24 @@ pub const TERMS: &[(&str, &str)] = &[
         " ({} faces of catalogs with faces off kept as they are)",
         " ({} лиц каталогов с выключенными лицами оставлены как есть)",
     ),
+    // --- the mark of a run that died with the process (M29.6) ------------------
+    ("the last pass was interrupted after {}", "прошлый проход прерван: {}"),
+    ("{} · started {}", "{} · начат {}"),
+    ("Index again", "Запустить снова"),
+    (
+        "the files the dead run wrote are in the index, the rest are not: this starts the same pass over the same folder",
+        "файлы, которые проход успел записать, уже в индексе, остальные — нет: кнопка повторяет тот же проход по тому же каталогу",
+    ),
+    (
+        "dismiss the note about the interrupted pass",
+        "убрать отметку о прерванном проходе",
+    ),
+    (
+        "the note about the interrupted pass is gone",
+        "отметка о прерванном проходе снята",
+    ),
+    (
+        "the note about the interrupted pass is not removed: {}",
+        "отметка о прерванном проходе не снята: {}",
+    ),
 ];
