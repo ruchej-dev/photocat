@@ -31,18 +31,8 @@ impl FaceModel {
         let dir = model_dir(settings);
         let threads = threads.max(1);
         let env = embed::shared_environment()?;
-        let det = Session::builder(&env)
-            .map_err(oe)?
-            .with_intra_threads(threads)
-            .map_err(oe)?
-            .commit_from_file(dir.join("det.onnx"))
-            .map_err(oe)?;
-        let rec = Session::builder(&env)
-            .map_err(oe)?
-            .with_intra_threads(threads)
-            .map_err(oe)?
-            .commit_from_file(dir.join("rec.onnx"))
-            .map_err(oe)?;
+        let det = embed::session(&env, &dir.join("det.onnx"), threads)?;
+        let rec = embed::session(&env, &dir.join("rec.onnx"), threads)?;
         Ok(Self { _env: env, det, rec })
     }
 

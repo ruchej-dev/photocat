@@ -3,6 +3,7 @@
 use photocat_data::db::{self, FileRow, Progress};
 use photocat_core::derive;
 use photocat_core::i18n::{self, Lang};
+use photocat_core::sysinfo::{self, Budget};
 use photocat_core::tools;
 use anyhow::Result;
 use rayon::prelude::*;
@@ -76,6 +77,8 @@ pub struct Stats {
     pub seconds: f64,
     /// The pass was stopped by the owner: the remaining files were not processed.
     pub cancelled: bool,
+    /// The memory the pass held and the time its workers waited for it (M30.2).
+    pub spend: sysinfo::Spend,
     /// The language of the report (M21.6): the caller sets it before printing; English by default.
     pub lang: Lang,
 }
@@ -102,7 +105,9 @@ impl std::fmt::Display for Stats {
                 format!("{:.1}", self.seconds),
             ],
         );
-        write!(f, "{prefix}{body}")
+        write!(f, "{prefix}{body}")?;
+        f.write_str(&self.spend.note(self.lang))?;
+        Ok(())
     }
 }
 
@@ -165,8 +170,9 @@ pub fn run(
         p.set_msg(i18n::t(lang, "the walk over the folder is done"));
     }
 
+    let budget = Budget::for_machine(Some(jobs));
     let pool = rayon::ThreadPoolBuilder::new()
-        .num_threads(jobs.max(1))
+        .num_threads(budget.threads())
         .build()?;
     // From here on nothing returns early: the writer owns the mark and `clear_mark` takes it away
     // whatever the writer answered.
@@ -194,24 +200,39 @@ pub fn run(
                 return;
             }
             let key = path.to_string_lossy().to_string();
-            if let Ok(md) = std::fs::metadata(path) {
-                let size = md.len() as i64;
-                let mtime = md
-                    .modified()
-                    .ok()
-                    .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-                    .map(|d| d.as_secs() as i64)
-                    .unwrap_or(0);
-                let kind = derive::kind_of(path).unwrap_or("other");
-                if can_skip(existing.get(&key), size, mtime, kind) {
-                    skipped.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                    done.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                    if let Some(p) = &progress {
-                        p.tick();
-                    }
-                    return;
+            let meta = std::fs::metadata(path);
+            let size = meta.as_ref().map(|m| m.len() as i64).unwrap_or(0);
+            let mtime = meta
+                .as_ref()
+                .ok()
+                .and_then(|m| m.modified().ok())
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map(|d| d.as_secs() as i64)
+                .unwrap_or(0);
+            let kind = derive::kind_of(path).unwrap_or("other");
+            if meta.is_ok() && can_skip(existing.get(&key), size, mtime, kind) {
+                skipped.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                done.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                if let Some(p) = &progress {
+                    p.tick();
                 }
+                return;
             }
+            // The memory of one file, held while it is decoded (M30.2): the pool has the
+            // budget's threads, and a worker that does not fit waits instead of forcing the
+            // machine into swap. A video's frame is decoded by `ffmpeg` in another process, so
+            // only its bytes are ours; a photo also holds its frame.
+            let dims = if kind == "image" {
+                derive::image_dimensions(path)
+            } else {
+                None
+            };
+            let reserve = if kind == "video" {
+                size.max(0) as u64
+            } else {
+                sysinfo::photo_reserve(size.max(0) as u64, dims)
+            };
+            let _permit = budget.acquire(reserve);
             let res = process(path, &root, &thumbs_dir, tools, lang);
             match res {
                 Ok((rec, size, soft_error)) => {
@@ -259,6 +280,7 @@ pub fn run(
         bytes: bytes.load(std::sync::atomic::Ordering::Relaxed),
         seconds: t0.elapsed().as_secs_f64(),
         cancelled: progress.as_ref().is_some_and(|p| p.cancelled()),
+        spend: budget.spend(),
         lang: Lang::default(),
     })
 }

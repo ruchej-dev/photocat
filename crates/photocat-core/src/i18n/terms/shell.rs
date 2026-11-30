@@ -316,6 +316,10 @@ pub const TERMS: &[(&str, &str)] = &[
         " ({} faces of catalogs with faces off kept as they are)",
         " ({} лиц каталогов с выключенными лицами оставлены как есть)",
     ),
+    (
+        " ({} s waiting for memory)",
+        " ({} с в ожидании памяти)",
+    ),
     // --- the mark of a run that died with the process (M29.6) ------------------
     ("the last pass was interrupted after {}", "прошлый проход прерван: {}"),
     ("{} · started {}", "{} · начат {}"),

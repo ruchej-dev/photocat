@@ -5,6 +5,7 @@
 use photocat_data::db::{self, FileRow, Progress};
 use photocat_core::derive;
 use photocat_core::i18n::{self, Lang};
+use photocat_core::sysinfo::{self, Budget};
 use photocat_core::tools::Tool;
 use anyhow::Result;
 use rayon::prelude::*;
@@ -28,6 +29,8 @@ pub struct Stats {
     pub seconds: f64,
     /// The pass was stopped by the owner: the remaining files are left for next time.
     pub cancelled: bool,
+    /// The memory the pass held and the time its workers waited for it (M30.2).
+    pub spend: sysinfo::Spend,
     /// The language of the report (M21.6): the caller sets it before printing; English by default.
     pub lang: Lang,
 }
@@ -76,6 +79,7 @@ impl std::fmt::Display for Stats {
             );
             write!(f, "{note}")?;
         }
+        f.write_str(&self.spend.note(self.lang))?;
         Ok(())
     }
 }
@@ -244,6 +248,7 @@ fn run_selected(
             chars: 0,
             seconds: t0.elapsed().as_secs_f64(),
             cancelled: true,
+            spend: sysinfo::Spend::default(),
             lang: Lang::default(),
         });
     }
@@ -267,8 +272,9 @@ fn run_selected(
         p.set_msg(format!("OCR: {}", settings.ocr_lang));
     }
 
+    let budget = Budget::for_machine(Some(jobs));
     let pool = rayon::ThreadPoolBuilder::new()
-        .num_threads(jobs.max(1))
+        .num_threads(budget.threads())
         .build()?;
 
     let (tx, rx) = mpsc::channel::<(i64, String, String)>();
@@ -296,6 +302,9 @@ fn run_selected(
             if progress.as_ref().is_some_and(|p| p.cancelled()) {
                 return;
             }
+            // The full decoded frame, held while it is turned into the OCR PNG (M30.2).
+            let dims = derive::image_dimensions(Path::new(&f.path));
+            let _permit = budget.acquire(sysinfo::photo_reserve(f.size.max(0) as u64, dims));
             match derive::ocr_image(&tools, Path::new(&f.path), &lang, MAX_SIDE) {
                 Ok(text) => {
                     let _ = tx.send((f.id, f.sha256.clone(), text));
@@ -330,6 +339,7 @@ fn run_selected(
         chars,
         seconds: t0.elapsed().as_secs_f64(),
         cancelled: progress.as_ref().is_some_and(|p| p.cancelled()),
+        spend: budget.spend(),
         lang: Lang::default(),
     })
 }

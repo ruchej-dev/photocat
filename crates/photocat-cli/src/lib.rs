@@ -104,6 +104,7 @@ mod cli_i18n_tests {
             seconds: 1.5,
             cancelled: false,
             lang: Lang::En,
+            spend: Default::default(),
         };
         let text = index.to_string();
         assert!(text.contains("indexed 2/3 files"), "{text}");
@@ -126,6 +127,7 @@ mod cli_i18n_tests {
             seconds: 2.0,
             cancelled: false,
             lang: Lang::En,
+            spend: Default::default(),
         };
         let text = ocr.to_string();
         assert!(text.contains("recognised 3 of 4 files"), "{text}");
@@ -146,6 +148,7 @@ mod cli_i18n_tests {
             seconds: 3.0,
             cancelled: false,
             lang: Lang::En,
+            spend: Default::default(),
         };
         assert!(faces.to_string().contains("scanned 8 of 10 photos"));
         faces.lang = Lang::Ru;

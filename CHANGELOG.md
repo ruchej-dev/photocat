@@ -33,6 +33,11 @@ maintainer needs. A release takes the `[Unreleased]` section, gives it a version
 - `photocat doctor` opens with the machine itself: the cores, the RAM, the RAM available now and the
   80 % default budget the passes may take; the numbers come from one module on Linux, Windows and
   macOS, with no new dependency [M30.1].
+- Every pass takes its threads and its memory from one budget: 80 % of the cores and of the RAM
+  available now, lowered by the settings, and one decoded photo is reserved before it is decoded, so
+  a worker that does not fit waits and says so instead of pushing the machine into swap; `index`,
+  `embed`, `ocr` and `faces` follow it, and on Linux a container's cgroup limit is what the machine
+  reports [M30.2].
 
 ### Changed
 

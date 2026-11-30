@@ -11,6 +11,7 @@ mod download;
 mod kmeans;
 mod model;
 mod search;
+mod session;
 mod tags;
 
 #[cfg(test)]
@@ -20,4 +21,5 @@ pub use download::*;
 pub use kmeans::*;
 pub use model::*;
 pub use search::*;
+pub use session::*;
 pub use tags::*;

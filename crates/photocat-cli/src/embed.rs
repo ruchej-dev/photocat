@@ -12,7 +12,13 @@ use super::{language, report};
 pub fn run(args: &[String]) -> Result<()> {
     let db_path = db::resolve_db(flag_str(args, "--db").map(PathBuf::from).as_deref())?;
     let lang = language(args)?;
-    let jobs = flag_num(args, "--jobs", 8);
+    // The threads come from the settings, the same number the other passes start with; the budget
+    // in the pass lowers it to what the machine allows (M30.2).
+    let settings = {
+        let conn = db::open(&db_path)?;
+        db::load_settings(&conn)
+    };
+    let jobs = flag_num(args, "--jobs", settings.index_jobs as u64);
     let batch = flag_num(args, "--batch", 8);
     if args.iter().any(|a| a == "--retag") {
         let stats = embed::retag(&db_path, jobs, Some(Arc::new(Progress::default())))?;

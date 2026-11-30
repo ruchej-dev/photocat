@@ -337,6 +337,7 @@ impl App {
                 bytes,
                 seconds: t0.elapsed().as_secs_f64(),
                 cancelled,
+                spend: Default::default(),
                 lang,
             }));
         });

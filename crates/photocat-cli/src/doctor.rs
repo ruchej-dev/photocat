@@ -21,6 +21,9 @@ pub fn run(args: &[String]) -> Result<()> {
     let lang = settings.lang;
 
     let facts = sysinfo::MachineFacts::read();
+    // The budget M30.2 actually hands out: 80 % of the cores, lowered again when the memory can
+    // feed fewer decodes than there are cores.
+    let budget = sysinfo::Budget::new(facts, Some(settings.index_jobs), None);
     println!(
         "{}",
         i18n::fill(
@@ -37,10 +40,10 @@ pub fn run(args: &[String]) -> Result<()> {
         "{}",
         i18n::fill(
             lang,
-            "default budget: {} threads · {} RAM (80 % of the cores and of the available RAM)",
+            "budget: {} · {} RAM (80 % of the cores and of the available RAM, or the settings, whichever is lower)",
             &[
-                facts.default_threads().to_string(),
-                db::human_in(lang, facts.default_ram_limit() as i64),
+                i18n::count(lang, budget.threads(), "thread"),
+                db::human_in(lang, budget.mem_limit() as i64),
             ]
         )
     );

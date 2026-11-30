@@ -22,7 +22,7 @@ the budget).
 | `photocat-core` | `derive` | files, `image`, `image_hasher`, `kamadak-exif`, `sha2`, `tools` | DB, UI, parallelism |
 | `photocat-core` | `tools` | `std::process`, `PATH`, `anyhow` | DB, UI, decoding |
 | `photocat-core` | `flags` | `std` only; `--name value`, `--name=value`, a number, a switch | DB, UI, decoding |
-| `photocat-core` | `sysinfo` | `std` only; `MachineFacts { cores, ram_total, ram_available }` and `read()`, the 80 % default budget; `/proc/meminfo`, `GlobalMemoryStatusEx`, `hw.memsize` + `host_statistics64` behind one `#[cfg(unix)]`/`#[cfg(windows)]` pair (ADR 0057) | DB, UI, decoding |
+| `photocat-core` | `sysinfo` | `std` only; `MachineFacts { cores, ram_total, ram_available }` and `read()`, and the `Budget { threads, mem_limit }` a pass spends with `acquire(bytes) -> Guard` (M30.2, ADR 0058); `/proc/meminfo` (with the cgroup v2 `memory.max` ceiling), `GlobalMemoryStatusEx`, `hw.memsize` + `host_statistics64` behind one `#[cfg(unix)]`/`#[cfg(windows)]` pair (ADR 0057) | DB, UI, decoding |
 | `photocat-data` | `db` | `rusqlite`, `anyhow`, `tools` (the settings type), `i18n` (the language type) | decoding, egui |
 | `photocat-data` | `storage` | `db` for the DB paths, `walkdir`; removes only `<cache>/photocat/` | archive, egui |
 | `photocat-data` | `recycle` | `db`, `i18n`, the `trash` crate; moves to the OS trash after confirmation | previews, egui |
@@ -90,14 +90,15 @@ crates/
   photocat/src/main.rs   the dispatch match and nothing else
   photocat-cli/src/      lib.rs declares one module per subcommand, flags re-exported from core
   photocat-core/src/     derive/ (hash.rs, exif.rs, preview.rs, video.rs, text.rs, vision.rs),
-                         tools.rs, flags.rs, sysinfo.rs (the machine's cores and RAM, ADR 0057),
+                         tools.rs, flags.rs, sysinfo.rs (the machine's cores and RAM and the
+                         pass budget, ADR 0057/0058),
                          i18n/ (lang.rs, table.rs, terms/ with one file per area), lib.rs
   photocat-data/src/     db/ (schema.rs with the CREATE/ALTER, SCHEMA_VERSION, init and open,
                          settings.rs, files.rs, albums.rs, tags.rs, faces.rs, progress.rs,
                          human.rs), storage.rs, recycle.rs
   photocat-engine/src/   index.rs, dupes.rs, organize/ (plan.rs, apply.rs, export/ with plan.rs,
                          names.rs, apply.rs, cache.rs, cli.rs), verify/ (compare.rs, manifest.rs)
-  photocat-ml/src/       embed/ (model.rs, download.rs, tags.rs, search.rs, kmeans.rs),
+  photocat-ml/src/       embed/ (model.rs, session.rs, download.rs, tags.rs, search.rs, kmeans.rs),
                          faces/ (detect.rs, align.rs, embed.rs, clusters.rs, matches.rs),
                          ocr.rs, eval.rs
   photocat-player/src/   player/ (demux.rs, decode.rs, audio.rs, present.rs)
@@ -1054,8 +1055,45 @@ not with a different labelled set.
 | 2026-11-30 | the corpus, 2 230 files / 21.2 GiB, a fresh cache and DB for every run, release build (M29.7) | the guard `crates/photocat/tests/archive_untouched.rs` (`--ignored`, `PHOTOCAT_BENCH_CORPUS`): snapshot every path, size, mtime and sha256, `SIGKILL` the index run at a random point, then the same pass again | **2 231 entries hashed in 18.7 s** (the folder plus 2 230 files, 21.2 GiB); the run killed at **737 rows** 38.3 s in; the archive identical and no `.part` beside an original; the next run **1 493 indexed + 737 unchanged + 1 error** (the known broken JPEG) in **38.8 s**, after which no `.part` and no `.tmp` is left anywhere under the tree or the cache. The two ordinary tests cost **9.2 s** of the suite |
 | 2026-11-30 | the corpus, 2 230 files / 21.2 GiB, a fresh cache and DB for every run, release build (M29.1) | `photocat index` with one transaction for the whole run (the code before M29.1) and with `PHOTOCAT_INDEX_BATCH_HZ` 1, 10 and 100; in parallel a second connection repeats `UPDATE files SET decision='keep'` every 50 ms | the run **57.1 s** in one transaction, **56.6 s** at 1 batch a second, **55.7 s** at 10, **58.3 s** at 100 (+2.1 %); the competing write waits **1.04 / 0.11 / 0.02 s** at most with **0** refusals in 841 / 1 457 / 1 719 writes (before M29.1 every write in that window failed after `busy_timeout`); `SIGKILL` mid-run leaves `integrity_check` = `ok`, the committed rows in place and the next run reporting them as "unchanged" |
 | 2026-11-30 | this machine (Arch Linux, 16 cores of an AMD CPU, 15.4 GiB RAM), release build (M30.1) | `MachineFacts::read()` a thousand times (`cargo test --release -- --ignored machine_facts_measurement --nocapture`) | **22.4 µs per read** (16 cores, 16 484 749 312 B total, 12 825 079 808 B available at that moment) — one `/proc/meminfo` read here, so reading at start and again on every opening of the Resources page costs a frame nothing; `doctor` prints the same numbers and the 80 % budget they resolve to (12 of 16 threads, 9.6 GiB of the 12.0 GiB available) |
+| 2026-11-30 | this machine, release build (M30.2) | `MachineFacts::read()` a thousand times, now with the cgroup v2 `memory.max`/`memory.current` pair | **29.5 µs per read** (from 22.4 µs in M30.1): three more small reads, still nothing for a start and a page opening || 2026-11-30 | the corpus, 2 230 files / 21.2 GiB, a fresh DB in `/tmp`, release build (M30.2) | `index --jobs 8` in a systemd user scope with `MemorySwapMax=0`, peak RSS polled from `VmHWM` every 50 ms, three runs | **70.2 / 68.4 / 67.9 / 67.7 s** across four runs, **1 089 696 KiB** peak RSS (1.04 GiB) on the timed run that carried the poll, **0 B** of swap — the budget allowed 9.7 GiB and the pass never came near it (8 workers × 84–168 MB); CPU 498–505 s of user time over 68 s of wall clock = **7.3–7.4 cores** of 16, i.e. 46 % of the machine and well under the 80 % rule |
+| 2026-11-30 | the same corpus and DB with CLIP multilingual, `--jobs 8 --batch 8` (M30.2) | `embed --refresh`, peak RSS from `VmHWM` | **93.5 s** for 2 229 files, **421 164 KiB** peak RSS (the 217.5 MiB model and the 8-preview batches), no swap |
+| 2026-11-30 | the same corpus and DB, `--jobs 4` (M30.2) | `ocr`, peak RSS from `VmHWM` | **85.2 s**, 356 of 357 files, **400 368 KiB** peak RSS, no swap |
+| 2026-11-30 | the quick corpus, 120 photos of the real archive (hard links), `--jobs 2` (M30.2) | `faces` on a fresh DB, peak RSS from `VmHWM` | **32.6 s**, 120/120 photos, 112 faces, 67 groups, **629 364 KiB** peak RSS (the 182.4 MiB face model plus two full frames), no swap. The full-corpus `faces` run is M30.5's row: a first attempt drove the machine into a freeze under `MemorySwapMax=0` after ~3 minutes and was not repeated |
+| 2026-11-30 | Docker `archlinux:base-devel`, `--cpus 2 --memory 4g --memory-swap 4g`, the corpus mounted read-only (M30.2) | `doctor` and `index --jobs 8`, peak RSS from `VmHWM`, cgroup `memory.peak` and `memory.swap.peak` | the machine is seen as **2 cores · 4.0 GiB available** (cgroup v2), so the budget is **1 thread · 3.2 GiB**; the index takes **284.1 s** and peaks at **633 192 KiB** of RSS (618 MiB) with **0 B** of swap; 259 errors because the image has no `ffmpeg` (258 videos) and the corpus has one broken JPEG; the cgroup's `memory.peak` reaches the 4 GiB cap on page cache alone |
+| 2026-11-30 | a systemd user scope with `MemoryMax=768M`, `taskset -c 0-7`, a fresh DB (M30.2) | `doctor` | **8 cores · 765.2 MiB available**, and the budget resolves to **3 threads · 612.2 MiB** instead of the 6 threads the cores alone would give: the memory lowers the thread count by itself, as the plan asks |
 
 Rule: numbers without a corpus and a date do not enter the table.
+
+## The budget of a pass: 80 %, per file (M30.2, ADR 0058)
+
+The machine's facts (M30.1) become a `sysinfo::Budget { threads, mem_limit }` that every pass builds
+once, before its pool. The defaults are 80 % of the cores and 80 % of the RAM **available now**; the
+settings are a cap and can only lower them (`min(setting, 80 %)`), so the owner's rule is a ceiling
+and not a suggestion. The thread count is lowered a second time by the memory: a worker holds one
+photo, so `mem_limit / photo_reserve(0, None)` is the number of photos the RAM can feed, and a
+machine with many cores and little RAM gets fewer workers by itself. On a 768 MiB cgroup over 8
+cores the budget resolves to 3 threads of 6, not 6.
+
+`photo_reserve(file_bytes, dims) = file_bytes + w * h * 7` is the honest reservation of one decoded
+photo: three bytes a pixel for the `RGB8` frame, one for the grey copy the dHash and the sharpness
+read, and the rest for the scaled copy and the encoder — 168 MB at 24 megapixels, 84 MB at 12. The
+pass reads the size from the image header (`derive::image_dimensions`, no decode) and holds
+`budget.acquire(...)` until the file is done; a video reserves only its own bytes, because its frame
+is decoded by `ffmpeg` in another process. A file larger than the whole budget takes the whole budget
+and is decoded alone, and a worker that does not fit waits for the others to give their memory back
+instead of pushing the machine into swap; the wait is counted and printed by the report
+(` (1.2 s waiting for memory)`).
+
+`index`, `embed`, `ocr` and `faces` take `budget.threads()` for their `rayon` pool; the ONNX sessions
+take it through `embed::session` (`intra = threads`, `inter = 1`: the pass already spreads files over
+the threads, a second level would multiply the count past the budget). The model weights sit beside
+the budget in the 20 % the rule leaves: 182–393 MiB against a limit measured in gigabytes. On a
+cgroup v2 system — a container — Linux reports `min(MemAvailable, memory.max - memory.current)` as
+available RAM, so the budget follows the container, not the host it runs on.
+
+`doctor` prints the budget this install resolves to (`budget: 8 threads · 9.7 GiB RAM (80 % of the
+cores and of the available RAM, or the settings, whichever is lower)`), and the pass reports append
+the waiting time when a worker had to wait.
 
 ## Long passes: cancel and resume
 
@@ -1117,10 +1155,11 @@ installed, downloaded or opened; the press is repeated after the install.
 **`doctor`** prints for each program the version, where the path comes from (settings or `PATH`),
 the file it found, why it is needed and what breaks without it; then the tesseract languages against
 `settings.ocr_lang` (`rus+eng` by default), the CLIP model and the DB size. Since M30.1 it opens
-with the machine itself — cores, RAM and the RAM available now, then the 80 % default budget that
-M30.2 will hand to the passes — read once by `core::sysinfo::MachineFacts` (22 µs on the 16-core
-machine of 2026-11-30, ADR 0057). A missing program is a state, not a crash: only its own kind of
-work is disabled.
+with the machine itself — cores, RAM and the RAM available now — read once by
+`core::sysinfo::MachineFacts` (22 µs in M30.1, 29.5 µs with the cgroup pair of M30.2, on the
+16-core machine of 2026-11-30, ADR 0057); since M30.2
+the next line is the `Budget` the passes receive, lowered by the settings and by the memory (ADR
+0058). A missing program is a state, not a crash: only its own kind of work is disabled.
 
 ## Cross-platform
 

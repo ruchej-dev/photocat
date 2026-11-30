@@ -1747,3 +1747,55 @@ call sites do not change.
 elsewhere in `crates/`; a background thread that samples the machine "just in case" (M30.4 adds the
 one sampler the status bar needs, and only then); reporting a RAM number the OS did not give (a
 failed read is zero, and the caller decides what "unknown" means).
+
+---
+
+## 0058. A pass takes 80 % of the machine through one budget, one photo at a time (accepted)
+
+**Status: accepted by the owner (M30, 2026-11-30); the mechanism is M30.2, the settings page M30.3.**
+`crates/photocat-core/src/sysinfo.rs` holds `Budget { threads, mem_limit }`; the passes build it once
+and spend it.
+
+**The question.** The owner's rule is "the app must not take more than 80 % of the machine's cores
+and RAM", and the number must follow the machine, not a value written at the first launch. Two
+things have to be decided: what exactly 80 % means, and how a worker that wants more memory than is
+left behaves.
+
+**Decision: 80 % is a ceiling, the settings can only lower it.** The default is 80 % of the cores
+and 80 % of the RAM **available now** (not of the total, so a busy machine gives a pass less); a
+stored setting is applied as `min(setting, 80 %)`, never above. On top of that, the thread count is
+lowered by the memory: `mem_limit / photo_reserve(0, None)` is how many decoded photos the RAM can
+feed, so a machine with many cores and little RAM gets fewer workers without anyone choosing a
+number (a 768 MiB cgroup over 8 cores resolves to 3 threads of 6).
+
+**Decision: the reservation is per file and honest.** `photo_reserve(file, dims) = file + w * h * 7`
+— the `RGB8` frame, the grey copy the dHash reads and the scaled copy and encoder, 168 MB at 24
+megapixels. The size comes from the image header (`derive::image_dimensions`), so the pass reserves
+before it decodes. A video reserves its own bytes only: its frame is decoded by `ffmpeg` in another
+process. A file larger than the whole budget takes the whole budget and is decoded alone; a worker
+that does not fit waits on a `Condvar` for the others to release, and the wait is counted and put
+in the report. Nothing ever swaps on purpose, and nothing kills a pass behind the owner's back: the
+pass simply runs with fewer workers at once.
+
+**ONNX threads.** `embed::session` is the only place an `ort` session is built: `intra` is the
+budget's thread count, `inter` is 1. The pass already spreads files over the threads; a second
+level would multiply the count past what the machine gave. The model weights (182–393 MiB) live in
+the 20 % the rule leaves free, not inside the per-file budget.
+
+**Containers.** On Linux the available RAM is `min(MemAvailable, memory.max - memory.current)` of
+the cgroup v2 hierarchy when a limit is set. Without it a container would be told about the host's
+RAM and the budget would promise memory it cannot get; the 4 GB / 2-core measurement of M30.2
+relies on this branch.
+
+**Licence and dependencies.** No new dependency: the reservation is one `Mutex<State>` and one
+`Condvar`. What we would do without it: a fixed thread cap from `available_parallelism` and no
+memory accounting — the state before M30.2. Accounting alone does not make an archive of very large
+frames cheap: the first measured full-archive face pass (8 workers, swap off in the measurement
+scope) froze a 15 GiB machine after ~3 minutes, and the cause is not established — the budget
+allowed what the 80 % rule allows, and the same frames were decoded before M30.2. What the budget
+adds is the number to measure and to tune (M30.5). Revisit this if a pass ever needs a shared budget
+across processes; today every pass owns its own.
+
+**Forbids:** a second thread pool that ignores the budget; a pass that reserves nothing and hopes;
+a setting that raises the 80 % ceiling; a `sysinfo`-style sampler inside this module (M30.4 adds the
+one sampler the status bar needs, and only then).

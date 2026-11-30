@@ -50,6 +50,18 @@ pub fn load_oriented(src: &Path) -> Result<image::DynamicImage> {
     Ok(img)
 }
 
+/// The pixel size from the header alone, without decoding the frame (M30.2): a pass reserves the
+/// memory of a photo before it decodes it, and the header is a few hundred bytes.
+pub fn image_dimensions(src: &Path) -> Option<(u32, u32)> {
+    let (w, h) = image::ImageReader::open(src)
+        .ok()?
+        .with_guessed_format()
+        .ok()?
+        .into_dimensions()
+        .ok()?;
+    (w > 0 && h > 0).then_some((w, h))
+}
+
 /// A fast frame for the full-screen viewer: a JPEG is decoded downscaled straight away
 /// through libjpeg-turbo (Linux), the EXIF rotation is applied afterwards. Other formats
 /// and platforms go through `load_oriented` + `thumbnail`.

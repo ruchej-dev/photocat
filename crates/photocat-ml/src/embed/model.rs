@@ -3,6 +3,7 @@
 use photocat_data::db;
 use super::download::check_model_in;
 use super::search::cosine;
+use super::session::session;
 use photocat_core::derive;
 use anyhow::{bail, Context, Result};
 use ort::environment::Environment;
@@ -347,14 +348,8 @@ impl Model {
         let f = |name: &str| dir.join(name);
         let threads = threads.max(1);
         let env = shared_environment()?;
-        let vision = Session::builder(&env).map_err(oe)?
-            .with_intra_threads(threads).map_err(oe)?
-            .commit_from_file(f("vision.onnx"))
-            .map_err(oe)?;
-        let text = Session::builder(&env).map_err(oe)?
-            .with_intra_threads(threads).map_err(oe)?
-            .commit_from_file(f("text.onnx"))
-            .map_err(oe)?;
+        let vision = session(&env, &f("vision.onnx"), threads)?;
+        let text = session(&env, &f("text.onnx"), threads)?;
         let tokenizer = Tokenizer::from_file(f("tokenizer.json"))
             .map_err(|e| anyhow::anyhow!("cannot load the tokenizer: {e}"))?;
         // The dimension is a property of the model, not a global constant. Where the ONNX metadata

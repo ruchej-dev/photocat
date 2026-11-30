@@ -136,6 +136,7 @@ pub fn fill(lang: Lang, en: &'static str, values: &[String]) -> String {
 /// The nouns the interface counts, with their plural forms: English `[one, many]`, Russian
 /// `[one, 2–4, 5+]`. The forms live here so no Russian word appears on a screen.
 const NOUNS: &[(&str, [&str; 2], [&str; 3])] = &[
+    ("thread", ["thread", "threads"], ["поток", "потока", "потоков"]),
     ("file", ["file", "files"], ["файл", "файла", "файлов"]),
     ("photo", ["photo", "photos"], ["фото", "фото", "фото"]),
     ("shot", ["photo", "photos"], ["снимок", "снимка", "снимков"]),

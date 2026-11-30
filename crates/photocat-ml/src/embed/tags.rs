@@ -4,6 +4,7 @@ use super::download::model_bytes_in;
 use super::model::{active_entry, tag_source, Model, ModelEntry, TextKind};
 use photocat_data::db::{self, FileRow, Progress};
 use photocat_core::i18n::{self, Lang};
+use photocat_core::sysinfo::{self, Budget};
 use anyhow::{bail, Context, Result};
 use std::collections::HashSet;
 use std::path::Path;
@@ -477,7 +478,8 @@ pub fn embed_missing(
             lang: settings.lang,
         });
     }
-    let mut model = Model::load(&settings, threads)?;
+    let budget = Budget::for_machine(Some(threads));
+    let mut model = Model::load(&settings, budget.threads())?;
     // The tag dictionary comes from the DB: the owner's edits and the default are seeded before the pass.
     let defs = ensure_tag_defs(db_path, entry)?;
     model.set_tag_defs(&defs)?;
@@ -504,7 +506,14 @@ pub fn embed_missing(
             paths.push(thumbs_dir.join(rel));
             valid.push(*r);
         }
-        let vectors = match model.embed_thumbs(&paths) {
+        let vectors = {
+            // The previews are 320 px on the long side: the whole batch is a few megabytes, held
+            // while the model decodes it (M30.2).
+            let bytes = sysinfo::photo_bytes(320, 320) * part.len() as u64;
+            let _permit = budget.acquire(bytes);
+            model.embed_thumbs(&paths)
+        };
+        let vectors = match vectors {
             Ok(v) => v,
             Err(e) => {
                 // a batch may fail because of one broken preview — fall back to one by one
@@ -648,7 +657,8 @@ pub fn retag(db_path: &Path, threads: usize, progress: Option<Arc<Progress>>) ->
         p.set_total(rows.len());
         p.set_msg(i18n::t(settings.lang, "CLIP: recomputing the tags without the photos…"));
     }
-    let mut model = Model::load(&settings, threads)?;
+    let budget = Budget::for_machine(Some(threads));
+    let mut model = Model::load(&settings, budget.threads())?;
     let defs = ensure_tag_defs(db_path, entry)?;
     model.set_tag_defs(&defs)?;
     let mut tagged = 0usize;

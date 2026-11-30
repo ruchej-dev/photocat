@@ -3716,6 +3716,50 @@ limit and no pass swaps.
 **Files.** `crates/photocat-engine/src/index*`, `crates/photocat-ml/src/{embed,ocr,faces}/**`,
 `crates/photocat-core/src/sysinfo.rs`, `crates/photocat-cli/src/*`.
 
+**Done (2026-11-30).** `core::sysinfo::Budget { threads, mem_limit }` is the one budget a pass
+builds before its pool, with `acquire(bytes) -> Guard` (a `Mutex<State>` + `Condvar`, no new
+dependency; ADR 0058). The defaults are 80 % of the cores and 80 % of the RAM available now, and the
+settings are a cap: `min(setting, 80 %)`, never above, so the owner's rule stays a ceiling. The
+thread count is lowered a second time by the memory — `mem_limit / photo_reserve(0, None)` is how
+many decoded photos the RAM can feed — and a 768 MiB cgroup over 8 cores resolves to **3 threads of
+6** without anyone choosing a number.
+
+The reservation is honest per file: `photo_reserve(file, dims) = file + w * h * 7` (the `RGB8` frame,
+the grey copy the dHash reads and the scaled copy and encoder: 168 MB at 24 MP, 84 MB at 12 MP). The
+pass reads the size from the image header (`derive::image_dimensions`, no decode) and holds the guard
+until the file is done; a video reserves its own bytes only, because `ffmpeg` decodes its frame in
+another process. A file larger than the budget takes the whole budget and is decoded alone; a worker
+that does not fit waits and the wait is counted — `Spend { peak, waits, waited }` rides in the
+`index`/`ocr`/`faces` report as ` (1.2 s waiting for memory)`. `index`, `embed`, `ocr` and `faces`
+take `budget.threads()` for their pool and for `Model::load`/`FaceModel::load`; the new
+`embed/session.rs` is the only place an ONNX session is built, with `intra = threads`, `inter = 1`
+(the pass already spreads files over the threads; a second level would multiply the count past the
+budget). The weights sit in the 20 % the rule leaves.
+
+On Linux `MachineFacts` now reports `min(MemAvailable, memory.max - memory.current)` of cgroup v2 when
+a limit is set: a container would otherwise be told about the host's RAM and the budget would promise
+memory it cannot get. `doctor` prints the budget this install resolves to
+(`budget: 8 threads · 9.7 GiB RAM (80 % of the cores and of the available RAM, or the settings,
+whichever is lower)`), and the Russian line went through `count()` (`3 потока`, not `3 потоков`).
+
+**The numbers.** Corpus 2 230 files / 21.2 GiB, release: `index --jobs 8` **67.7 / 67.9 / 68.4 / 70.2 s** across four runs,
+peak RSS **1.04 GiB**, **0 B** swap, 498–505 s of user CPU over 68 s = **7.4 cores** of 16 (46 %);
+`embed --refresh` **93.5 s**, peak RSS **411 MiB**; `ocr --jobs 4` **85.2 s**, peak RSS **391 MiB**;
+`faces --jobs 2` on the 120-photo quick corpus **32.6 s**, peak RSS **614 MiB**. In Docker
+(`archlinux:base-devel`, `--cpus 2 --memory 4g --memory-swap 4g`) the machine is seen as **2 cores ·
+4.0 GiB available** → **1 thread · 3.2 GiB**; the index takes **284.1 s** and peaks at **618 MiB**
+of RSS with **0 B** of swap (259 errors: the image has no `ffmpeg` for the 258 videos, plus the known
+broken JPEG); the cgroup's own `memory.peak` reaches its 4 GiB ceiling on page cache alone. A first
+attempt at the full-corpus `faces` run (8 workers, `MemorySwapMax=0`) drove this 15 GiB machine into
+a hard freeze after ~3 minutes and was not repeated; the corpus row for `faces` is M30.5's. The
+cause is not established: the budget allowed what the 80 % rule allows, the same 8 frames were
+decoded before M30.2, and the measurement harness had swap off in the scope. Tests: +6 passing in `sysinfo` (the 80 % and the caps, the memory-fed thread count, a
+waiting reservation, the sentence the report carries in both languages, a file larger than the
+budget, the cgroup `max` parsing) and no test changed meaning; `cargo test` **405 passed, 0 failed,
+23 ignored**; clippy clean; `check.sh` 47 / 0;
+`source_language` 3; `rust-analyzer diagnostics .` 0 errors; the Windows and macOS branches of
+`photocat-core` still compile.
+
 **M30.3 — the settings page “Resources”.**
 **Goal.** The owner decides how much the app may take, and the choice is stored.
 **Acceptance criteria.**

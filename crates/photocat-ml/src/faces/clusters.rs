@@ -6,6 +6,7 @@ use super::MODEL_ID;
 use photocat_data::db::{self, FaceRow, Progress};
 use photocat_core::derive;
 use photocat_core::i18n::{self, Lang};
+use photocat_core::sysinfo::{self, Budget};
 use anyhow::{Context, Result};
 use rayon::prelude::*;
 use std::collections::{HashMap, HashSet};
@@ -64,6 +65,8 @@ pub struct Stats {
     pub errors: usize,
     pub seconds: f64,
     pub cancelled: bool,
+    /// The memory the pass held and the time its workers waited for it (M30.2).
+    pub spend: sysinfo::Spend,
     /// The language of the report (M21.6): the caller sets it before printing; English by default.
     pub lang: Lang,
 }
@@ -111,6 +114,7 @@ impl std::fmt::Display for Stats {
             let note = format!("; {}", self.matched);
             write!(f, "{note}")?;
         }
+        f.write_str(&self.spend.note(self.lang))?;
         Ok(())
     }
 }
@@ -166,6 +170,7 @@ pub fn run(
             errors: 0,
             seconds: t0.elapsed().as_secs_f64(),
             cancelled: true,
+            spend: sysinfo::Spend::default(),
             lang: settings.lang,
         });
     }
@@ -185,11 +190,13 @@ pub fn run(
             errors: 0,
             seconds: t0.elapsed().as_secs_f64(),
             cancelled: false,
+            spend: sysinfo::Spend::default(),
             lang: settings.lang,
         });
     }
 
-    let model = Arc::new(Mutex::new(FaceModel::load(&settings, jobs)?));
+    let budget = Budget::for_machine(Some(jobs));
+    let model = Arc::new(Mutex::new(FaceModel::load(&settings, budget.threads())?));
     let faces_dir = db::cache_dir().join("faces");
     std::fs::create_dir_all(&faces_dir)?;
     // The half-written crops of a killed face pass are never read again (M29.5).
@@ -199,12 +206,12 @@ pub fn run(
         p.set_msg(i18n::fill(
             settings.lang,
             "faces: model {}, threads {}",
-            &[MODEL_ID.to_string(), jobs.to_string()],
+            &[MODEL_ID.to_string(), budget.threads().to_string()],
         ));
     }
 
     let pool = rayon::ThreadPoolBuilder::new()
-        .num_threads(jobs.max(1))
+        .num_threads(budget.threads())
         .build()?;
     let (tx, rx) = mpsc::channel::<(i64, String, Vec<FaceRow>)>();
     let writer = {
@@ -227,6 +234,9 @@ pub fn run(
             if progress.as_ref().is_some_and(|p| p.cancelled()) {
                 return;
             }
+            // The full decoded frame of one photo, held while it is scanned (M30.2).
+            let dims = derive::image_dimensions(Path::new(&f.path));
+            let _permit = budget.acquire(sysinfo::photo_reserve(f.size.max(0) as u64, dims));
             match scan_one(&model, &faces_dir, f) {
                 Ok(faces) => {
                     let _ = tx.send((f.id, f.sha256.clone(), faces));
@@ -290,6 +300,7 @@ pub fn run(
         errors: errors.load(Ordering::Relaxed),
         seconds: t0.elapsed().as_secs_f64(),
         cancelled,
+        spend: budget.spend(),
         lang: settings.lang,
     })
 }
