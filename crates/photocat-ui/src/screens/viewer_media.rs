@@ -219,7 +219,6 @@ impl App {
     pub(crate) fn stop_video(&mut self) {
         self.video_lag_shown = false;
         self.video_ended = false;
-        self.video_tex_at = None;
         if let Some(mut p) = self.video.take() {
             p.stop();
         }
@@ -243,10 +242,12 @@ impl App {
             self.status = t(lang, "ffplay: the video is closed").into();
         }
         let Some(p) = self.video.as_ref() else { return };
-        let due = self
-            .video_tex_at
-            .is_none_or(|t| t.elapsed() >= std::time::Duration::from_millis(25));
-        if due && let Some(frame) = p.take_frame() {
+        // The file says how often it wants a frame (M37.4): a 60 fps clip was drawn at 30 because
+        // the conversion was gated to one frame in 25 ms and the window repainted in 33. One
+        // frame per repaint is the whole rule; the presentation thread already publishes them at
+        // their own times.
+        let interval_ms = p.frame_interval_ms();
+        if let Some(frame) = p.take_frame() {
             let image = egui::ColorImage::from_rgba_unmultiplied(
                 [frame.width, frame.height],
                 &frame.rgba,
@@ -261,7 +262,6 @@ impl App {
                     ))
                 }
             }
-            self.video_tex_at = Some(std::time::Instant::now());
         }
         if p.audio_lag() && !self.video_lag_shown {
             self.video_lag_shown = true;
@@ -288,7 +288,7 @@ impl App {
             return;
         }
         if p.is_playing() {
-            ctx.request_repaint_after(std::time::Duration::from_millis(33));
+            ctx.request_repaint_after(std::time::Duration::from_millis(interval_ms));
         }
     }
 

@@ -641,6 +641,17 @@ photocat-player   clock and presentation: frame → RGBA (1280 px) → Shared.fr
 - **The sound buffer.** 20 ms is asked for (`BufferSize::Fixed(rate / 50)`), with the device's own
   default as the fallback: a PipeWire device left to `Default` chose a buffer of ten seconds, the
   first callback took the whole ring and the sound arrived in bursts (M37.5).
+- **The window's rate follows the file (M37.4).** The presentation publishes the distance between
+  its last two frames (`Shared.frame_us`) and the viewer asks for a repaint at that distance, taking
+  one frame per repaint. The conversion used to be gated to one frame in 25 ms and the window
+  repainted in 33, so a 50/60 fps phone clip was drawn at 30; now a 15 fps file asks for a repaint
+  every 67 ms and a 60 fps one every 16.
+- **Where the time goes (M37.4).** `play` prints the decoder's cost and the conversion's cost per
+  frame next to the presented rate: 1.6 + 0.7 ms of 33 ms on the AVI, 17.8 + 1.2 ms of 42 ms on the
+  1080p file. If the presented rate is far below what those two numbers allow, the presentation or
+  the renderer is the limit — and `doctor` names the renderer the window last opened with (backend,
+  device type, device), which is how a remote session falling back to a software rasterizer shows
+  itself.
 - **Stop.** `Player::stop` does not wait for the threads (`join` hung the window: the owner could
   not close the program). The threads see the flag and exit on their own; verified — exiting after
   five frames takes 0.42 s.
@@ -1085,6 +1096,7 @@ not with a different labelled set.
 | 2026-11-30 | the owner's three files in `~/video`: `P1300517.AVI` (MJPG 640×480 30 fps, `pcm_u8`, 300 frames), `Лиза поёт бяки -буки.MOV` (MJPEG 160×120 15 fps, `yuvj422p`, `pcm_mulaw`, 588 frames), `2 156.MOV` (H.264 High L4.1 1920×1080 24 fps 17.1 Mbit/s, AAC, 2 887 frames) | `photocat play FILE --decode-only [--dump frame.ppm]` on the built-in player before and after M37.1/M37.2, release | AVI: `unknown video format` → **300/300** frames converted, 777–863 fps across three runs, 0.3 ms a frame; MJPEG MOV: **0/588** converted (a black window) → **588/588**, 3.9–7.0 kfps, 0.1 ms a frame; the AVI's first frame against ffmpeg's decode of the same frame: mean R/G/B **22.4 / 18.4 / 10.0** against **22.3 / 16.6 / 9.9**, at most **4 of 255** per pixel (before the JPEG full-range fix: 10.5 / 5.7 / 1.6, half the brightness). `2 156.MOV` unchanged by both changes |
 | 2026-11-30 | `2 156.MOV` of the same folder (H.264 High 1080p 24 fps) | `photocat play` with the clock and without sound, on Linux and on the Windows `photocat.exe` of the 2026-11-27 Release under Wine | Linux: **52.2 fps** decode and **23.9 fps** presented; the Windows executable: **42.0 fps** decode and **23.9 fps** presented — both hold the 24 fps source; `ffmpeg` decodes the same file in **3.0 s** of wall time (40×, 12 threads). The stutter reported on the owner's Windows machine is therefore decode/presentation headroom, not the containers: M37.4 collects that machine's own numbers |
 | 2026-11-30 | the owner's three files in `~/video` (AVI 8-bit PCM 8 kHz, MOV G.711 µ-law 8 kHz, MP4 AAC 1080p) | `photocat play FILE --frames N` with the clock and the sound, release, before and after M37.5 | AVI: `0.0 s` duration and every frame at PTS 0 — 129 frames in 11 s of wall time and a `last PTS` of 0.00 s — now **10.0 s** and **29.1 fps** for a 30 fps source with `last PTS 7.97 s`; MOV: `sound yes` with no decoder and `the sound is off` on every run — now a real G.711 decoder and no warning; the sound device with `BufferSize::Default` swallowed the whole ring in the first callback (`played` 480 001 samples for a 10 s file at 0.5 s of playback, ring 0), with 20 ms asked for `played` grows **24 000 samples per 0.5 s** (48 kHz, real time) and the ring keeps 4 s; `2 156.MOV` unchanged at 23.8 fps |
+| 2026-11-30 | the owner's three files in `~/video`, release | `photocat play FILE --frames 240..300` after M37.4, the window's own renderer from `doctor` | per frame: AVI decode **1.6 ms** + RGBA **0.7 ms** at one frame every 33 ms (30.1 fps presented); MJPEG MOV **0.8 + 0.4 ms** every 67 ms (15.0 fps); H.264 1080p **17.8 + 1.2 ms** every 42 ms (23.8 fps, 45 % of one core). The renderer of this machine: `Vulkan · IntegratedGpu · Intel(R) Graphics (ADL GT2)` |
 
 Rule: numbers without a corpus and a date do not enter the table.
 

@@ -161,6 +161,9 @@ maintainer needs. A release takes the `[Unreleased]` section, gives it a version
 - Videos of old cameras and phones play with their sound (8-bit PCM in AVI, G.711 in a `.MOV`), at
   their own speed (an AVI had no timestamps and went by in a second) and with a 20 ms sound buffer
   instead of a ten-second one [M37.5]
+- `photocat play` reports what a frame costs in the decoder and in the conversion, `doctor` names the
+  window's renderer, and the window draws a video at the file's own rate (a 60 fps clip is no longer
+  shown at 30) [M37.4a]
 - Saving a name, a tag or a decision on a duplicate during indexing no longer fails with “database
   is locked”: the index commits in batches and gives the lock back within a second, and a power cut
   now costs the batch being written instead of the whole run [M29.1].

@@ -267,6 +267,10 @@ pub struct Settings {
     pub lang: photocat_core::i18n::Lang,
     /// The interface theme (M22, ADR 0044): dark by default, light at the owner's choice.
     pub theme: ThemeMode,
+    /// The renderer the window last opened with, written by the window itself (M37.4): the backend,
+    /// the device type and its name, so `doctor` can tell a GPU from a software rasterizer when a
+    /// remote session makes video slow.
+    pub ui_renderer: String,
 }
 
 impl Default for Settings {
@@ -305,6 +309,7 @@ impl Default for Settings {
             verify_last_ok: false,
             verify_last_report: String::new(),
             // The project continues in English; Russian stays a choice in the settings.
+            ui_renderer: String::new(),
             lang: photocat_core::i18n::Lang::En,
             // The mock-up paints the dark palette as the main one: a family archive is looked at in the evening.
             theme: ThemeMode::Dark,
@@ -490,6 +495,7 @@ pub fn load_settings(conn: &Connection) -> Settings {
             "verify_last_report" => s.verify_last_report = v,
             "lang" => s.lang = photocat_core::i18n::Lang::parse(&v),
             "theme" => s.theme = ThemeMode::parse(&v),
+            "ui_renderer" => s.ui_renderer = v,
             _ => {}
         }
     }
@@ -528,6 +534,7 @@ pub fn save_settings(conn: &Connection, s: &Settings) -> Result<()> {
             "album_list",
             if s.album_list { "1" } else { "0" }.to_string(),
         ),
+        ("ui_renderer", s.ui_renderer.clone()),
         ("roots", s.roots.join("\n")),
         ("roots_off", s.roots_off.join("\n")),
         (

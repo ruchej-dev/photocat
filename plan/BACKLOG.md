@@ -4468,18 +4468,19 @@ sound's format is out of scope.
 **Files.** `crates/photocat-player/src/player/{audio,audio_codec,decode,demux,present,mod}.rs`,
 `crates/photocat-ui/src/screens/viewer_media.rs`, `crates/photocat-core/src/i18n/terms/inspector.rs`.
 
-**M37.4 — the numbers on the owner's Windows, and the frame path they judge.**
+**M37.4 — the numbers on the owner's Windows, and the frame path they judge. ✅ 1, 2, 4 done 2026-11-30 (M37.4a); 3 and 5 wait for the owner (M37.4b)**
 **Goal.** “Slow” becomes a number with a side: decoding, conversion or drawing.
 **Acceptance criteria.**
-1. `photocat doctor` prints the window's renderer and backend (`wgpu` adapter name, or `gl`), so a
-   remote session falling back to WARP is visible without a profiler.
-2. `play` prints both the decode rate and the presented rate next to each other (they differ exactly
-   when the presentation is the limit), and `--decode-only` keeps the conversion cost.
+1. ✅ `photocat doctor` prints the window's renderer and backend (`wgpu` adapter name, or `gl`), so a
+   remote session falling back to WARP is visible without a profiler: `settings.ui_renderer`,
+   written by the window once per change.
+2. ✅ `play` prints the decode cost and the conversion cost per frame next to the presented rate
+   (they differ exactly when the presentation is the limit), and `--decode-only` keeps its numbers.
 3. The owner runs `photocat.exe play "2 156.MOV" --decode-only` and `--frames 600` on the Windows
    machine; both lines go to `docs/ARCHITECTURE.md` with the date and the machine.
-4. The two artificial ceilings in `poll_video` are lifted or justified: a frame texture is taken at
-   most every 25 ms and the window repaints every 33 ms (`viewer_media.rs`), so a 50/60 fps phone clip
-   is drawn at 30 at best.
+4. ✅ The two artificial ceilings in `poll_video` are gone: the window repaints at the file's own
+   rate (67 ms for a 15 fps clip, 16 for 60), one frame per repaint, and the 25 ms conversion gate
+   with it (`viewer_media.rs`).
 5. The decision follows the numbers: a faster frame path (a reused texture, a smaller `max_width`,
    the renderer named in the settings) or slice-parallel decoding — written down before it is coded.
 

@@ -247,6 +247,24 @@ impl Player {
         self.shared.audio_track.load(Ordering::Relaxed)
     }
 
+    /// Milliseconds a frame costs in the decoder and in the YUV→RGBA conversion (M37.4): the two
+    /// numbers that tell a slow machine from a slow presentation.
+    pub fn cost_ms(&self) -> (f64, f64) {
+        let per = |ns: &std::sync::atomic::AtomicU64, n: &std::sync::atomic::AtomicU64| {
+            let count = n.load(Ordering::Relaxed).max(1);
+            ns.load(Ordering::Relaxed) as f64 / count as f64 / 1e6
+        };
+        (
+            per(&self.shared.decode_ns, &self.shared.decode_frames),
+            per(&self.shared.rgba_ns, &self.shared.rgba_frames),
+        )
+    }
+
+    /// How often the file wants a new frame, in milliseconds (33 when it has not said yet).
+    pub fn frame_interval_ms(&self) -> u64 {
+        (self.shared.frame_us.load(Ordering::Relaxed) / 1000).clamp(8, 200)
+    }
+
     /// The sound stutters: the decoder cannot keep up.
     pub fn audio_lag(&self) -> bool {
         self.shared.audio_lag.load(Ordering::Relaxed)
@@ -354,6 +372,12 @@ pub fn cli(args: &[String]) -> Result<()> {
     println!(
         "the last PTS: {last_pts:.2} s{}",
         if player.audio_lag() { ", the sound is off: the decoder cannot keep up" } else { "" }
+    );
+    // The other half of "slow" (M37.4): the decoder and the conversion, next to the presented rate.
+    let (decode_ms, rgba_ms) = player.cost_ms();
+    println!(
+        "  decode {decode_ms:.1} ms/frame, the frame → RGBA {rgba_ms:.1} ms/frame, a frame every {} ms",
+        player.frame_interval_ms()
     );
     Ok(())
 }

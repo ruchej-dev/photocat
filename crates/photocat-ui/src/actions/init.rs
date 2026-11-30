@@ -9,6 +9,18 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 
 impl App {
+    /// Remember what draws the window (M37.4) — one `settings` row, written only when it changed,
+    /// so `doctor` can name a software rasterizer without opening a window of its own.
+    pub(crate) fn note_renderer(&mut self, name: String) {
+        if name.is_empty() || name == self.settings.ui_renderer {
+            return;
+        }
+        self.settings.ui_renderer = name;
+        if let Ok(conn) = db::open(&self.db_path) {
+            let _ = db::save_settings(&conn, &self.settings);
+        }
+    }
+
     pub(crate) fn new(db_path: PathBuf) -> Self {
         let thumb_dir = db::cache_dir().join("thumbs");
         let mut me = Self {
@@ -158,7 +170,6 @@ impl App {
             video_tex: None,
             video_child: None,
             video_error: None,
-            video_tex_at: None,
             video_id: None,
             video_lag_shown: false,
             video_ended: false,

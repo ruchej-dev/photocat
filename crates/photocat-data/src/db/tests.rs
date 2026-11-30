@@ -442,6 +442,7 @@ fn settings_survive_roundtrip() {
         grid_layout: GridLayout::Flat,
         grid_sort: GridSort::Name,
         lang: photocat_core::i18n::Lang::Ru,
+        ui_renderer: "Vulkan · IntegratedGpu · Intel(R) Graphics".into(),
         ocr_lang: "rus".into(),
         tools: photocat_core::tools::Tools {
             ffmpeg: "/opt/ffmpeg".into(),
@@ -461,6 +462,7 @@ fn settings_survive_roundtrip() {
     assert_eq!(back.grid_layout, GridLayout::Flat);
     assert_eq!(back.grid_sort, GridSort::Name);
     assert_eq!(back.lang, photocat_core::i18n::Lang::Ru);
+    assert_eq!(back.ui_renderer, "Vulkan · IntegratedGpu · Intel(R) Graphics");
     assert!((back.tag_margin - 0.02).abs() < 1e-6);
     assert_eq!(back.ocr_lang, "rus");
     assert_eq!(back.tools.ffmpeg, "/opt/ffmpeg");

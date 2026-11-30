@@ -28,6 +28,16 @@ pub(super) struct Shared {
     pub(super) audio_track: AtomicBool,
     /// The sound stutters: the decoder cannot keep the sound card fed.
     pub(super) audio_lag: AtomicBool,
+    /// Where the time of a frame goes (M37.4): nanoseconds in the decoder and in the frame
+    /// conversion, and the frames each of them finished. `play` prints the two rates next to the
+    /// presented one, so "slow" becomes a side and not a feeling.
+    pub(super) decode_ns: AtomicU64,
+    pub(super) decode_frames: AtomicU64,
+    pub(super) rgba_ns: AtomicU64,
+    pub(super) rgba_frames: AtomicU64,
+    /// The distance between the last two presented frames, in microseconds: the interface asks
+    /// for a repaint at the file's own rate instead of a guessed 33 ms.
+    pub(super) frame_us: AtomicU64,
 }
 
 impl Shared {
@@ -42,6 +52,11 @@ impl Shared {
             audio: AtomicBool::new(false),
             audio_track: AtomicBool::new(false),
             audio_lag: AtomicBool::new(false),
+            decode_ns: AtomicU64::new(0),
+            decode_frames: AtomicU64::new(0),
+            rgba_ns: AtomicU64::new(0),
+            rgba_frames: AtomicU64::new(0),
+            frame_us: AtomicU64::new(33_000),
         }
     }
 
@@ -198,7 +213,13 @@ pub(super) fn present_loop(
         if ready.is_none()
             && let Some(q) = frames.pop()
         {
-            match to_rgba(&q.frame, &video, max_width) {
+            let t_rgba = Instant::now();
+            let converted = to_rgba(&q.frame, &video, max_width);
+            shared
+                .rgba_ns
+                .fetch_add(t_rgba.elapsed().as_nanos() as u64, Ordering::Relaxed);
+            shared.rgba_frames.fetch_add(1, Ordering::Relaxed);
+            match converted {
                 Some(vf) => ready = Some((q.pts_s, vf)),
                 // A format the converter does not know is a refusal, not a black window: the
                 // owner sees the reason and the way out (M37.3). A whole file silently dropped
@@ -283,6 +304,14 @@ pub(super) fn present_loop(
             && let Ok(mut slot) = shared.frame.lock()
         {
             *slot = Some(vf);
+        }
+        let last = shared.position_ms.load(Ordering::Relaxed);
+        let now_ms = (pts.max(0.0) * 1000.0) as u64;
+        if now_ms > last {
+            // A source of 60 fps asks for a repaint every 16 ms; one of 10 fps for 100.
+            shared
+                .frame_us
+                .store((now_ms - last).clamp(8, 200) * 1000, Ordering::Relaxed);
         }
         shared
             .position_ms

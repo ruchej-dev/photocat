@@ -177,11 +177,14 @@ pub(super) fn video_loop(
                     done = true;
                     continue;
                 };
+                let t_dec = std::time::Instant::now();
                 if dec.send_packet(&pkt).is_err() {
                     continue;
                 }
                 let tb = stream.time_base.as_f64();
+                let mut decoded = 0u64;
                 while let Ok(Frame::Video(mut f)) = dec.receive_frame() {
+                    decoded += 1;
                     // A still-picture decoder (MJPEG) carries no timestamp of its own, and an
                     // AVI has none on its packets either: the counter stands in.
                     if f.pts.is_none() {
@@ -189,6 +192,12 @@ pub(super) fn video_loop(
                     }
                     let pts = f.pts.map(|p| p as f64 * tb).unwrap_or(0.0);
                     frames.push(pts, f);
+                }
+                if decoded > 0 {
+                    shared
+                        .decode_ns
+                        .fetch_add(t_dec.elapsed().as_nanos() as u64, Ordering::Relaxed);
+                    shared.decode_frames.fetch_add(decoded, Ordering::Relaxed);
                 }
             }
             None => done = true,

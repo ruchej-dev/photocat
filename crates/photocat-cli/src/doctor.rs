@@ -48,52 +48,7 @@ pub fn run(args: &[String]) -> Result<()> {
         )
     );
 
-    println!(
-        "{}",
-        i18n::t(
-            lang,
-            "external programs (empty in the settings — looked up in PATH; without a program only its own work is off):"
-        )
-    );
-    for tool in tools::ALL {
-        let state = match settings.tools.version(tool) {
-            Ok(v) => short_version(&v),
-            Err(e) => i18n::fill(
-                lang,
-                "does not work: {}",
-                &[format!("{e:#}")],
-            ),
-        };
-        let found = match settings.tools.locate(tool) {
-            Some(p) => format!(
-                "{} ({})",
-                p.display(),
-                settings.tools.source(tool, lang)
-            ),
-            None => i18n::fill(
-                lang,
-                "not found: {} ({})",
-                &[
-                    settings.tools.program(tool).to_string(),
-                    settings.tools.source(tool, lang).to_string(),
-                ],
-            ),
-        };
-        println!("  {:<10} {}", tool.name(), state);
-        println!("  {:<10} {}", "", found);
-        println!(
-            "  {:<10} {}",
-            "",
-            i18n::fill(
-                lang,
-                "why: {}; without it: {}",
-                &[
-                    tool.purpose(lang).to_string(),
-                    tool.without(lang).to_string(),
-                ]
-            )
-        );
-    }
+    programs(lang, &settings);
 
     match derive::tesseract_langs(&settings.tools) {
         Some(langs) => {
@@ -189,6 +144,18 @@ pub fn run(args: &[String]) -> Result<()> {
             ]
         )
     );
+    // The window's own report (M37.4): a software rasterizer is the one fact that explains a video
+    // which decodes fast and still stutters.
+    if !settings.ui_renderer.is_empty() {
+        println!(
+            "{}",
+            i18n::fill(
+                lang,
+                "window: {} (as the window last opened)",
+                std::slice::from_ref(&settings.ui_renderer)
+            )
+        );
+    }
     let (ocr_files, ocr_chars) = db::ocr_summary(&conn)?;
     let total: i64 = conn.query_row("SELECT COUNT(*) FROM files", [], |r| r.get(0))?;
     let size = std::fs::metadata(&db_path).map(|m| m.len() as i64).unwrap_or(0);
@@ -207,4 +174,57 @@ pub fn run(args: &[String]) -> Result<()> {
         )
     );
     Ok(())
+}
+
+/// The external programs and what each one does for the archive, one block per program: a state
+/// line, where it was found, and why it matters (M26.2/M26.3). Its own function so `run` stays
+/// inside the 200-line budget (M27.1).
+fn programs(lang: i18n::Lang, settings: &db::Settings) {
+    println!(
+        "{}",
+        i18n::t(
+            lang,
+            "external programs (empty in the settings — looked up in PATH; without a program only its own work is off):"
+        )
+    );
+    for tool in tools::ALL {
+        let state = match settings.tools.version(tool) {
+            Ok(v) => short_version(&v),
+            Err(e) => i18n::fill(
+                lang,
+                "does not work: {}",
+                &[format!("{e:#}")],
+            ),
+        };
+        let found = match settings.tools.locate(tool) {
+            Some(p) => format!(
+                "{} ({})",
+                p.display(),
+                settings.tools.source(tool, lang)
+            ),
+            None => i18n::fill(
+                lang,
+                "not found: {} ({})",
+                &[
+                    settings.tools.program(tool).to_string(),
+                    settings.tools.source(tool, lang).to_string(),
+                ],
+            ),
+        };
+        println!("  {:<10} {}", tool.name(), state);
+        println!("  {:<10} {}", "", found);
+        println!(
+            "  {:<10} {}",
+            "",
+            i18n::fill(
+                lang,
+                "why: {}; without it: {}",
+                &[
+                    tool.purpose(lang).to_string(),
+                    tool.without(lang).to_string(),
+                ]
+            )
+        );
+    }
+
 }

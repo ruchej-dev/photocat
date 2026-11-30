@@ -133,10 +133,28 @@ pub fn run(explicit: Option<PathBuf>) -> Result<()> {
         Box::new(move |cc| {
             // One style for the whole GUI (docs/UI.md § Layout) together with the scrolling profile.
             style(&cc.egui_ctx);
-            Ok(Box::new(App::new(db_path.clone())))
+            let mut app = App::new(db_path.clone());
+            // What draws the window, written down once (M37.4): a remote session falls back to a
+            // software rasterizer, and `doctor` has to be able to say so.
+            app.note_renderer(renderer_name(cc));
+            Ok(Box::new(app))
         }),
     )
     .map_err(|e| anyhow::anyhow!("{e}"))
+}
+
+/// The backend, the device type and the device name of the window, as the renderer reports them.
+/// A remote session or a machine without a driver answers `Cpu` (WARP on Windows), which is the
+/// one line that explains a slow video that decodes fast (M37.4).
+fn renderer_name(cc: &eframe::CreationContext<'_>) -> String {
+    let Some(rs) = cc.wgpu_render_state.as_ref() else {
+        return "glow (OpenGL)".to_string();
+    };
+    let info = rs.adapter.get_info();
+    format!(
+        "{:?} · {:?} · {}",
+        info.backend, info.device_type, info.name
+    )
 }
 
 pub(super) struct App {
@@ -378,9 +396,6 @@ pub(super) struct App {
     pub(super) video_child: Option<std::process::Child>,
     /// The built-in player refused this file and nothing was started: the viewer explains why.
     pub(super) video_error: Option<VideoError>,
-    /// When the video texture was last refreshed: filling the frame is the most expensive
-    /// operation in a frame, so there is no point in doing it more than 30 times a second.
-    pub(super) video_tex_at: Option<std::time::Instant>,
     /// The "the decoder cannot keep up" message is shown once per file.
     pub(super) video_lag_shown: bool,
     /// The video is over: the full-screen viewer moves to the next file.
