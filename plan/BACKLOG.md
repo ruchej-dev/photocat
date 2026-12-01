@@ -3368,7 +3368,7 @@ source package covers both the AUR and the release).
 
 ---
 
-## The queue after the refactoring (planned 2026-11-30)
+## The queue after the refactoring (planned 2026-11-30; M29–M34 done, M35 queued)
 
 M29–M35 are queued **after M27.8**, the last step of the workspace move: no task below is taken
 while a file is still moving, because every one of them edits the code that is moving. M28.2 stays
@@ -4202,7 +4202,7 @@ compression layer (zstd) over the rows.
 
 ---
 
-## M34 — the version, the update check, and the file identity on Windows (planned 2026-11-30)
+## M34 — the version, the update check, and the file identity on Windows (planned 2026-11-30; done 2026-12-01)
 
 **Goal.** A release has one number in one place; the installed program tells the owner that a newer
 release exists, shows what changed, offers the release page on GitHub and says the last step —
@@ -4233,7 +4233,7 @@ runtime (`crates/photocat-ui/src/app.rs:1487`). Explorer, the Start menu and a s
 resource, and an exe without one is drawn with the generic blank icon; macOS is not affected
 (`make-app.sh` builds `photocat.icns`), and Linux is not either (hicolor icons from `assets/`).
 
-**M34.1 — one version, in one place.**
+**M34.1 — one version, in one place. ✅ (done 2026-12-01)**
 **Goal.** A release cannot be published with two different version numbers.
 **Acceptance criteria.**
 1. `Cargo.toml` is the only source: `photocat --version` prints `photocat X.Y.Z`, `doctor` prints it
@@ -4246,7 +4246,7 @@ of the newest release disagree, and when a packaging file holds a literal versio
 **Files.** `Cargo.toml`, `build.rs`, `crates/photocat-cli/src/lib.rs`, `crates/photocat-cli/src/doctor.rs`, `check.sh`,
 `packaging/**`, `.github/workflows/release.yml`.
 
-**M34.2 — the release asset that fits this build.**
+**M34.2 — the release asset that fits this build. ✅ (done 2026-12-01)**
 **Goal.** The dialog points at the file for this system, without guessing how the copy got there.
 **Acceptance criteria.**
 1. The build target picks the preferred asset of the release (Windows → the `.zip`, macOS → the
@@ -4258,7 +4258,7 @@ asset for this build says so and offers the release page instead.
 3. `--version --json` and `doctor` print the preferred asset name, so a script can fetch it.
 **Files.** `crates/photocat-core/src/update.rs`, `crates/photocat-cli/src/doctor.rs`, `crates/photocat-cli/src/lib.rs`.
 
-**M34.3 — the check for a newer release, at GitHub.**
+**M34.3 — the check for a newer release, at GitHub. ✅ (done 2026-12-01)**
 **Goal.** The app can learn the newest version from the same release page a person downloads from,
 without telling anyone anything about the archive.
 **Acceptance criteria.**
@@ -4287,7 +4287,7 @@ token lives in the binary, and a fork with a different `repository` in `Cargo.to
 **Files.** `crates/photocat-core/src/update.rs`, `crates/photocat-data/src/db/settings.rs`,
 `crates/photocat-cli/src/update.rs`, `crates/photocat-cli/src/doctor.rs`, `docs/DECISIONS.md` (a new ADR).
 
-**M34.4 — the notification and “What's new”.**
+**M34.4 — the notification and “What's new”. ✅ (done 2026-12-01)**
 **Goal.** The owner sees that an update exists, and what it brings, without leaving the window.
 **Acceptance criteria.**
 1. One marker, one place: a discreet chip in the status bar (“Update 0.2.0”) that also explains
@@ -4304,7 +4304,7 @@ card, never the window.
 **Files.** `crates/photocat-ui/src/shell/status_bar.rs`, `crates/photocat-ui/src/dialogs/update.rs`,
 `crates/photocat-i18n/terms/**`, `docs/UI.md`.
 
-**M34.5 — the download, and the manual install.**
+**M34.5 — the download, and the manual install. ✅ (done 2026-12-01)**
 **Goal.** The app never installs anything: it opens the right link and explains the last step, because
 installation is manual on every platform until a package lands in a repository.
 **Acceptance criteria.**
@@ -4319,7 +4319,7 @@ silent.
 4. The marker disappears by itself once the running version is no longer older than the newest one.
 **Files.** `crates/photocat-core/src/update.rs`, `crates/photocat-ui/src/dialogs/update.rs`.
 
-**M34.6 — the Windows exe carries its icon and its version.**
+**M34.6 — the Windows exe carries its icon and its version. ✅ (done 2026-12-01)**
 **Goal.** Explorer, the Start menu, a shortcut and the file's Properties show the mark and the
 version, not a blank sheet.
 **Acceptance criteria.**
@@ -4337,7 +4337,7 @@ a stale shortcut cache is told apart from a missing resource.
 **Files.** `assets/{render.sh,photocat.ico}`, `build.rs`, `Cargo.toml`,
 `.github/workflows/release.yml`, `docs/PACKAGING.md`, `docs/DECISIONS.md` (amendment of 0050).
 
-**M34.7 — the checks and the numbers.**
+**M34.7 — the checks and the numbers. ✅ (done 2026-12-01)**
 **Goal.** The feature is proven without a network and without a real release.
 **Acceptance criteria.**
 1. A fixture of the GitHub answer (the fields of `releases/latest` this code reads) behind a trait,
@@ -4354,7 +4354,7 @@ another asserts the download press writes no file and starts no process but the 
 requests a year of the default mode makes (365, fewer with `304`).
 **Files.** `tests/update.rs`, `crates/photocat-core/src/update.rs`, `docs/ARCHITECTURE.md`.
 
-**M34.8 — “About”: the version, the author and the usual facts, in the window.**
+**M34.8 — “About”: the version, the author and the usual facts, in the window. ✅ (done 2026-12-01)**
 **Goal.** Anyone who opens the program finds who wrote it, which version is running, under what
 licence, and where its files are — without a terminal and without the repository.
 **Acceptance criteria.**

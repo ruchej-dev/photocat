@@ -1908,4 +1908,5 @@ mod settings;
 mod shell;
 mod theme;
 mod trash;
+mod update;
 mod viewer;

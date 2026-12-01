@@ -21,6 +21,22 @@ pub fn run(args: &[String]) -> Result<()> {
     let settings = db::load_settings(&conn);
     let lang = settings.lang;
 
+    // The identity of this build first (M34.1): one number from `Cargo.toml`, the date and the
+    // commit frozen by `build.rs`, and the file this system takes from a release.
+    println!("{}", photocat_core::version::line());
+    println!(
+        "{}",
+        i18n::fill(
+            lang,
+            "built {} · commit {} · release asset: {}",
+            &[
+                photocat_core::version::BUILD_DATE.to_string(),
+                photocat_core::version::COMMIT.to_string(),
+                build_asset(),
+            ]
+        )
+    );
+
     let facts = sysinfo::MachineFacts::read();
     // The budget M30.2 actually hands out: 80 % of the cores, lowered again when the memory can
     // feed fewer decodes than there are cores.
@@ -195,6 +211,16 @@ pub fn run(args: &[String]) -> Result<()> {
         )
     );
     Ok(())
+}
+
+/// The file a release of this build takes, as the update check names it (M34.2): the same list the
+/// window uses, so a script reads one answer everywhere.
+fn build_asset() -> String {
+    photocat_core::update::Build::this()
+        .preferred_suffixes()
+        .first()
+        .map(|s| s.to_string())
+        .unwrap_or_else(|| "—".to_string())
 }
 
 /// The external programs and what each one does for the archive, one block per program: a state

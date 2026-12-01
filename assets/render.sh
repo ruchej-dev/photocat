@@ -69,10 +69,56 @@ echo "the mark, for the program:"
 # paints it with `Image::tint`, so this one file is right in both themes and in any future one.
 render "$mark_svg" 48 48 '#ffffff' transparent '' "$out/photocat-mark-48.png" 0.25
 # The window icon and the packages: the mark on its plate, so the dock shows the same thing on a
-# light desktop as on a dark one. hicolor wants 32/64/128/256.
-for size in 32 64 128 256; do
+# light desktop as on a dark one. hicolor wants 32/64/128/256; 16 and 48 are there for the Windows
+# resource (M34.6), because Explorer draws those sizes from the `.ico` itself.
+for size in 16 32 48 64 128 256; do
     render "$mark_svg" "$size" "$size" "$dark_mark" "$dark_paper" '' "$out/photocat-icon-$size.png"
 done
+# The Windows icon (M34.6): one `.ico` that carries the six sizes Explorer, the Start menu and a
+# shortcut ask for. An `.ico` is a directory and the PNG files themselves — Windows reads a PNG
+# entry as it is, so no second rasteriser and no `.bmp` conversion is involved.
+make_ico() { # make_ico <out.ico> <png>...
+    local out=$1
+    shift
+    local count=$# tmp
+    tmp=$(mktemp -d)
+    local offset=$((6 + 16 * count))
+    le16() { printf "\\x$(printf '%02x' $(($1 & 255)))\\x$(printf '%02x' $(($1 >> 8 & 255)))"; }
+    le32() { printf "\\x$(printf '%02x' $(($1 & 255)))\\x$(printf '%02x' $(($1 >> 8 & 255)))\\x$(printf '%02x' $(($1 >> 16 & 255)))\\x$(printf '%02x' $(($1 >> 24 & 255)))"; }
+    {
+        le16 0
+        le16 1
+        le16 "$count"
+    } > "$tmp/dir"
+    : > "$tmp/data"
+    for png in "$@"; do
+        local size bytes dim
+        size=$(basename "$png" | sed -n 's/.*-\([0-9]\+\)\.png/\1/p')
+        # 256 is written as 0 in a directory entry: the byte has no room for it.
+        dim=$size
+        [ "$size" -ge 256 ] && dim=0
+        bytes=$(wc -c < "$png")
+        {
+            printf "\\x$(printf '%02x' "$dim")\\x$(printf '%02x' "$dim")"
+            printf '\x00\x00'
+            le16 1
+            le16 32
+            le32 "$bytes"
+            le32 "$offset"
+        } >> "$tmp/dir"
+        cat "$png" >> "$tmp/data"
+        offset=$((offset + bytes))
+    done
+    cat "$tmp/dir" "$tmp/data" > "$out"
+    rm -rf "$tmp"
+    echo "  $(basename "$out")  $(wc -c < "$out") bytes"
+}
+
+echo "the Windows icon:"
+make_ico "$out/photocat.ico" \
+    "$out/photocat-icon-16.png" "$out/photocat-icon-32.png" "$out/photocat-icon-48.png" \
+    "$out/photocat-icon-64.png" "$out/photocat-icon-128.png" "$out/photocat-icon-256.png"
+
 # A store page, a press kit, a print: 1024 px of the same drawing.
 render "$mark_svg" 1024 1024 "$dark_mark" "$dark_paper" '' "$out/photocat-1024.png"
 

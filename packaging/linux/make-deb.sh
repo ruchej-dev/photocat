@@ -21,7 +21,9 @@ trap 'rm -rf "$STAGE"' EXIT
 install -Dm755 "$BIN" "$STAGE/usr/bin/$PKG"
 install -Dm644 "$ROOT/packaging/linux/photocat.desktop" \
   "$STAGE/usr/share/applications/$PKG.desktop"
-for size in 32 64 128 256; do
+# hicolor wants 16 through 256 (M34.6 added 16 and 48 for the Windows resource, where the same
+# drawings are reused; the deb gets them too, so a 16 px menu row and a 48 px launcher show the mark).
+for size in 16 32 48 64 128 256; do
   install -Dm644 "$ROOT/assets/photocat-icon-$size.png" \
     "$STAGE/usr/share/icons/hicolor/${size}x${size}/apps/$PKG.png"
 done

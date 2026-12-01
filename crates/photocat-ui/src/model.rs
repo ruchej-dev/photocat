@@ -260,9 +260,25 @@ pub(crate) struct StripItem {
     pub(crate) pos: usize,
 }
 
+/// The facts the “About” card reads once when it opens (M34.8): the sizes of the files the app
+/// keeps, the schema version and the running binary. Dropped with the card, so a second visit
+/// measures again; no archive folder is named here.
+#[derive(Clone, Default)]
+pub(crate) struct AboutFacts {
+    /// The database file.
+    pub(crate) db_bytes: u64,
+    /// The whole cache folder (previews, faces, the models live inside it by default).
+    pub(crate) cache_bytes: u64,
+    /// The models folder, wherever it points.
+    pub(crate) models_bytes: u64,
+    pub(crate) schema: i64,
+    pub(crate) binary: std::path::PathBuf,
+}
+
 /// A section of the "Settings" dialog: rare settings do not take the screen from the grid.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum SettingsTab {
+    General,
     Interface,
     Model,
     Index,
@@ -273,7 +289,8 @@ pub(crate) enum SettingsTab {
 }
 
 impl SettingsTab {
-    pub(crate) const ALL: [SettingsTab; 7] = [
+    pub(crate) const ALL: [SettingsTab; 8] = [
+        SettingsTab::General,
         SettingsTab::Interface,
         SettingsTab::Model,
         SettingsTab::Index,
@@ -288,6 +305,7 @@ impl SettingsTab {
     /// no section of its own: it lives on the People screen (M26.5).
     pub(crate) fn icon(self) -> Icon {
         match self {
+            SettingsTab::General => Icon::Info,
             SettingsTab::Interface => Icon::Settings,
             SettingsTab::Model => Icon::Psychology,
             SettingsTab::Index => Icon::FolderSpecial,
@@ -302,6 +320,7 @@ impl SettingsTab {
         t(
             lang,
             match self {
+                SettingsTab::General => "General",
                 SettingsTab::Interface => "Interface",
                 SettingsTab::Model => "AI model",
                 SettingsTab::Index => "Indexing & duplicates",

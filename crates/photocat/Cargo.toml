@@ -21,8 +21,16 @@ photocat-cli.workspace = true
 
 anyhow.workspace = true
 
+[build-dependencies]
+# The Windows exe's icon and VERSIONINFO (M34.6): a compile-time helper for one target, nothing
+# links it into the program. MIT licence, and only for `*-pc-windows-*` builds does it call a
+# resource compiler.
+embed-resource = "3"
+
 [dev-dependencies]
 # The crash test (M29.1) reads the file the way a crash leaves it and builds its tree of real
 # images; both crates are already in the build graph, so no new dependency enters it.
 rusqlite.workspace = true
 image.workspace = true
+# The update test passes the clock explicitly (M34.7).
+chrono.workspace = true

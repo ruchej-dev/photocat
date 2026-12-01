@@ -85,6 +85,16 @@ pub struct Settings {
     /// the device type and its name, so `doctor` can tell a GPU from a software rasterizer when a
     /// remote session makes video slow.
     pub ui_renderer: String,
+    /// The update check (M34.3): how often the app looks for a newer release, whether the owner
+    /// has answered the one-time question and what the last answer was. `update_etag` is sent back
+    /// as `If-None-Match`, and `update_latest` holds the release the last check read, so a start
+    /// shows what is known without another request.
+    pub update_check: photocat_core::update::Check,
+    pub update_asked: bool,
+    pub update_consent: bool,
+    pub update_etag: String,
+    pub update_checked_at: String,
+    pub update_latest: String,
 }
 
 impl Default for Settings {
@@ -127,6 +137,13 @@ impl Default for Settings {
             verify_last_report: String::new(),
             // The project continues in English; Russian stays a choice in the settings.
             ui_renderer: String::new(),
+            // The update check looks once a day after the owner has agreed to it (M34.3).
+            update_check: photocat_core::update::Check::Daily,
+            update_asked: false,
+            update_consent: false,
+            update_etag: String::new(),
+            update_checked_at: String::new(),
+            update_latest: String::new(),
             lang: photocat_core::i18n::Lang::En,
             // The mock-up paints the dark palette as the main one: a family archive is looked at in the evening.
             theme: ThemeMode::Dark,
@@ -221,6 +238,25 @@ impl Settings {
         if list.is_empty() {
             self.root_passes.remove(&key);
         }
+    }
+
+    /// The release the last check read, when it is newer than the running build (M34.3): the
+    /// chip in the status bar and the “What's new” card stand on this one answer.
+    pub fn update_available(&self) -> Option<photocat_core::update::Release> {
+        let release = photocat_core::update::Release::from_json(&self.update_latest)?;
+        photocat_core::update::is_newer(&release.version, photocat_core::version::VERSION)
+            .then_some(release)
+    }
+
+    /// When the last check answered, in the window's clock; `None` means never.
+    pub fn last_update_check(&self) -> Option<chrono::DateTime<chrono::Utc>> {
+        parse_stamp(&self.update_checked_at)
+    }
+
+    /// The newest release this build knows about, newer or not: the “About” card names it even when
+    /// it is the running one, so the answer is not lost to a comparison.
+    pub fn known_release(&self) -> Option<photocat_core::update::Release> {
+        photocat_core::update::Release::from_json(&self.update_latest)
     }
 
     /// Drop the exceptions of roots that are no longer in `roots` (M26.9): a catalog that is gone
@@ -327,6 +363,12 @@ pub fn load_settings(conn: &Connection) -> Settings {
             "lang" => s.lang = photocat_core::i18n::Lang::parse(&v),
             "theme" => s.theme = ThemeMode::parse(&v),
             "ui_renderer" => s.ui_renderer = v,
+            "update_check" => s.update_check = photocat_core::update::Check::parse(&v),
+            "update_asked" => s.update_asked = v == "1" || v == "true",
+            "update_consent" => s.update_consent = v == "1" || v == "true",
+            "update_etag" => s.update_etag = v,
+            "update_checked_at" => s.update_checked_at = v,
+            "update_latest" => s.update_latest = v,
             _ => {}
         }
     }
@@ -369,6 +411,18 @@ pub fn save_settings(conn: &Connection, s: &Settings) -> Result<()> {
             if s.album_list { "1" } else { "0" }.to_string(),
         ),
         ("ui_renderer", s.ui_renderer.clone()),
+        ("update_check", s.update_check.as_str().to_string()),
+        (
+            "update_asked",
+            if s.update_asked { "1" } else { "0" }.to_string(),
+        ),
+        (
+            "update_consent",
+            if s.update_consent { "1" } else { "0" }.to_string(),
+        ),
+        ("update_etag", s.update_etag.clone()),
+        ("update_checked_at", s.update_checked_at.clone()),
+        ("update_latest", s.update_latest.clone()),
         ("roots", s.roots.join("\n")),
         ("roots_off", s.roots_off.join("\n")),
         (

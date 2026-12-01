@@ -13,6 +13,7 @@ use crate::text::caps_label;
 use crate::theme::dim;
 use crate::widgets::{dialog_frame, hairline, settings_nav_item};
 
+mod general;
 mod model;
 mod storage;
 mod tags;
@@ -30,6 +31,10 @@ impl App {
         // What every section holds right now — the mono value at the right edge of its row.
         let mut section_notes: std::collections::BTreeMap<SettingsTab, String> =
             std::collections::BTreeMap::new();
+        section_notes.insert(
+            SettingsTab::General,
+            photocat_core::version::VERSION.to_string(),
+        );
         section_notes.insert(
             SettingsTab::Interface,
             self.settings.lang.code().to_uppercase(),
@@ -157,6 +162,7 @@ impl App {
         ui.separator();
         ui.add_space(8.0);
         match tab {
+            SettingsTab::General => self.settings_general(ui),
             SettingsTab::Interface => self.settings_interface(ui),
             SettingsTab::Model => self.settings_model(ui),
             SettingsTab::Index => self.settings_index(ui),

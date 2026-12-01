@@ -58,6 +58,9 @@ impl App {
         self.refresh_albums();
         self.refresh_root_counts();
         self.note_hidden_roots();
+        // The known release is parsed once here, not on every frame (M34.4): the status bar asks
+        // this field, not the JSON in `settings`.
+        self.available_update = self.settings.update_available();
     }
 
     /// The views of the previous read go with the rows they showed. The textures and the

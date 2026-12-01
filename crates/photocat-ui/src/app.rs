@@ -462,6 +462,17 @@ pub(super) struct App {
     /// another message replaces it, so not one success path has to remember to clear it.
     pub(super) status_error: Option<String>,
     pub(super) status: String,
+    /// The update check (M34.3): the “What's new” card of a newer release, whether this session
+    /// already looked (a start looks once) and the reply of the background request.
+    pub(super) update_open: bool,
+    pub(super) update_started: bool,
+    pub(super) update_rx: Option<mpsc::Receiver<photocat_core::update::Reply>>,
+    /// The newer release the last answer named, parsed once when the rows are read (M34.4): the
+    /// status bar and the settings section read this field, never the JSON.
+    pub(super) available_update: Option<photocat_core::update::Release>,
+    /// The “About” card (M34.8) and the sizes it measured when it opened.
+    pub(super) about_open: bool,
+    pub(super) about_facts: Option<AboutFacts>,
     /// The theme allowed for the last frame: the palette is rebuilt only when it changes
     /// (a setting or the OS theme), not on every frame.
     pub(super) theme_key: Option<egui::Theme>,

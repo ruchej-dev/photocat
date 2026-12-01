@@ -74,13 +74,19 @@ declare -A HOME_OF=(
   [rff-format]=photocat-player
   [rff-format-mkv]=photocat-player
   [rff-format-mp4]=photocat-player
-  [ureq]=photocat-ml
+  # The two network uses of ADR 0067: the weights (M24.2) and the release check (M34.3).
+  [ureq]="photocat-ml photocat-core"
 )
 for dep in "${!HOME_OF[@]}"; do
   # A dependency is declared either in the crate's own table or inherited from the workspace one.
   owning=$(grep -lE "^${dep}(\.workspace)?[[:space:]]*=" crates/*/Cargo.toml 2>/dev/null \
     | sed 's|crates/||; s|/Cargo.toml||' | tr '\n' ' ')
-  if [[ $owning == *"${HOME_OF[$dep]}"* ]]; then
+  # A dependency may name more than one home (`ureq` has two, ADR 0067): every one must own it.
+  okhome=1
+  for home in ${HOME_OF[$dep]}; do
+    [[ $owning == *"$home"* ]] || okhome=0
+  done
+  if (( okhome )); then
     pass
   else
     err "$dep belongs to ${HOME_OF[$dep]}, but its manifest is: ${owning:-nowhere}"
@@ -113,7 +119,7 @@ else
 fi
 
 # ---------------------------------------------------------------- 4. network
-echo "4. the network only for models"
+echo "4. the network only for models and the release check"
 # One HTTP client, the built-in one (ADR 0047), and only in the downloader: a second client or a
 # request anywhere else means some code the owner never consented to talks to the internet.
 bad=$(grep -nE '^(reqwest|hyper|curl|isahc|attohttpc)\s*=' crates/*/Cargo.toml Cargo.toml 2>/dev/null || true)
@@ -136,23 +142,31 @@ if [[ -n $bad ]]; then
 else
   pass
 fi
-# The HTTP client lives in the downloader only.
+# The HTTP client lives in exactly two files (ADR 0067): the downloader of the weights and the
+# release check. A third file means some code the owner never consented to talks to the internet.
 bad=$(grep -rnE '\bureq::|\bureq\b' crates --include='*.rs' 2>/dev/null \
-  | grep -v '^crates/photocat-ml/src/embed/download.rs:' || true)
+  | grep -vE '^crates/photocat-ml/src/embed/download.rs:|^crates/photocat-core/src/update.rs:' || true)
 if [[ -n $bad ]]; then
-  err "ureq is used outside the downloader (ADR 0047):"
+  err "ureq is used outside the downloader and the release check (ADR 0047, ADR 0067):"
   echo "$bad" | sed 's/^/      /'
 else
   pass
 fi
 # Only GET: a weight file is read, nothing about the owner is sent.
-bad=$(grep -nE '\.(post|put|delete|patch)\s*\(' crates/photocat-ml/src/embed/download.rs 2>/dev/null || true)
+bad=$(grep -nE '\.(post|put|delete|patch)\s*\(' crates/photocat-ml/src/embed/download.rs crates/photocat-core/src/update.rs 2>/dev/null || true)
 if [[ -n $bad ]]; then
-  err "the downloader can send data (ADR 0015):"
+  err "the network can send data (ADR 0015, ADR 0067):"
   echo "$bad" | sed 's/^/      /'
 else
   pass
-  note "ok" "the network is only for models, no data is sent"
+  note "ok" "the network is only for models and the release check, no data is sent"
+fi
+# The release check has a fixed path: a query string is a question about the owner.
+bad=$(grep -nE 'releases/latest\?' crates/photocat-core/src/update.rs 2>/dev/null || true)
+if [[ -n $bad ]]; then
+  err "the release check asks a question (ADR 0067): $bad"
+else
+  pass
 fi
 
 # ---------------------------------------------------------------- 5. dependencies
@@ -250,9 +264,49 @@ if (( budget_fail == 0 )); then
   note "ok" "$over items over the budget, all written down in BUDGET_EXEMPT (the list only shrinks)"
 fi
 
-# ---------------------------------------------------------------- 8. build
+# ---------------------------------------------------------------- 8. the version
+# ADR 0068: `Cargo.toml` is the one source of the release number. `--version` reads it at compile
+# time, every packaging recipe fills `@VERSION@` from it, and a release tag has to agree with it.
+echo "8. one version, in one place"
+cargo_version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+changelog_version=$(grep -oE '^## \[[0-9]+\.[0-9]+\.[0-9]+\]' CHANGELOG.md | head -1 | tr -d '#[] ')
+ru_version=$(grep -oE '^## \[[0-9]+\.[0-9]+\.[0-9]+\]' CHANGELOG.ru.md | head -1 | tr -d '#[] ')
+if [[ -z $cargo_version ]]; then
+  err "Cargo.toml has no version"
+elif [[ $changelog_version != "$cargo_version" ]]; then
+  err "Cargo.toml says $cargo_version, the newest CHANGELOG.md heading is '${changelog_version:-none}'"
+elif [[ $ru_version != "$cargo_version" ]]; then
+  err "Cargo.toml says $cargo_version, the newest CHANGELOG.ru.md heading is '${ru_version:-none}'"
+else
+  pass
+  note "ok" "Cargo.toml, CHANGELOG.md and CHANGELOG.ru.md say $cargo_version"
+fi
+if [[ -n ${GITHUB_REF:-} && $GITHUB_REF == refs/tags/v* && ${GITHUB_REF#refs/tags/v} != "$cargo_version" ]]; then
+  err "the tag ${GITHUB_REF#refs/tags/} disagrees with Cargo.toml ($cargo_version)"
+else
+  pass
+fi
+# A packaging file holds `@VERSION@`, never a number of its own (the PKGBUILD is generated from the
+# tag by `release-pkgbuild.sh`, so its committed `pkgver` is the one literal that stays).
+bad=$(grep -rnE '^(Version|pkgver|CFBundleShortVersionString)[:=][[:space:]]*[0-9]+\.[0-9]+' \
+  packaging --include='PKGBUILD' --include='*.plist' --include='*.sh' --include='*.desktop' 2>/dev/null \
+  | grep -v 'packaging/arch/PKGBUILD:' || true)
+if [[ -n $bad ]]; then
+  err "a packaging file holds a literal version:"
+  echo "$bad" | sed 's/^/      /'
+else
+  pass
+fi
+if ! bad=$(grep -rn 'photocat --version' .github/workflows/*.yml 2>/dev/null) || [[ -z $bad ]]; then
+  err "no CI job checks that the built binary prints its version"
+else
+  pass
+  note "ok" "the release workflow prints the version of every built binary"
+fi
+
+# ---------------------------------------------------------------- 9. build
 if [[ ${1:-} == --build ]]; then
-  echo "8. cargo check"
+  echo "9. cargo check"
   if cargo check --workspace --all-targets --quiet 2>&1 | tail -5; then
     pass
     note "ok" "the build passes"

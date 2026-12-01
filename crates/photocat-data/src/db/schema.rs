@@ -78,6 +78,12 @@ pub(super) fn init(c: &Connection) -> Result<()> {
     Ok(())
 }
 
+/// The schema version of the file this connection opened (M34.8): the “About” card and the copied
+/// diagnostics name it without exposing the constant.
+pub fn schema_version(c: &Connection) -> i64 {
+    c.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap_or(0)
+}
+
 /// Whether the file holds no table at all — the one moment the page size and the auto-vacuum can
 /// still be chosen (M33.6).
 fn is_empty(c: &Connection) -> Result<bool> {

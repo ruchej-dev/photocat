@@ -42,6 +42,12 @@ impl App {
         // pass that fails itself has already replaced the message with a new failure, so the old
         // one is restored only when nothing failed in this frame.
         let kept = self.status_failed().then(|| self.status.clone());
+        // The update check (M34.3): a due look starts here, once per session, and this reads the
+        // answer. It is the second and last network use of the program and it sends nothing.
+        if self.update_due() {
+            self.start_update_check();
+        }
+        self.pump_update(ctx);
         self.pump_index_passes(ctx);
         self.pump_text_passes(ctx);
         self.pump_face_passes(ctx);

@@ -56,6 +56,13 @@ jobs:
       - name: Run tests
         run: cargo test --locked
 
+      # M34.1: the built binary names the one version, and `--json` is the scriptable form.
+      - name: The version is the manifest's
+        run: |
+          VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          test "$(./target/debug/photocat --version)" = "photocat $VERSION"
+          ./target/debug/photocat --version --json | grep -q "\"version\":\"$VERSION\""
+
   architecture-check:
     name: Architecture check
     runs-on: ubuntu-24.04

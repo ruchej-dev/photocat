@@ -10,3 +10,4 @@ pub mod calendar;
 pub mod settings;
 pub mod reports;
 pub mod dialogs;
+pub mod update;

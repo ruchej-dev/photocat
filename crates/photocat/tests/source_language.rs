@@ -36,6 +36,8 @@ const RUSSIAN_DATA: &[&str] = &[
     "photocat-core/src/i18n/terms/reports.rs",
     "photocat-core/src/i18n/terms/settings.rs",
     "photocat-core/src/i18n/terms/shell.rs",
+    // The version, the “About” card and the update check (M34).
+    "photocat-core/src/i18n/terms/update.rs",
     // The prompts of the multilingual CLIP model and its default tag labels.
     "photocat-ml/src/embed/tags.rs",
     // `labels.csv` is the owner's file: the parser keeps accepting the old Russian keywords

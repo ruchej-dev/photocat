@@ -22,7 +22,7 @@ The `.deb` and the Arch package install the same tree:
 
     /usr/bin/photocat
     /usr/share/applications/photocat.desktop
-    /usr/share/icons/hicolor/{32x32,64x64,128x128,256x256}/apps/photocat.png
+    /usr/share/icons/hicolor/{16x16,32x32,48x48,64x64,128x128,256x256}/apps/photocat.png
     /usr/share/doc/photocat/           (copyright, NOTICE, changelog — the .deb)
     /usr/share/licenses/photocat/      (LICENSE, NOTICE — the Arch package)
 
@@ -162,7 +162,10 @@ Every recipe is in the repository and does not depend on GitHub.
 
 **Windows:** `cargo build --release`, then copy `photocat.exe`, the DLLs from `target\release`,
 `msvcp140.dll`, `msvcp140_1.dll`, `vcruntime140.dll`, `vcruntime140_1.dll` (from
-`C:\Windows\System32`), `packaging/windows/*.cmd` and the readmes into one folder.
+`C:\Windows\System32`), `packaging/windows/*.cmd` and the readmes into one folder. The exe itself
+carries its mark and its `VERSIONINFO` from `crates/photocat/build.rs`: `assets/photocat.ico` (16 to
+256 px, built by `assets/render.sh`) and the version from `Cargo.toml`, compiled by the MSVC resource
+compiler through `embed-resource` — no committed script with a literal version (M34.6, ADR 0068).
 
 **macOS (Apple Silicon):**
 

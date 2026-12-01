@@ -2,6 +2,7 @@
 use photocat_data::db;
 use photocat_core::i18n::{self, t};
 use crate::app::{file_name, App};
+use crate::buttons::word_button;
 use crate::frame::*;
 use crate::icon::*;
 use crate::text::*;
@@ -96,6 +97,19 @@ impl App {
                 let hint = t(lang, "some features are limited — click for the details");
                 if icon_button_tone(ui, Icon::Warning, 16.0, Some(th.accent), hint).clicked() {
                     self.limited_open = true;
+                }
+            }
+            // A newer release is one discreet chip (M34.4): no banner over the grid, no modal,
+            // and nothing at all when there is no news. The press opens its card.
+            if let Some(release) = self.available_update.clone() {
+                ui.add_space(4.0);
+                let text = i18n::fill(
+                    lang,
+                    "Update {}",
+                    std::slice::from_ref(&release.version),
+                );
+                if word_button(ui, Icon::Download, text).clicked() {
+                    self.update_open = true;
                 }
             }
             // The message: a failure in `danger`, a fact in the quiet tone. A long text is cut to

@@ -220,6 +220,12 @@ impl App {
             compact_rx: None,
             status_error: None,
             status: String::new(),
+            update_open: false,
+            update_started: false,
+            update_rx: None,
+            available_update: None,
+            about_open: false,
+            about_facts: None,
             theme_key: None,
             scroll: Scroll::default(),
         };

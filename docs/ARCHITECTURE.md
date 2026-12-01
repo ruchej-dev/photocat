@@ -66,7 +66,7 @@ M31.1).** `Cargo.toml` is a virtual manifest; the code lives in `crates/`. Eight
 
 | Crate | Holds | Lines | May depend on |
 |---|---|---|---|
-| `photocat-core` | `derive`, `tools`, `i18n`, `flags`, `sysinfo` | 5 760 | nothing of ours |
+| `photocat-core` | `derive`, `tools`, `i18n`, `flags`, `sysinfo`, `update`, `version`, `open` | 5 760 | nothing of ours |
 | `photocat-data` | `db`, `storage`, `recycle` | 5 826 | core |
 | `photocat-engine` | `index`, `dupes`, `organize`, `verify` | 5 495 | core, data |
 | `photocat-ml` | `embed`, `faces`, `ocr`, `eval` | 5 652 | core, data (`ort`, `tokenizers` live here alone) |
@@ -92,7 +92,8 @@ crates/
   photocat-cli/src/      lib.rs declares one module per subcommand, flags re-exported from core
   photocat-core/src/     derive/ (hash.rs, exif.rs, preview.rs, video.rs, text.rs, vision.rs),
                          tools.rs, flags.rs, sysinfo.rs (the machine's cores and RAM and the
-                         pass budget, ADR 0057/0058),
+                         pass budget, ADR 0057/0058), version.rs (the one number, ADR 0068),
+                         update.rs (the release check, ADR 0067), open.rs (a link to the browser),
                          i18n/ (lang.rs, table.rs, terms/ with one file per area), lib.rs
   photocat-data/src/     db/ (schema.rs with the CREATE/ALTER, SCHEMA_VERSION, init and open,
                          settings/ (mod.rs — the struct, load, save; enums.rs — the small settings
@@ -116,16 +117,18 @@ crates/
                                    viewer_media, viewer_parts, viewer_frame, viewer_face_panel;
                                    dupes, faces, people, albums, album_tree, calendar,
                                    calendar_layers, trash, integrity, integrity_report;
-                                   album_dialogs, settings/ (mod, model, tags, storage, programs),
-                                   reports, folders, month_heading
+                                   album_dialogs, settings/ (mod, general, model, tags, storage,
+                                   programs), update, about (the “What's new” and “About” cards,
+                                   M34.4/M34.8), reports, folders, month_heading
                          actions/  mod.rs, pump.rs — the prologue of a frame and the fourteen pumps
                                    of the background passes — and the rest of `impl App`:
                                    library.rs, albums.rs, selection.rs, passes.rs,
-                                   face_actions.rs, init.rs
+                                   face_actions.rs, update.rs, init.rs
                          window.rs  the chrome of the frame
                          content/   mod.rs (the taken rows, the title and the per-view bodies) and
                                    press.rs (the presses applied after the borrows)
-  photocat/tests/        source_language.rs — the English rule over `crates/*/src`
+  photocat/tests/        source_language.rs — the English rule over `crates/*/src`;
+                         update.rs — the release check against fixtures, no network (M34.7)
 ```
 
 **The module budget.** Production code holds at most **700 lines per file**, an **`impl` block 800**,
@@ -1223,6 +1226,9 @@ not with a different labelled set.
 | 2026-12-01 | the corpus DB of 2 237 files, 31 262 tag rows, 14 labels, one source (M33.4) | `dbstat` per object and page before and after the schema-14 migration, then a `VACUUM` of the same copy | the text table and its three b-trees **2 043 904 + 2 035 712 + 1 544 192 + 823 296 = 6 447 104 B** for 31 262 rows — **206.2 B a row**; the integer table **679 936 B**, **21.75 B a row**, and no index beside it; the file after its `VACUUM` **14 356 480 → 9 109 504 B** (−36.6 %). Projected at 21.75 B, the owner's 643 000 rows take **14.0 MB (13.3 MiB)** instead of 132.6 MB (126.4 MiB) |
 | 2026-12-01 | the same corpus DB, release build (M33.4) | a copy of the schema-13 file opened by `photocat stats --db` (the migration runs on `open`), then a second open of the migrated file | the rebuild of 31 262 rows takes **±18 ms** (25 ms with the migration inside the command against 7 ms for the next open); every `(file, label, weight, source)` triple is byte-identical to the text table (31 262 rows compared), `eval --labels a-phone` keeps top-1 85.4 %, top-3 97.6 % and confident 79.7 %, `search "торт"` the same files at 8 ms, `faces --list` and the `organize` dry run identical. `ocr --dry-run`, the one pass that reads every visible tag, takes **33 ms against 38 ms** with the old `idx_tag` in place — the scan of a 690 KB table is not slower than a scan of its copy |
 | 2026-12-01 | the same corpus DB, release build (M33.2) | a copy of the schema-12 file opened by `photocat stats --db` (the migration runs on `open`) three times, then a second open of the migrated file | the rewrite of 4 731 vectors takes **30 / 35 / 37 ms**; the next open writes nothing and costs **5–8 ms**. `eval --labels a-phone` gives the same numbers before and after the migration — top-1 **85.4 %**, top-3 **97.6 %**, confident tag **79.7 %** (69 photos), “furniture” 13 of 13 at the 70 % percentile (threshold 0.235) — and `faces --list` is identical line for line (637 group lines, the same sizes). `search "торт" --repeat 6` finds the same three files with the same cosines to three decimals at **8 ms** a query either way; `embed --retag` over the migrated store rewrites the same **31 262** `(file, tag, source)` rows, every score within **5.3e-5** of the f32 value |
+
+| 2026-12-01 | this machine (16 cores), release build (M34.3) | `photocat --check-updates` on a fresh DB (the `200` answer, no `ETag`) three times, then on the same DB (the `304` answer with `If-None-Match`) three times | **263 / 285 / 295 ms** for the first look and **249 / 274 / 284 ms** for “no news” — the TLS handshake and the DB open dominate, so a `304` costs the same as a `200` and saves only the rate limit. The answer `releases/latest` of `photocat` v0.1.0 is **15 464 B** (seven assets) in plain JSON; the body is read through a 256 KiB cap. The default daily mode makes **365 requests a year** per installation, a weekly one 52 |
+| 2026-12-01 | the owner's cache on this machine: **9 250 files** (the corpus previews, the face crops, 24 model files, the DB 7 938 048 B, the models 1 204 451 811 B inside the same cache folder) (M34.8) | `App::open_about` — the one walk the “About” card does when it opens: `metadata` of the database, a recursive size of the cache and of the models folder, `PRAGMA user_version` | **38.8 ms** once per opening, **4.2 µs a file**; the card then sits on the numbers and costs no read and no request per frame. The chip in the status bar reads a `Release` parsed once when the rows are reloaded (`App::available_update`), so a frame measures one word and makes no connection |
 
 Rule: numbers without a corpus and a date do not enter the table.
 

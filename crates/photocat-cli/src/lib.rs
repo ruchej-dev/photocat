@@ -14,6 +14,8 @@ pub mod search;
 pub mod settings;
 pub mod stats;
 pub mod tags;
+pub mod update;
+pub mod version;
 
 pub use photocat_core::flags::{flag_num, flag_str, has_flag};
 

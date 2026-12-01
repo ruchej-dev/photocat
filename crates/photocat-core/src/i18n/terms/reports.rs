@@ -47,6 +47,8 @@ subcommands:
            [--face-threshold X] [--ffmpeg PATH] [--ffprobe PATH] [--tesseract PATH]
                                             show or change the settings
   doctor                                   what the machine has: programs, OCR languages, model
+  --version [--json]                       the version, the build date and the release asset
+  --check-updates                          ask GitHub for the newest release and print it
   gui                                       the graphical interface (default)
 
 default: GUI"#,
@@ -93,6 +95,8 @@ default: GUI"#,
            [--face-threshold X] [--ffmpeg PATH] [--ffprobe PATH] [--tesseract PATH]
                                             показать или изменить настройки
   doctor                                   что есть на машине: программы, языки OCR, модель
+  --version [--json]                       версия, дата сборки и файл релиза для этой системы
+  --check-updates                          спросить у GitHub последний релиз и напечатать его
   gui                                       графический интерфейс (по умолчанию)
 
 по умолчанию: GUI"#,

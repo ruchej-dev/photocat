@@ -17,6 +17,21 @@ maintainer needs. A release takes the `[Unreleased]` section, gives it a version
 
 ### Added
 
+- The version lives in `Cargo.toml` and nowhere else: `photocat --version` prints it, `--version
+  --json` prints `{version, asset, date}` for a script, `doctor` adds the build date, the commit and
+  the release file this system takes, and the Windows exe carries the mark and a `VERSIONINFO`
+  built from the same number [M34.1, M34.2, M34.6].
+- The app can tell that a newer release exists: one request to GitHub's `releases/latest`, made only
+  after the owner's one-time answer, cached with its `ETag` (a `304` is “no news” and costs no rate
+  limit), silent on any failure, and `photocat --check-updates` prints the answer for a script
+  [M34.3].
+- A newer release is one discreet chip in the status bar (“Update 0.2.0”); its card shows what's new
+  as plain lines, the file for this system and one accent press that opens it in the browser —
+  nothing is downloaded, verified or installed by the app, and the card names the last step
+  [M34.4, M34.5].
+- “Settings → General” holds the version, the update check and an “About” card with the mark, the
+  author, the copyright, the Apache-2.0 text, the files the app keeps and a press that copies the
+  diagnostics without a single path of the archive [M34.8].
 - Two tasks are closed rather than kept open: the rest of the per-medium profile (the order of the
   walk and the batch size on a spinning disk) waits for numbers the owner has no HDD to give, and
   the separate vector file was not needed after f16 and the page packing [M32.4, M33.3].

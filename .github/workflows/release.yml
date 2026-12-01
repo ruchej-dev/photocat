@@ -91,6 +91,7 @@ jobs:
       - name: Smoke test
         run: |
           ./target/release/photocat --help >/dev/null
+          ./target/release/photocat --version
           ./target/release/photocat doctor
           ./target/release/photocat settings >/dev/null
 
@@ -200,7 +201,14 @@ jobs:
         shell: pwsh
         run: |
           .\target\release\photocat.exe --help | Out-Null
+          .\target\release\photocat.exe --version
           .\target\release\photocat.exe doctor
+          # M34.6: the exe carries the mark and its version, not a blank sheet in Explorer.
+          $out = llvm-readobj --coff-resources .\target\release\photocat.exe
+          $out
+          if (-not ($out -match 'ICON|RT_ICON|VERSIONINFO|RT_VERSION')) {
+            throw "the exe has no icon or no VERSIONINFO resource"
+          }
 
       - name: Assemble the portable folder
         shell: pwsh
@@ -267,6 +275,7 @@ jobs:
       - name: Smoke test
         run: |
           ./target/aarch64-apple-darwin/release/photocat --help >/dev/null
+          ./target/aarch64-apple-darwin/release/photocat --version
           ./target/aarch64-apple-darwin/release/photocat doctor
 
       - name: Package .app, .dmg and .tar.gz

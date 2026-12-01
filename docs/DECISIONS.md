@@ -2175,3 +2175,80 @@ measurement, and `stats --tables` says it in text.
 **Forbids:** creating a database without the layout pragmas; setting `page_size` or `auto_vacuum` on
 a non-empty file outside the compaction; a `VACUUM` of a file whose layout is already current and
 whose pages are only to be given back (use the trim); a `dbstat` call outside `db::tables`.
+
+## 0067. The release check is the second and last network use: one fixed GET, consent-gated, and it sends nothing (accepted)
+
+M34.3 asks the app to learn that a newer release exists. The program has exactly one network use
+today: the downloader of the model weights (ADR 0047). This ADR names the second one and the rule
+that keeps it from growing into a third.
+
+**Decision.**
+
+- The check is **one HTTPS GET of `https://api.github.com/repos/<owner>/<repo>/releases/latest`**, a
+  path fixed at compile time from `Cargo.toml`'s `repository`: a fork checks itself. No query string,
+  no body, no cookie jar, no token — GitHub learns an IP and a version, exactly what a manual
+  download already reveals, and nothing about the archive: no path, no name, no date, no count, no
+  tag, no search query.
+- The headers are the ones GitHub asks for: `User-Agent: photocat/X.Y.Z` (it refuses a request
+  without one), `Accept: application/vnd.github+json`, `X-GitHub-Api-Version: 2022-11-28`, and
+  `If-None-Match` with the stored `ETag`. A `304` means “no news” and spends no rate limit; the
+  unauthenticated allowance is 60 requests an hour and the default daily mode uses one.
+- **Consent is a stored answer to one question**, asked once in “Settings → General”: “Look for
+  updates? …”. `settings.update_check ∈ never | daily | weekly | manual`, default `daily`, and no
+  request is made until the question is answered. `never` is no request at all — a test asserts the
+  transport is not constructed; `manual` only looks when the owner presses “Check now”.
+- **A quiet failure is the normal failure.** Offline, a blocked host, a `403`/`429` from a shared
+  address, a `404`, a broken answer or a captive portal: nothing on screen, no dialog, no status
+  line; the next interval tries again. A `5 s` ceiling and one attempt, never a retry loop.
+- **The app installs nothing.** “Download” opens the release file (or the release page) in the
+  default browser; installation stays manual on every platform while the program lives on GitHub
+  only (the owner's call of 2026-11-30). No self-replace, no package-manager command, no delta
+  update, no silent restart.
+- Code: `photocat-core/src/update.rs` (the request, the answer, the semver comparison, the asset of
+  a build, the interval — all pure functions with the transport behind a trait) and
+  `photocat-core/src/open.rs` (a link to the browser: `xdg-open`, `open`, `cmd /C start`). `ureq` is
+  allowed in exactly two files: `photocat-ml/src/embed/download.rs` and
+  `photocat-core/src/update.rs`; `check.sh` fails on a third.
+
+**A defect this found.** GitHub answers `304 Not Modified` with a `Content-Encoding: gzip` header
+and an empty body; a decoder reads an empty gzip stream as “unexpected end of file”. The status is
+therefore decided first and the body only believed for a `200` — an answer with a broken body is
+no release, and a `304` is no news whatever the body did.
+
+**Not doing.** An update server or a `version.json` of ours; a GitHub token in the binary; a
+telemetry counter of installs; an auto-updater; checking on every start (the interval is stored);
+a background thread that outlives the window.
+
+**Forbids:** a network request outside the two files above; a query string or a body in the release
+check; a check before the owner's answer; a second attempt in the same look.
+
+## 0068. The version lives in `Cargo.toml` and nowhere else (accepted)
+
+Before M34.1 the number was in five places that could disagree: `Cargo.toml`, the changelog heading,
+the release tag, the packaging recipes and (not at all) the Windows exe.
+
+**Decision.**
+
+- `Cargo.toml`'s workspace `version` is the only source. `crates/photocat-core/build.rs` freezes it
+  with the build date and the commit into the binary (`PHOTOCAT_VERSION`, `PHOTOCAT_BUILD_DATE`,
+  `PHOTOCAT_COMMIT`), and `core::version` is the one module that names them.
+- `photocat --version` prints `photocat X.Y.Z`; `--version --json` prints
+  `{"version":…,"asset":…,"date":…}` on one line, where `asset` is the file ending this build takes
+  from a release (`linux-x86_64.tar.gz`, `windows-x86_64.zip`, `.dmg`). `doctor` prints the version,
+  the date, the commit and the asset first.
+- The version resources follow it: the Windows `VERSIONINFO` is written by `crates/photocat/build.rs`
+  from the manifest (no committed script with a literal), the macOS `Info.plist`, the `.deb` and the
+  PKGBUILD are filled by their scripts with the same string.
+- `check.sh` compares `Cargo.toml`, the newest `## [X.Y.Z]` heading of `CHANGELOG.md` and of
+  `CHANGELOG.ru.md`, and the tag when `GITHUB_REF` names one. The release workflow refuses a tag
+  that disagrees (it did before) and now prints `--version` of every built binary as part of the
+  smoke test.
+- `SOURCE_DATE_EPOCH` replaces the clock and `PHOTOCAT_COMMIT` replaces `git rev-parse`, so a
+  reproducible build names a reproducible date.
+
+**Not doing.** A `Cargo.toml` field of our own (`[package.metadata.photocat] version`); a version
+file outside the manifest; deriving the version from the git tag at build time (a source tarball
+has no tag).
+
+**Forbids:** a literal version in a packaging template; a release whose tag disagrees with
+`Cargo.toml`; a `--version` that reads a file at run time.

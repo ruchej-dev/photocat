@@ -22,11 +22,15 @@ owner, do not "slightly" break it.
   the parts of a killed run.
 - **Rust + egui/eframe only.** No Electron, Tauri, webview, JS/TS — neither as a dependency nor as
   a build step.
-- **Network only for external assets and only with consent.** The app may download models and
-  weights (HTTPS) after the owner's explicit consent: a button in the settings plus a size limit.
-  Sending any user data anywhere is forbidden: photos, videos, paths, names, dates, tags, queries,
-  statistics, telemetry. No automatic download without a click. Everything downloaded is verified by
-  sha256 and stored on disk; the offline mode keeps working.
+- **Network only for external assets and only with consent.** The app has exactly two network uses,
+  and both are named in `docs/DECISIONS.md` (ADR 0047, ADR 0067): downloading models and weights
+  (HTTPS) after the owner's explicit consent — a button in the settings plus a size limit — and the
+  release check, one fixed GET of `releases/latest` at GitHub, asked once and cached with its `ETag`
+  (the "What's new" card). Sending any user data anywhere is forbidden: photos, videos, paths,
+  names, dates, tags, queries, statistics, telemetry. No automatic download without a click, and no
+  request at all before the one-time answer in "Settings → General". Everything downloaded is
+  verified by sha256 and stored on disk; the offline mode keeps working, and the app installs
+  nothing: a release is opened in the browser, never replaced by itself.
 - **Cross-platform.** The target environment is Linux (Arch + Wayland), but the code does not lean
   on the OS: the cache (`db::cache_dir`), symlinks, external processes (`ffmpeg`, `ffprobe`,
   `tesseract`) and paths have fallbacks; home paths are never hardcoded in code or UI. The model
@@ -172,7 +176,10 @@ bash .pi/skills/enforce-architecture/scripts/check.sh   # layer bounds; the arch
 ./target/release/photocat ocr --dry-run                  # how many files OCR would take
 ./target/release/photocat ocr --file photo.jpg           # text from one photo
 ./target/release/photocat search "receipt" --text        # search recognized text
-./target/release/photocat doctor                         # what is present: ffmpeg, tesseract, langs, model
+./target/release/photocat doctor                         # what is present: ffmpeg, tesseract, langs, model,
+                                                         # the version, the build date and the release asset
+./target/release/photocat --version [--json]             # the one version from Cargo.toml (and the asset)
+./target/release/photocat --check-updates                # ask GitHub for the newest release (consent)
 ./target/release/photocat clusters --k 30                # clusters → plan/M3-clusters.md
 ./target/release/photocat eval --folder DIR --out DIR     # labelled check: sample, labels.csv, sheets
 ./target/release/photocat eval --labels DIR/labels.csv    # top-1/top-3, confidence, percentiles

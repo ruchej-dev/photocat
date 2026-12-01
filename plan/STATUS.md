@@ -63,7 +63,21 @@ difference: the man page is still missing.
 needed `makepkg` run from its own directory — `-p path` is refused) → done:M28.1 (deploys: a tag builds a `.deb`, an Arch package, a portable Linux folder, a Windows
 zip and a macOS `.dmg` on GitHub Actions; the Linux floor is glibc 2.39 — Ubuntu 24.04+, Debian 13+,
 Mint 22+ — because the prebuilt ONNX Runtime needs glibc 2.38 and GCC 13, measured on 22.04; the
-binary 69.1 MiB, the `.deb` 18.7 MiB, and `ort` no longer drags OpenSSL into the build; ADR 0053) → closed:M32.4 (the rest of the medium profile — the order of
+binary 69.1 MiB, the `.deb` 18.7 MiB, and `ort` no longer drags OpenSSL into the build; ADR 0053) →
+done:M34.1–M34.8 (the version, the release check and the identity of the build: `Cargo.toml` is the
+one number frozen by `core/build.rs` into `PHOTOCAT_VERSION`/`PHOTOCAT_BUILD_DATE`/`PHOTOCAT_COMMIT`,
+`photocat --version [--json]` prints it and the file this build takes from a release, `doctor` adds
+the date, the commit and that asset, and the Windows exe carries the mark and a `VERSIONINFO` written
+from the same number (ADR 0068); the check is the second and last network use — one fixed GET of
+`releases/latest` with the four headers GitHub asks for, consent asked once, `ETag`/`304` caching,
+5 s and one attempt, silent on every failure, `photocat --check-updates` for a script (ADR 0067); a
+newer release is one chip in the status bar and one card that shows the notes as plain lines, the
+file for this system and one press that opens it in the browser — the app installs nothing; “Settings
+→ General” holds the version, the update check and an “About” card with the mark, the author, the
+Apache-2.0 text, the files the app keeps and a diagnostics copy that names no archive path; measured
+on this machine: a check 263/285/295 ms cold and 249/274/284 ms with an `ETag` (the TLS handshake and
+the DB open dominate), the answer 15 464 B, the “About” card 38.8 ms for 9 250 cache files, 365
+requests a year in the daily default) → closed:M32.4 (the rest of the medium profile — the order of
 the walk and the batch size on a slow medium — dropped at the owner's decision of 2026-12-01: he has
 no HDD numbers to plan or judge it with, and an unmeasured tuning is a guess; the readers already
 follow the measured medium) → closed:M33.3 (the separate memory-mapped vector file was the
@@ -5839,3 +5853,90 @@ push needs an account and an SSH key that the owner has to register once.
 **Files.** `packaging/arch/{PKGBUILD,release-pkgbuild.sh,push-to-aur.sh}`,
 `packaging/telegram/{message.md,message.ru.md}`, `.github/workflows/release.yml`,
 `docs/PACKAGING.md` + `.ru.md`, ADR 0054, `CHANGELOG.md` + `.ru.md`, `plan/BACKLOG.md` § M28.3.
+
+## M34 — the version, the release check and the identity of the build (2026-12-01)
+
+**What was asked.** A release has one number in one place; the installed program can tell the owner
+that a newer release exists, shows what changed and opens the file for this system, because
+installation is manual on every platform; the window says who wrote the program and under what
+licence; and the Windows exe is a real Windows program with a mark and a version instead of a
+nameless blank sheet (the owner, 2026-11-30).
+
+**One number (M34.1, M34.2, ADR 0068).** `Cargo.toml`'s workspace `version` is the source;
+`crates/photocat-core/build.rs` freezes it with the build date and the short commit into
+`PHOTOCAT_VERSION` / `PHOTOCAT_BUILD_DATE` / `PHOTOCAT_COMMIT`, and `core::version` is the only
+module that names them. `photocat --version` prints `photocat 0.1.0`; `photocat --version --json`
+prints `{"version":"0.1.0","asset":"linux-x86_64.tar.gz","date":"2026-12-01"}` on one line, where
+`asset` is the file ending this build takes from a release (`windows-x86_64.zip`, `.dmg`,
+`linux-x86_64.tar.gz` — a `cfg!` choice, never a stored flag). `doctor` opens with
+`photocat 0.1.0`, then `built 2026-12-01 · commit e949b8c8 · release asset: linux-x86_64.tar.gz`.
+`check.sh` compares `Cargo.toml`, the newest `## [X.Y.Z]` heading of both changelogs, a `GITHUB_REF`
+tag and any literal version in a packaging template, and fails on a workflow that never prints the
+built binary's version; all three release jobs and CI print it now.
+
+**The check (M34.3, ADR 0067).** One fixed GET of `…/releases/latest` with the headers GitHub asks
+for, `If-None-Match` from the stored `ETag`, a 5 s ceiling and one attempt; `304` is “no news”, a
+`403`/`429`/`404`/broken body/offline is a silent failure and the next interval tries again. The
+question is asked once in “Settings → General”, and nothing is requested before the answer; `never`
+builds no transport at all, `manual` only looks on the press. `photocat --check-updates` runs the
+same check headlessly. **Measured:** 263 / 285 / 295 ms for a `200` on a fresh DB and 249 / 274 / 284
+ms for a `304` — the TLS handshake and the `db::open` dominate, so “no news” saves the rate limit and
+not the time; the answer of the real v0.1.0 release is **15 464 B** in seven assets; the daily default
+is **365 requests a year**.
+
+**A defect the milestone found.** GitHub answers `304` with `Content-Encoding: gzip` and an empty
+body, and the decoder reported “gzip decompression failed: unexpected end of file”. The status is
+decided before the body is believed now: a `304` is no news whatever the body did, and a `200` whose
+body stopped half-way is not a release.
+
+**The cards (M34.4, M34.5, M34.8).** A newer release is one chip in the status bar (“Update 0.2.0”)
+— the release is parsed once when the rows are reloaded (`App::available_update`), so a frame
+measures one word and makes no connection — and one card: the notes as plain lines (at most 20,
+Markdown marks dropped, no links inside the text), the file for this system with its size, “also in
+the release: …” for the `.deb` and the Arch package, one sentence about the last step of an install
+on this system, and one accent press that hands the URL to the browser (`xdg-open`/`open`/`cmd /C
+start`). Nothing is written, verified or installed by the app. “Settings → General” is the new first
+section: the version, the update mode and an “About” card — the mark in the accent, the name, the
+version and the build date, the commit and the schema, the author and the copyright from `NOTICE`,
+the Apache-2.0 text embedded in the binary in a 90 px scrolling block, the database, the cache, the
+models folder and the running binary with their sizes, and “Copy the diagnostics” — a plain-text
+report that names no folder of the archive (a test asserts it). **Measured:** the card's one walk is
+**38.8 ms** for **9 250 cache files** (4.2 µs a file, the 1.2 GiB models folder included), once per
+opening; the licence block and the notes scroll inside the card, and the card fits 1240×840, 900×700
+and 700×600 in both languages.
+
+**Windows (M34.6).** `assets/photocat.ico` holds 16, 32, 48, 64, 128 and 256 px built by
+`assets/render.sh` from the same drawing (the new `make_ico` packs the PNGs into the ICO container —
+no second rasteriser), and `crates/photocat/build.rs` writes a resource script with the icon and a
+`VERSIONINFO` from `Cargo.toml` into `OUT_DIR` and compiles it through `embed-resource` (MIT, a
+build-time dependency for the Windows target only; the Linux build does not call it). The release
+workflow checks the built exe with `llvm-readobj --coff-resources` and `--version`. The `.deb` now
+installs the 16 and 48 px icons too. **Not verified here:** the resource embedding itself needs a
+Windows target (`rc.exe`/`llvm-rc`); the Linux build compiles the script to a no-op, and the first
+tag with this change is where the CI step proves it.
+
+**The checks (M34.7).** `crates/photocat/tests/update.rs` covers five answers behind a fake
+transport (newer, same, older, malformed, `304`), the asset of every build and the page when a
+release has no file for one, the interval rules (`never`/`manual` make no request, a day is one
+check, a clock turned back does not loop), the shape of the request (one fixed path, no query, the
+four headers, the `User-Agent` carrying the version), and silence on `403`/`429`/`404`/`500`/timeout.
+`terms/update.rs` holds 49 strings in both languages. `cargo test` 205 UI + 63 core + the
+integration suites green, `clippy --all-targets` clean, `check.sh` **52 checks** green, the source
+language guard unchanged (the new area is in `RUSSIAN_DATA`).
+
+**Two tasks closed instead of kept open (owner, 2026-12-01).** **M32.4**'s remainder — the order of
+the walk and the batch size on a slow medium — is dropped: there are no HDD measurements to plan or
+judge it with, and an unmeasured tuning is a guess (§7 of `AGENTS.md`); the lever that matters, how
+many files are read at once, already follows the measured medium. **M33.3** — the separate
+memory-mapped vector file — was the conditional half of M33 and M33.2 was enough: f16 with the page
+packing took the vector store down 47.4 % with the gate unchanged, and a second store would add a
+file to keep in step with the rows. Both are marked closed in `plan/BACKLOG.md`.
+
+**Files.** `crates/photocat-core/{build.rs,src/version.rs,src/update.rs,src/open.rs}`,
+`crates/photocat-data/src/db/{settings/mod.rs,schema.rs}`, `crates/photocat-cli/src/{version.rs,update.rs,doctor.rs,lib.rs}`,
+`crates/photocat/src/{main.rs,build.rs}`, `crates/photocat-ui/src/{app.rs,model.rs,window.rs,actions/{update,init,library,pump,mod}.rs,screens/{about,update,mod}.rs,screens/settings/{general,mod}.rs,shell/status_bar.rs,tests/update.rs}`,
+`crates/photocat-core/src/i18n/{table.rs,terms/{mod.rs,update.rs}}`, `crates/photocat/tests/update.rs`,
+`assets/{render.sh,photocat.ico,photocat-icon-{16,48}.png}`, `Cargo.toml`/`Cargo.lock`,
+`packaging/linux/make-deb.sh`, `.github/workflows/{ci,release}.yml`,
+`.pi/skills/enforce-architecture/scripts/check.sh`, `docs/{DECISIONS,ARCHITECTURE,UI}.md`,
+`plan/{STATUS,BACKLOG,I18N}.md`, `CHANGELOG.md` + `CHANGELOG.ru.md`.
