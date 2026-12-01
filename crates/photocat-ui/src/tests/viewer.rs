@@ -186,7 +186,7 @@ fn the_playback_row_of_a_photo_is_one_line_in_one_order() {
 }
 
 /// M38.2: F11 is the system full screen of the viewer and F11 again leaves it; the flag lives in
-/// the viewer, so every frame redraws the same controls over the screen.
+/// the viewer, so every frame redraws the same picture.
 #[test]
 fn f11_switches_the_viewer_full_screen_and_back() {
     let mut app = App::new(std::path::PathBuf::from(
@@ -201,7 +201,7 @@ fn f11_switches_the_viewer_full_screen_and_back() {
         app.viewer.as_ref().is_some_and(|v| v.fullscreen),
         "F11 did not enter the system full screen"
     );
-    // The controls stay: the tools and the transport are still on the frame.
+    // The transport is over the frame, and the way out of the full screen is in it.
     let texts = viewer_frame(&mut app, &ctx, None);
     for want in ["Leave full screen", "interval:", "In the system viewer"] {
         assert!(
@@ -213,6 +213,115 @@ fn f11_switches_the_viewer_full_screen_and_back() {
     assert!(
         app.viewer.as_ref().is_some_and(|v| !v.fullscreen),
         "F11 did not leave the system full screen"
+    );
+}
+
+/// M39.2: in the system full screen the frame itself is the screen — no header, no tools row and
+/// no series strip — and the transport lies over the bottom edge, out of the way of the picture.
+#[test]
+fn the_full_screen_is_the_frame_alone() {
+    let mut app = App::new(std::path::PathBuf::from(
+        "/tmp/photocat-test-viewer-frame-alone.db",
+    ));
+    app.items = vec![file_row(1, "image", "a.jpg")];
+    app.settings.lang = i18n::Lang::En;
+    app.open_viewer(1);
+    let ctx = egui::Context::default();
+    // The windowed viewer is a dialog with a margin — the check below means something only
+    // because it is false there. The dialog's backdrop is a translucent black, the picture well
+    // is an opaque tone of the theme, so the two are told apart.
+    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1240.0, 840.0));
+    let covers = |rects: &[(egui::Rect, egui::Color32)]| {
+        rects.iter().any(|(r, fill)| {
+            (r.min - screen.min).length() < 0.5
+                && (r.max - screen.max).length() < 0.5
+                && fill.to_srgba_unmultiplied()[..3] != [0, 0, 0]
+        })
+    };
+    assert!(
+        !covers(&viewer_frame_rects(&mut app, &ctx)),
+        "the windowed viewer already covers the screen"
+    );
+    let _ = viewer_frame(&mut app, &ctx, Some(egui::Key::F11));
+    let texts = viewer_frame_positions(&mut app, &ctx);
+    for gone in ["Back to the grid", "Fit", "Rotate", "Inspector", "Full screen"] {
+        assert!(
+            !texts.iter().any(|(t, _)| t == gone),
+            "“{gone}” is still drawn in the system full screen: {texts:?}"
+        );
+    }
+    let (_, y) = texts
+        .iter()
+        .find(|(t, _)| t == "Leave full screen")
+        .unwrap_or_else(|| {
+            panic!("the way out of the system full screen is not drawn: {texts:?}")
+        });
+    assert!(
+        y.y > 700.0,
+        "the transport does not lie on the bottom edge: {y:?}"
+    );
+    let rects = viewer_frame_rects(&mut app, &ctx);
+    assert!(covers(&rects), "the frame does not cover the screen: {rects:?}");
+}
+
+/// M39.2: the controls of the system full screen lie over the frame in an area of their own — a
+/// press on "Leave full screen" is taken there and not by the picture underneath.
+#[test]
+fn the_word_on_the_plate_leaves_the_full_screen() {
+    let mut app = App::new(std::path::PathBuf::from(
+        "/tmp/photocat-test-viewer-leave-fullscreen.db",
+    ));
+    app.items = vec![file_row(1, "image", "a.jpg")];
+    app.settings.lang = i18n::Lang::En;
+    app.open_viewer(1);
+    let ctx = egui::Context::default();
+    let _ = viewer_frame(&mut app, &ctx, Some(egui::Key::F11));
+    // The head of the plate: the word is drawn at 13..149 px of a 1240 px window.
+    let at = egui::pos2(70.0, 814.0);
+    let click = |pressed| egui::Event::PointerButton {
+        pos: at,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: Default::default(),
+    };
+    let _ = viewer_frame_with(
+        &mut app,
+        &ctx,
+        vec![egui::Event::PointerMoved(at), click(true)],
+    );
+    let _ = viewer_frame_with(&mut app, &ctx, vec![click(false)]);
+    assert!(
+        app.viewer.as_ref().is_some_and(|v| !v.fullscreen),
+        "the word on the plate did not leave the system full screen"
+    );
+}
+
+/// M39.2: the controls of the system full screen go away by themselves — a rested pointer leaves
+/// the frame alone; a key brings them back.
+#[test]
+fn the_controls_of_the_full_screen_go_away_while_the_pointer_rests() {
+    let mut app = App::new(std::path::PathBuf::from(
+        "/tmp/photocat-test-viewer-controls-away.db",
+    ));
+    app.items = vec![file_row(1, "image", "a.jpg")];
+    app.settings.lang = i18n::Lang::En;
+    app.open_viewer(1);
+    let ctx = egui::Context::default();
+    let _ = viewer_frame(&mut app, &ctx, Some(egui::Key::F11));
+    if let Some(v) = app.viewer.as_mut() {
+        v.overlay_until = std::time::Instant::now() - std::time::Duration::from_secs(1);
+    }
+    let texts = viewer_frame(&mut app, &ctx, None);
+    for gone in ["Leave full screen", "interval:", "In the system viewer"] {
+        assert!(
+            !texts.iter().any(|t| t == gone),
+            "“{gone}” is still drawn over the frame: {texts:?}"
+        );
+    }
+    let texts = viewer_frame(&mut app, &ctx, Some(egui::Key::ArrowRight));
+    assert!(
+        texts.iter().any(|t| t == "Leave full screen"),
+        "a key did not bring the controls back: {texts:?}"
     );
 }
 

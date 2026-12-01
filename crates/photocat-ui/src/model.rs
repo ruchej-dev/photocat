@@ -236,8 +236,13 @@ pub(crate) struct Viewer {
     pub(crate) slideshow: bool,
     pub(crate) interval_s: u64,
     /// The window is in the system full-screen mode while the viewer is open (M38.2): the frame
-    /// fills the screen and the header, the tools and the playback bar stay over it.
+    /// covers the whole screen and the controls lie over its bottom edge (M39.2).
     pub(crate) fullscreen: bool,
+    /// The controls of the system full screen are drawn until this moment (M39.2): a moving
+    /// pointer, a key press or a pointer resting on them brings them back.
+    pub(crate) overlay_until: std::time::Instant,
+    /// Where the controls lay in the last drawn frame: the pointer resting on them keeps them.
+    pub(crate) overlay_rect: Option<egui::Rect>,
     pub(crate) last_advance: std::time::Instant,
 }
 

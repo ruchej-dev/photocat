@@ -4720,3 +4720,51 @@ the built-in one (it is one press beside it).
 `crates/photocat-ui/src/{frame.rs,screens/cards.rs,screens/grid.rs,screens/settings/mod.rs}`,
 `crates/photocat-ui/src/screens/viewer*.rs`, `crates/photocat-ui/src/{model.rs,icon/*.rs}`,
 `crates/photocat-core/src/i18n/terms/{grid,settings,inspector}.rs`, `docs/UI.md`.
+
+---
+
+## M39 — the window draws its own pictures, and the full screen is honest (M39.1 and M39.2 done 2026-12-01)
+
+**Goal.** Two things the owner asked for after M38: the documentation pictures are taken by the
+window itself, not by a screen grabber (M39.1), and the viewer's system full screen is honest — the
+picture fills the display with no window, no dialog frame and no chrome around it (M39.2).
+
+**M39.1 — the screenshots are taken by the window ✅ (done 2026-12-01).** `photocat gui --shots DIR`
+walks 14 documented screens in both languages, waits until the previews, the model and the passes
+settle and saves the frame through egui's own `ViewportCommand::Screenshot`;
+`docs/screenshots.sh` drives it over the demo catalogue, refreshes the block of
+`docs/SCREENSHOTS.md` and `--check` proves that the document and the files agree. 28 pictures in
+40.3 s. Written down in `plan/STATUS.md` §M39.1.
+
+**M39.2 — an honest full screen ✅ (done 2026-12-01)**
+
+**Goal.** The owner's review of M38.2: "режим просмотра на полный экран должен показывать картинку
+или видео в полный экран без окна, без рамки окна, т.е честный полный экран". The system full
+screen was a dialog on a black backdrop: `Frame::popup` around it, 24 px of air, and the header, the
+tools row, the playback bar and the series strip inside — the picture was the smallest thing on the
+display.
+
+**Acceptance criteria.**
+1. In the system full screen the frame itself is the screen: no dialog frame, no margin around the
+   picture, no header, no tools row, no series strip and no right column; a photo and a video alike
+   fill the display edge to edge, centred and fitted as before.
+2. The transport lies over the bottom edge on a plate of the `card` tone, in the one order of M38.2
+   (⏮ ▶/⏸ ■ ⏭, the volume, the seek bar or the 3/5/10 s interval, "In the system viewer"), with
+   "Leave full screen" at its head, because the tools row that held that word is gone.
+3. The controls go away after 2.5 s without a moving pointer or a key and come back on either; the
+   pointer resting on the plate keeps them; they are shown once when the screen is taken, so the way
+   out is visible.
+4. Esc closes the viewer and gives the window back, F11 leaves the full screen, and the plate's own
+   word does the same.
+5. `docs/UI.md` (the full-screen mode row, the keyboard table, the one exception to "nothing only on
+   hover"), `CHANGELOG.md` and `CHANGELOG.ru.md` name the change.
+6. A test proves the picture well covers the whole screen, that the same check is false on the
+   windowed viewer, and that the controls hide and come back.
+
+**Not doing.** Hiding the mouse pointer; a full screen that remembers the last zoom; a separate
+full-screen window with its own video output (the player draws into the same window).
+
+**Files.** `crates/photocat-ui/src/screens/{viewer.rs,viewer_parts.rs}`,
+`crates/photocat-ui/src/{model.rs,frame.rs}`,
+`crates/photocat-core/src/i18n/terms/inspector.rs`, `crates/photocat-ui/src/tests/{viewer.rs,mod.rs}`,
+`docs/UI.md`, both changelogs.

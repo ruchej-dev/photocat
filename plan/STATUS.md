@@ -3,7 +3,18 @@
 > From M21 on this file is written in English; the older entries were translated from the Russian
 > original in M21.8 and the numbers were kept. See `plan/I18N.md`.
 
-STATE: done:M39.1 (the pictures of `docs/SCREENSHOTS.md` are taken by the window itself:
+STATE: done:M39.2 (the owner's review of M38.2: the system full screen of the viewer is honest now
+— the frame itself is the screen. The modal is shown with `Frame::NONE` and a black backdrop, so the
+dialog's rounded frame and its 24 px of air are gone; the header, the tools row, the series strip and
+the right column are not drawn at all and the picture well is the whole screen (a test compares the
+drawn well with the 1240×840 frame — and proves the check is worth something by being false on the
+windowed viewer); the transport lies over the bottom edge on a plate of the `card` tone at 92 %, in
+the same one order, with "Leave full screen" at its head, in an `egui::Area` anchored
+`CENTER_BOTTOM` — an area, not space, so the picture behind it does not move — and it goes away
+2.5 s after the pointer and the keys fall silent (`Viewer::overlay_until`/`overlay_rect`,
+`VIEWER_OVERLAY_S`), the pointer resting on the plate keeping it; F11, Esc and the plate's own word
+stay the ways out; three UI tests new: the well covers the screen and the header and the tools are
+gone, the plate sits on the bottom edge, the controls hide and a key brings them back) → done:M39.1 (the pictures of `docs/SCREENSHOTS.md` are taken by the window itself:
 `photocat gui --shots DIR` walks 14 documented screens in English and in Russian, puts the window
 into the state a screen needs, waits until the previews, the model and the passes have settled and
 saves the frame through egui's own `ViewportCommand::Screenshot` at 1600×966 — no screen grabber, no
@@ -208,6 +219,67 @@ pane — inside the 16 ms the criterion asks. What it replaced blocked the frame
 his Windows numbers for `2 156.MOV` (criterion 3) and the frame path that follows them (5); M28.2 —
 a Linux package for Ubuntu 22.04/Debian 12, which needs his call on the older glibc floor; and the
 man page of ADR 0053, still missing from the package.
+
+## Where we are
+
+**M39.2 (done) — the system full screen is honest.** The owner's review of M38.2: "режим просмотра
+на полный экран должен показывать картинку или видео в полный экран без окна, без рамки окна, т.е
+честный полный экран". The flag, F11 and `ViewportCommand::Fullscreen` were already there, but the
+screen itself was a dialog: `egui::Modal` with `Frame::popup` (a rounded card, a 1 px line and a
+shadow) and 24 px of air all around, and inside it the header, the tools row, the playback bar and
+the series strip — so the picture was the smallest thing on the display it was supposed to fill.
+
+**What the screen is now.** In the system full screen the modal is built with `egui::Frame::NONE`
+and `backdrop_color(Color32::BLACK)`, its content is the whole content rect, and only `viewer_body`
+is drawn into it: the frame covers the display edge to edge, nothing else. The controls are one
+plate — the `card` tone at 92 %, a 1 px `border`, 12/6 of air — pinned to the bottom edge, carrying
+the transport unchanged (⏮ ▶/⏸ ■ ⏭, the volume, the seek bar or the 3/5/10 s interval, "In the
+system viewer") with "Leave full screen" at its head, because the tools row that used to hold that
+word is gone.
+
+**Three attempts, two of them wrong (they are the record of why the code looks as it does).** The
+plate was first placed by a `bottom_up` child ui reserved with `scope_builder`: the allocation grew
+the modal, the modal grew the screen, and a frame later the well was `[0, −30] − [1240, 870]` and
+the transport drew below the display. A `new_child` (no reservation) fixed the growth but anchored
+the plate 12 px too low. What works is an `egui::Area` anchored `Align2::CENTER_BOTTOM` with
+`fade_in(false)`: it lies over the picture in its own layer, changes no layout, is painted after the
+modal and takes input because it sits above the modal's layer. The plate's width comes from
+`ctx.content_rect().width() − 26` (`set_min_width`), so it reaches both edges.
+
+**The controls go away.** A full screen that keeps a bar on it is not a full screen. `Viewer` holds
+`overlay_until` (an `Instant`) and `overlay_rect` (where the plate lay); a moving pointer (any input
+event, `InputState::events`) or a pointer resting inside the plate gives another `VIEWER_OVERLAY_S`
+(2.5 s, `frame.rs`), the deadline is a `request_repaint_after`, and the frame that takes the plate
+away is drawn by it. Entering the full screen shows the plate once, so the way out is visible.
+
+**Tests (210 → 214 UI).** `the_full_screen_is_the_frame_alone` collects the filled rectangles of a
+frame: in the full screen one of them is the whole screen and it is not the black backdrop; the same
+check run on the windowed viewer is false, which is what makes it evidence. It also asserts that
+"Back to the grid", "Fit", "Rotate", "Inspector" and "Full screen" are not drawn and that "Leave
+full screen" sits below y = 700 on an 840 px screen.
+`the_controls_of_the_full_screen_go_away_while_the_pointer_rests` puts `overlay_until` in the past,
+sees the transport gone and a `←`/`→` key bring it back. `the_word_on_the_plate_leaves_the_full_screen`
+presses at 70,814 — the head of the plate — and the press reaches the area, which is what proves the
+controls are not blocked by the modal underneath them. `f11_switches_the_viewer_full_screen_and_back`
+keeps its meaning, and the hint of the tools-row word now says what the mode does
+("F11 — the frame alone on the screen; the controls come back when the pointer moves").
+
+**Files.** `crates/photocat-ui/src/screens/{viewer.rs,viewer_parts.rs}`,
+`crates/photocat-ui/src/{model.rs,frame.rs}`, `crates/photocat-core/src/i18n/terms/inspector.rs`
+(one hint out, one in, and "F11 — the window back as it was"),
+`crates/photocat-ui/src/tests/{viewer.rs,mod.rs}`, `docs/UI.md` (the full-screen mode row, the
+keyboard table and the one exception to "nothing only on hover"), both changelogs.
+
+**Checks.** `cargo test` **500 passed, 0 failed, 29 ignored**; `cargo clippy --all-targets` clean;
+`cargo test --test source_language` 3; `bash .pi/skills/enforce-architecture/scripts/check.sh`
+**51 checks, 0 violations** (`viewer.rs` 660 lines, `viewer_parts.rs` 630, every fn under 200).
+
+**Looked at, not measured.** The pixels: the window drew the full screen for both languages through
+the M39.1 pass with a temporary probe screen (removed after the look) on the demo catalogue — the
+picture fills the 1600×966 frame edge to edge with no frame around it, the plate sits on the bottom
+edge, and the words read "Leave full screen · ⏮ ▶ ■ ⏭ · interval: 3 s 5 s 10 s · In the system
+viewer" and «Выйти из полного экрана» in Russian. The owner's own display is still the last word,
+and no headless number can say whether a photo looks right over a black screen.
 
 ## Where we are
 

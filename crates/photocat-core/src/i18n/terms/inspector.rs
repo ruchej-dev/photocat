@@ -155,9 +155,10 @@ pub const TERMS: &[(&str, &str)] = &[
     ("Full screen", "Полный экран"),
     ("Leave full screen", "Выйти из полного экрана"),
     (
-        "F11 — the system full screen; the controls stay",
-        "F11 — полноэкранный режим; управление остаётся",
+        "F11 — the frame alone on the screen; the controls come back when the pointer moves",
+        "F11 — только кадр на экране; управление вернётся при движении мыши",
     ),
+    ("F11 — the window back as it was", "F11 — прежнее окно"),
     (
         "the file leaves the app — the system application",
         "файл открывается вне приложения — системной программой",

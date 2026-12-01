@@ -605,6 +605,65 @@ fn viewer_frame(app: &mut App, ctx: &egui::Context, key: Option<egui::Key>) -> V
     texts
 }
 
+/// One frame of the full-screen viewer with input events: the event in the first of the two frames,
+/// the settled shapes in the second (M39.2, the controls of the system full screen take a press).
+fn viewer_frame_with(
+    app: &mut App,
+    ctx: &egui::Context,
+    events: Vec<egui::Event>,
+) -> Vec<String> {
+    let raw = |events: Vec<egui::Event>| egui::RawInput {
+        screen_rect: Some(egui::Rect::from_min_size(
+            egui::Pos2::ZERO,
+            egui::vec2(1240.0, 840.0),
+        )),
+        events,
+        ..Default::default()
+    };
+    let first = ctx.run_ui(raw(events), |ui| {
+        let ctx = ui.ctx().clone();
+        app.viewer_modal(&ctx);
+    });
+    first.drop_without_applying_deltas();
+    let out = ctx.run_ui(raw(Vec::new()), |ui| {
+        let ctx = ui.ctx().clone();
+        app.viewer_modal(&ctx);
+    });
+    let mut texts = Vec::new();
+    for c in &out.shapes {
+        collect_text(&c.shape, &mut texts);
+    }
+    out.drop_without_applying_deltas();
+    texts
+}
+
+/// The filled rectangles of one full-screen frame: the picture area is checked by its ground, not
+/// by words (M39.2). The same two frames as `viewer_frame`: a modal knows its size on the second.
+fn viewer_frame_rects(app: &mut App, ctx: &egui::Context) -> Vec<(egui::Rect, egui::Color32)> {
+    let raw = || egui::RawInput {
+        screen_rect: Some(egui::Rect::from_min_size(
+            egui::Pos2::ZERO,
+            egui::vec2(1240.0, 840.0),
+        )),
+        ..Default::default()
+    };
+    let first = ctx.run_ui(raw(), |ui| {
+        let ctx = ui.ctx().clone();
+        app.viewer_modal(&ctx);
+    });
+    first.drop_without_applying_deltas();
+    let out = ctx.run_ui(raw(), |ui| {
+        let ctx = ui.ctx().clone();
+        app.viewer_modal(&ctx);
+    });
+    let mut rects = Vec::new();
+    for c in &out.shapes {
+        collect_fills(&c.shape, &mut rects);
+    }
+    out.drop_without_applying_deltas();
+    rects
+}
+
 /// The text of a full-screen frame with where it landed: the strip budget is checked by places,
 /// not by words (M22.7).
 fn viewer_frame_positions(app: &mut App, ctx: &egui::Context) -> Vec<(String, egui::Pos2)> {
@@ -1128,6 +1187,8 @@ fn viewer_with(ids: Vec<i64>, idx: usize) -> Viewer {
         slideshow: false,
         interval_s: 3,
         fullscreen: false,
+        overlay_until: std::time::Instant::now(),
+        overlay_rect: None,
         last_advance: std::time::Instant::now(),
     }
 }

@@ -22,6 +22,11 @@ pub(crate) const VIEWER_SERIES_H: f32 = 87.0;
 pub(crate) const MAX_ZOOM: f32 = 8.0;
 
 
+/// How long the controls of the system full screen stay after a moving pointer or a key (M39.2):
+/// the frame alone is the screen, so the transport goes away by itself.
+pub(crate) const VIEWER_OVERLAY_S: std::time::Duration = std::time::Duration::from_millis(2500);
+
+
 /// The thumbnail of the series strip: 64×48, the position in the corner.
 pub(crate) const SERIES_THUMB_W: f32 = 64.0;
 

@@ -99,6 +99,8 @@ impl App {
             slideshow: false,
             interval_s: 3,
             fullscreen: false,
+            overlay_until: std::time::Instant::now(),
+            overlay_rect: None,
             last_advance: std::time::Instant::now(),
         };
         self.set_series(&mut viewer);
@@ -296,10 +298,15 @@ impl App {
         if ctx.input(|i| i.key_pressed(egui::Key::I)) {
             view.inspector = !v.inspector;
         }
-        // F11 — the system full screen, the tools and the controls stay on it (M38.2).
+        // F11 — the system full screen (M38.2). In it the frame is the whole screen and the
+        // controls lie over its bottom edge, away while the pointer rests (M39.2).
         if ctx.input(|i| i.key_pressed(egui::Key::F11)) {
             view.fullscreen = !v.fullscreen;
+            if view.fullscreen {
+                v.overlay_until = std::time::Instant::now() + VIEWER_OVERLAY_S;
+            }
         }
+        let overlay = self.overlay_visible(ctx, &mut v, view.fullscreen);
         let c = ViewerCtx {
             lang,
             f: &f,
@@ -313,9 +320,29 @@ impl App {
             frame_h: 0.0,
         };
         let screen = ctx.content_rect();
-        let resp = egui::Modal::new(egui::Id::unique("photocat-viewer")).show(ctx, |ui| {
-            let min_size = screen.size() - egui::vec2(48.0, 48.0);
+        let mut modal = egui::Modal::new(egui::Id::unique("photocat-viewer"));
+        if view.fullscreen {
+            // An honest full screen (M39.2): no dialog frame, no margin, no dim behind it — the
+            // frame itself covers the screen and the controls lie over its bottom edge.
+            modal = modal
+                .frame(egui::Frame::NONE)
+                .backdrop_color(egui::Color32::BLACK);
+        }
+        let resp = modal.show(ctx, |ui| {
+            let air = if view.fullscreen {
+                egui::Vec2::ZERO
+            } else {
+                egui::vec2(48.0, 48.0)
+            };
+            let min_size = screen.size() - air;
             ui.set_min_size(min_size);
+            if view.fullscreen {
+                // The whole screen is the frame: the header, the tools row, the series of the day
+                // and the right column are not drawn — only the transport, and only while it is
+                // asked for (M39.2).
+                act.overlay_rect = self.viewer_fullscreen(ui, &c, &mut view, &mut act, overlay);
+                return;
+            }
             let avail = ui.available_size();
             let chrome_top = ui.cursor().top();
             // The column is decided by what is on the screen at the start of the frame: a face
@@ -463,8 +490,16 @@ impl App {
         v.interval_s = view.interval_s;
         if view.fullscreen != v.fullscreen {
             ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(view.fullscreen));
+            v.overlay_rect = None;
+            if view.fullscreen {
+                // The way out stays visible for a moment after the screen is taken (M39.2).
+                v.overlay_until = std::time::Instant::now() + VIEWER_OVERLAY_S;
+            }
         }
         v.fullscreen = view.fullscreen;
+        if let Some(rect) = act.overlay_rect {
+            v.overlay_rect = Some(rect);
+        }
         v.show_faces = view.show_faces;
         let mut new_focus = view.face_focus;
         if !v.show_faces || act.panel_close {
@@ -589,6 +624,8 @@ pub(super) struct ViewerActions {
     pub(super) panel_open: Option<i64>,
     pub(super) panel_close: bool,
     pub(super) image_clicked: bool,
+    /// Where the controls of the system full screen lay this frame (M39.2).
+    pub(super) overlay_rect: Option<egui::Rect>,
 }
 
 /// The view as this frame's widgets change it, written back into the viewer after the drawing

@@ -3,7 +3,7 @@
 
 use photocat_data::db;
 use photocat_core::i18n::{self, t};
-use crate::app::{App, ViewerFrame, ViewerTextures, file_name};
+use crate::app::{App, Viewer, ViewerFrame, ViewerTextures, file_name};
 use crate::buttons::*;
 use crate::frame::*;
 use crate::icon::*;
@@ -157,7 +157,10 @@ pub(super) fn viewer_tools(
                     },
                     view.fullscreen,
                 ))
-                .on_hover_text(t(c.lang, "F11 — the system full screen; the controls stay"))
+                .on_hover_text(t(
+                    c.lang,
+                    "F11 — the frame alone on the screen; the controls come back when the pointer moves",
+                ))
                 .clicked()
             {
                 view.fullscreen = !view.fullscreen;
@@ -306,6 +309,20 @@ impl App {
         let playing =
             c.video_active && self.video.as_ref().is_some_and(|p| p.is_playing());
         ui.horizontal_wrapped(|ui| {
+            // In the system full screen the tools row is gone, so the way back stands here, at the
+            // head of the transport that lies over the frame (M39.2).
+            if c.v.fullscreen
+                && ui
+                    .add(WordButton::picked(
+                        Icon::Fullscreen,
+                        t(c.lang, "Leave full screen"),
+                        true,
+                    ))
+                    .on_hover_text(t(c.lang, "F11 — the window back as it was"))
+                    .clicked()
+            {
+                view.fullscreen = false;
+            }
             // The transport: ⏮ ▶/⏸ ■ ⏭ — one order for a photo and a video.
             if icon_button(ui, Icon::Prev, 32.0, t(c.lang, "previous file — ←")).clicked() {
                 act.step = -1;
@@ -429,6 +446,97 @@ impl App {
                 act.open_system = true;
             }
         });
+    }
+
+    /// Whether the controls of the system full screen are drawn this frame (M39.2): a moving
+    /// pointer, a key press or a pointer resting on the controls themselves gives them another
+    /// `VIEWER_OVERLAY_S`; nothing happens and the frame is left alone.
+    pub(super) fn overlay_visible(
+        &self,
+        ctx: &egui::Context,
+        v: &mut Viewer,
+        fullscreen: bool,
+    ) -> bool {
+        if !fullscreen {
+            return false;
+        }
+        let now = std::time::Instant::now();
+        let touched = ctx.input(|i| !i.events.is_empty());
+        let over_controls = ctx
+            .input(|i| i.pointer.hover_pos())
+            .is_some_and(|p| v.overlay_rect.is_some_and(|r| r.contains(p)));
+        if touched || over_controls {
+            v.overlay_until = now + VIEWER_OVERLAY_S;
+        }
+        if now < v.overlay_until {
+            // The frame that takes them away still has to be drawn.
+            ctx.request_repaint_after(v.overlay_until - now);
+        }
+        now < v.overlay_until
+    }
+
+    /// The system full screen itself (M39.2): the frame covers the whole screen and the controls
+    /// lie over its bottom edge. Returns where they lay this frame, if they were drawn at all.
+    pub(super) fn viewer_fullscreen(
+        &self,
+        ui: &mut egui::Ui,
+        c: &ViewerCtx<'_>,
+        view: &mut ViewerView,
+        act: &mut ViewerActions,
+        overlay: bool,
+    ) -> Option<egui::Rect> {
+        let area = ui.available_rect_before_wrap();
+        let c = ViewerCtx {
+            left_w: area.width(),
+            frame_h: area.height(),
+            ..*c
+        };
+        self.viewer_body(ui, &c, view, act);
+        if overlay {
+            return self.viewer_overlay(ui, &c, view, act);
+        }
+        None
+    }
+
+    /// The controls of the system full screen (M39.2): one plate lying over the bottom edge of the
+    /// frame with the transport of the full screen and the way out of it. The plate is the `card`
+    /// tone over the photograph — the ground under it is the frame, not the window — and it goes
+    /// away with the controls. It is an area of its own, anchored to the bottom edge, so it lies
+    /// over the picture without making the screen any bigger. Returns where it lay, so a pointer
+    /// resting on it keeps it there.
+    pub(super) fn viewer_overlay(
+        &self,
+        ui: &mut egui::Ui,
+        c: &ViewerCtx<'_>,
+        view: &mut ViewerView,
+        act: &mut ViewerActions,
+    ) -> Option<egui::Rect> {
+        let th = theme(ui);
+        let plate =
+            egui::Color32::from_rgba_unmultiplied(th.card.r(), th.card.g(), th.card.b(), 235);
+        // The plate keeps the 12 px of air of the transport and its 1 px line, so it reaches the
+        // edges of the screen.
+        let room = (ui.ctx().content_rect().width() - 26.0).max(240.0);
+        Some(
+            egui::Area::new(egui::Id::unique("photocat-viewer-controls"))
+                .anchor(egui::Align2::CENTER_BOTTOM, egui::Vec2::ZERO)
+                .order(egui::Order::Foreground)
+                // The controls are a move of the pointer, not a window: no fade.
+                .fade_in(false)
+                .show(ui.ctx(), |ui| {
+                    egui::Frame::NONE
+                        .fill(plate)
+                        .stroke(egui::Stroke::new(1.0, th.border))
+                        .inner_margin(egui::Margin::symmetric(12, 6))
+                        .show(ui, |ui| {
+                            ui.set_min_width(room);
+                            self.viewer_playback_bar(ui, c, view, act);
+                        })
+                        .response
+                        .rect
+                })
+                .inner,
+        )
     }
 }
 
