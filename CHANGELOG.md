@@ -246,6 +246,10 @@ maintainer needs. A release takes the `[Unreleased]` section, gives it a version
   and the pass history name each phase with its own bytes and seconds [M32.2].
 
 ### Fixed
+- The Windows exe carries its icon and its version block again: the resource script held the path
+  of the mark unescaped, so `rc.exe` read the Actions workspace `D:\a\…` as a control character and
+  the Windows build of the first 0.2.0 release failed with `file not found: \?\D:…` — the path is
+  written with every backslash doubled and without the verbatim prefix now [M34.6].
 - The word search wrote its time into the status bar with five decimals ("746.91174 ms"); whole
   milliseconds now [M39.1].
 - The built-in player opens AVI and MPEG-TS videos, draws 4:2:2 and RGB frames (MJPEG from pocket

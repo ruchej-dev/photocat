@@ -27,6 +27,7 @@ fn main() {
     let manifest = PathBuf::from(env::var("CARGO_MANIFEST_DIR").expect("the manifest dir"));
     let icon = manifest.join("../../assets/photocat.ico");
     let icon = icon.canonicalize().unwrap_or(icon);
+    let icon = rc_path(&icon);
     let out = PathBuf::from(env::var("OUT_DIR").expect("OUT_DIR")).join("photocat.rc");
     let script = format!(
         r#"#include <winver.h>
@@ -56,7 +57,7 @@ BEGIN
   END
 END
 "#,
-        icon = icon.display(),
+        icon = icon,
     );
     if let Err(e) = fs::write(&out, script) {
         panic!("cannot write the resource script {}: {e}", out.display());
@@ -68,6 +69,18 @@ END
     embed_resource::compile(&out, embed_resource::NONE)
         .manifest_optional()
         .expect("the Windows resources compile");
+}
+
+/// The icon path as an `.rc` string reads it: no verbatim prefix, and every backslash doubled.
+///
+/// A resource string is not a raw path: `\a` is a bell and `\p` loses its backslash, so the path
+/// `D:\a\photocat\assets\photocat.ico` reached `rc.exe` as a name it could not open and the
+/// Windows build of the first 0.2.0 release failed with `file not found: \?\D:…` — the Actions
+/// workspace is `D:\a\…`, and `canonicalize` had put a `\\?\` prefix on top of it (M34.6).
+fn rc_path(path: &std::path::Path) -> String {
+    let text = path.display().to_string();
+    let text = text.strip_prefix(r"\\?\").unwrap_or(&text);
+    text.replace('\\', "\\\\").replace('"', "\\\"")
 }
 
 /// `1.2.3` as the resource script wants it: three numbers. A pre-release suffix is dropped, since
