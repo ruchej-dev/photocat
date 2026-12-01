@@ -334,6 +334,7 @@ impl App {
                 indexed,
                 skipped,
                 errors,
+                streamed: 0,
                 bytes,
                 seconds: t0.elapsed().as_secs_f64(),
                 cancelled,

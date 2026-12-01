@@ -100,6 +100,7 @@ mod cli_i18n_tests {
             indexed: 2,
             skipped: 1,
             errors: 0,
+            streamed: 0,
             bytes: 2048,
             seconds: 1.5,
             cancelled: false,

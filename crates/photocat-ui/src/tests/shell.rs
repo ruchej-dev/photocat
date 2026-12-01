@@ -1012,6 +1012,7 @@ fn a_failure_keeps_its_tone_until_the_owner_answers_or_dismisses_it() {
         indexed: 10,
         skipped: 0,
         errors: 0,
+        streamed: 0,
         bytes: 1024,
         seconds: 0.1,
         cancelled: false,

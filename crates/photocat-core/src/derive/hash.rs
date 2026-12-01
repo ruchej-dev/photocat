@@ -21,6 +21,14 @@ pub fn sha256_file(p: &Path) -> Result<String> {
     Ok(hex(&h.finalize()))
 }
 
+/// sha256 of bytes already in memory (M32.1): an index run hashes the buffer it decodes, so the
+/// file is read once instead of once per step.
+pub fn sha256_bytes(bytes: &[u8]) -> String {
+    let mut h = Sha256::new();
+    h.update(bytes);
+    hex(&h.finalize())
+}
+
 fn hex(b: &[u8]) -> String {
     let mut s = String::with_capacity(b.len() * 2);
     for x in b {

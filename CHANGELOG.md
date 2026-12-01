@@ -162,6 +162,9 @@ maintainer needs. A release takes the `[Unreleased]` section, gives it a version
   the table can be copied as text or as CSV. It opens from the pass word in the status bar and from
   “Settings → Storage”, and a running index now moves its row with every batch, so a run killed with
   the process says how far it got [M31.2].
+- A photo is read once during indexing: the sha256, the decoded frame and the EXIF facts come from
+  the same bytes instead of three reads of the same file, and a file too large to hold keeps the
+  old streaming path and is counted in the report [M32.1].
 
 ### Fixed
 - The built-in player opens AVI and MPEG-TS videos, draws 4:2:2 and RGB frames (MJPEG from pocket

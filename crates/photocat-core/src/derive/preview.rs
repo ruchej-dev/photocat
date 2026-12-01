@@ -40,10 +40,21 @@ pub fn thumb_path(thumbs_dir: &Path, rel: &str) -> PathBuf {
 /// Decode a photo with the EXIF rotation applied: everything that looks for coordinates (faces,
 /// OCR) must see the frame the way a person does.
 pub fn load_oriented(src: &Path) -> Result<image::DynamicImage> {
+    decode_oriented(image::ImageReader::open(src)?.with_guessed_format()?)
+}
+
+/// The same decode from bytes already in memory (M32.1): the index hashed those bytes, so the
+/// frame is decoded from them instead of reading the file a second time.
+pub fn load_oriented_bytes(bytes: &[u8]) -> Result<image::DynamicImage> {
+    decode_oriented(image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format()?)
+}
+
+fn decode_oriented<R>(reader: image::ImageReader<R>) -> Result<image::DynamicImage>
+where
+    R: std::io::BufRead + std::io::Seek,
+{
     use image::ImageDecoder;
-    let mut decoder = image::ImageReader::open(src)?
-        .with_guessed_format()?
-        .into_decoder()?;
+    let mut decoder = reader.into_decoder()?;
     let orientation = decoder.orientation()?;
     let mut img = image::DynamicImage::from_decoder(decoder)?;
     img.apply_orientation(orientation);
@@ -55,6 +66,19 @@ pub fn load_oriented(src: &Path) -> Result<image::DynamicImage> {
 pub fn image_dimensions(src: &Path) -> Option<(u32, u32)> {
     let (w, h) = image::ImageReader::open(src)
         .ok()?
+        .with_guessed_format()
+        .ok()?
+        .into_dimensions()
+        .ok()?;
+    (w > 0 && h > 0).then_some((w, h))
+}
+
+/// The pixel size from the first bytes of a file (M32.1): the budget is asked for the frame
+/// before the rest of the file is read, so the reservation is the same as it was with a header
+/// read of its own. A header that does not fit in the given bytes answers `None`, and the caller
+/// reserves the reference frame instead.
+pub fn dimensions_from_head(head: &[u8]) -> Option<(u32, u32)> {
+    let (w, h) = image::ImageReader::new(std::io::Cursor::new(head))
         .with_guessed_format()
         .ok()?
         .into_dimensions()

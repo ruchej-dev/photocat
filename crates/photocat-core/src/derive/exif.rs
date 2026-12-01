@@ -14,12 +14,23 @@ pub struct Meta {
 }
 
 pub fn exif_meta(p: &Path) -> Meta {
+    let Ok(f) = File::open(p) else { return Meta::default() };
+    match exif::Reader::new().read_from_container(&mut BufReader::new(f)) {
+        Ok(exif) => meta_from(&exif),
+        Err(_) => Meta::default(),
+    }
+}
+
+/// The same facts from bytes already in memory (M32.1): the index read the file once.
+pub fn exif_meta_bytes(bytes: &[u8]) -> Meta {
+    match exif::Reader::new().read_from_container(&mut std::io::Cursor::new(bytes)) {
+        Ok(exif) => meta_from(&exif),
+        Err(_) => Meta::default(),
+    }
+}
+
+fn meta_from(exif: &exif::Exif) -> Meta {
     let mut out = Meta::default();
-    let Ok(f) = File::open(p) else { return out };
-    let r = exif::Reader::new();
-    let Ok(exif) = r.read_from_container(&mut BufReader::new(f)) else {
-        return out;
-    };
     if let Some(fld) = exif.get_field(exif::Tag::DateTimeOriginal, exif::In::PRIMARY) {
         let s = fld.display_value().to_string();
         out.taken_at = parse_exif_dt(&s);
@@ -28,7 +39,7 @@ pub fn exif_meta(p: &Path) -> Meta {
         .get_field(exif::Tag::GPSLatitude, exif::In::PRIMARY)
         .and_then(|f| to_deg(&f.value))
         .map(|v| {
-            if gps_neg(&exif, exif::Tag::GPSLatitudeRef, 'S') {
+            if gps_neg(exif, exif::Tag::GPSLatitudeRef, 'S') {
                 -v
             } else {
                 v
@@ -38,7 +49,7 @@ pub fn exif_meta(p: &Path) -> Meta {
         .get_field(exif::Tag::GPSLongitude, exif::In::PRIMARY)
         .and_then(|f| to_deg(&f.value))
         .map(|v| {
-            if gps_neg(&exif, exif::Tag::GPSLongitudeRef, 'W') {
+            if gps_neg(exif, exif::Tag::GPSLongitudeRef, 'W') {
                 -v
             } else {
                 v

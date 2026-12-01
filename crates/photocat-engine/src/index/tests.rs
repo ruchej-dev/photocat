@@ -1,0 +1,511 @@
+//! The tests of the index pass: the batching, the mark of a run, and the one read of a photo
+//! (M29.1–M32.1).
+
+use super::can_skip;
+use super::photo::{index_one, process};
+use super::writer::{write_batches, WriterFinish};
+use super::{Batch, Existing};
+
+use photocat_core::i18n::Lang;
+use photocat_core::sysinfo;
+use photocat_data::db::{self, FileRow};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicI64, AtomicUsize};
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
+
+
+fn e() -> Existing {
+    Existing {
+        size: 10,
+        mtime: 100,
+        sha_ok: true,
+        thumb: true,
+        duration: true,
+        kind: "image".into(),
+    }
+}
+
+/// M29.5: a row names a preview only while that preview is a whole file on disk.
+#[test]
+fn a_row_whose_preview_is_gone_is_read_again() {
+    let dir = std::env::temp_dir().join(format!(
+        "photocat-index-preview-{}",
+        std::process::id()
+    ));
+    let thumbs = dir.join("thumbs");
+    let sub = thumbs.join("ab");
+    std::fs::create_dir_all(&sub).expect("a cache folder");
+    let rel = "ab/0123456789abcdef01234567.jpg";
+    let path = thumbs.join(rel);
+    assert!(!super::preview_ok(&thumbs, None), "no row, no preview");
+    assert!(
+        !super::preview_ok(&thumbs, Some(rel)),
+        "a name without a file is not a preview"
+    );
+    std::fs::write(&path, b"").expect("a zero-length file: the bytes were lost with the power");
+    assert!(
+        !super::preview_ok(&thumbs, Some(rel)),
+        "an empty file is not a preview"
+    );
+    std::fs::write(&path, b"jpeg").expect("a whole preview");
+    assert!(super::preview_ok(&thumbs, Some(rel)));
+}
+
+/// M29.5: a preview is written into `<name>.part` and renamed. A write that cannot be put
+/// into place leaves no `thumb` in the row, so the next pass rebuilds it instead of showing a
+/// broken picture forever.
+#[test]
+fn a_preview_that_is_not_written_is_not_registered() {
+    let dir = std::env::temp_dir().join(format!(
+        "photocat-index-thumb-{}",
+        std::process::id()
+    ));
+    std::fs::create_dir_all(&dir).expect("a temp folder");
+    let img = dir.join("shot.png");
+    image::RgbImage::from_pixel(30, 20, image::Rgb([9, 9, 9]))
+        .save(&img)
+        .expect("the fixture");
+    // A file where the cache folder should be: `create_dir_all` refuses, so nothing is written.
+    let blocker = dir.join("not-a-folder");
+    std::fs::write(&blocker, b"x").expect("a file in the way");
+    let (row, _, soft) = process(
+        &img,
+        &blocker.join("thumbs"),
+        &photocat_core::tools::Tools::default(),
+        photocat_core::i18n::Lang::En,
+        None,
+    )
+    .expect("the file is indexed even when its preview is not");
+    assert!(
+        row.thumb.is_none(),
+        "a preview that was not put into place is not registered"
+    );
+    assert!(soft, "the failure is counted as a soft error");
+}
+
+/// A budget of the given memory and threads: the tests that need a small share of one worker.
+fn budget(memory: u64, threads: usize) -> sysinfo::Budget {
+    sysinfo::Budget::new(
+        sysinfo::MachineFacts {
+            cores: threads,
+            ram_total: memory.saturating_mul(4),
+            ram_available: memory.saturating_mul(4),
+        },
+        Some(threads),
+        Some(memory),
+    )
+}
+
+/// A photo the index can read: the bytes and the file name of a 30×20 PNG.
+fn fixture(name: &str) -> (PathBuf, Vec<u8>) {
+    let dir = std::env::temp_dir().join(format!("photocat-index-once-{name}-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("a temp folder");
+    let img = dir.join("shot.png");
+    if !img.exists() {
+        image::RgbImage::from_pixel(30, 20, image::Rgb([7, 8, 9]))
+            .save(&img)
+            .expect("the fixture");
+    }
+    let bytes = std::fs::read(&img).expect("the fixture's bytes");
+    (img, bytes)
+}
+
+/// M32.1: one open of a photo. A FIFO can be read exactly once — a second `open` waits for a
+/// writer that will never come — so a pass that read the file twice would hang here instead of
+/// finishing with the row.
+#[cfg(unix)]
+#[test]
+fn a_photo_is_read_once() {
+    let (png, bytes) = fixture("fifo");
+    let dir = png.parent().expect("the fixture's folder").to_path_buf();
+    let fifo = dir.join("shot-fifo.png");
+    // The name carries the process, so a previous run cannot have left it behind — and the
+    // source may not delete a file anyway (the archive rule of `check.sh`).
+    let made = std::process::Command::new("mkfifo")
+        .arg(&fifo)
+        .status()
+        .expect("mkfifo runs");
+    assert!(made.success(), "the fixture is a FIFO");
+    let sha = photocat_core::derive::sha256_bytes(&bytes);
+    let size = bytes.len() as i64;
+    let feeder = {
+        let fifo = fifo.clone();
+        std::thread::spawn(move || {
+            use std::io::Write;
+            let mut f = std::fs::OpenOptions::new()
+                .write(true)
+                .open(&fifo)
+                .expect("the writer opens the FIFO");
+            f.write_all(&bytes).expect("the bytes go in");
+        })
+    };
+    let (tx, rx) = mpsc::channel();
+    let work = {
+        let thumbs = dir.join("thumbs");
+        std::thread::spawn(move || {
+            let budget = budget(1 << 30, 2);
+            let tools = photocat_core::tools::Tools::default();
+            let _ = tx.send(index_one(
+                &fifo,
+                size,
+                "image",
+                &budget,
+                &thumbs,
+                &tools,
+                Lang::En,
+            ));
+        })
+    };
+    let row = rx
+        .recv_timeout(Duration::from_secs(20))
+        .expect("the photo is opened once: a second open waits for a writer that never comes")
+        .expect("the bytes are a photo")
+        .0;
+    feeder.join().expect("the writer finished");
+    work.join().expect("the worker finished");
+    assert_eq!(row.sha256, sha, "the hash comes from the bytes that were read");
+    assert_eq!((row.width, row.height), (30, 20));
+    assert!(row.dhash.is_some(), "the dHash comes from the same read");
+    assert!(row.thumb.is_some(), "the preview comes from the same read");
+}
+
+/// M32.1: the buffer path and the streaming path answer the same row, so a file that cannot be
+/// held does not lose a fact the index promises.
+#[test]
+fn the_bytes_and_the_file_give_the_same_row() {
+    let (img, bytes) = fixture("same");
+    let thumbs = img.parent().expect("the fixture's folder").join("thumbs");
+    let tools = photocat_core::tools::Tools::default();
+    let (from_bytes, _, _) = process(&img, &thumbs, &tools, Lang::En, Some(&bytes))
+        .expect("the bytes are indexed");
+    let (from_file, _, _) = process(&img, &thumbs, &tools, Lang::En, None)
+        .expect("the file is indexed");
+    assert_eq!(from_bytes.sha256, from_file.sha256);
+    assert_eq!((from_bytes.width, from_bytes.height), (30, 20));
+    assert_eq!(from_bytes.dhash, from_file.dhash);
+    assert_eq!(from_bytes.sharpness, from_file.sharpness);
+    assert_eq!(from_bytes.thumb, from_file.thumb);
+    assert_eq!(from_bytes.taken_at, from_file.taken_at);
+}
+
+/// M32.1: a photo larger than one worker's share of the budget keeps the streaming path, and
+/// the report counts it instead of pretending the run read each file once.
+#[test]
+fn a_photo_over_one_workers_share_is_read_twice() {
+    let (img, bytes) = fixture("big");
+    let thumbs = img.parent().expect("the fixture's folder").join("thumbs");
+    let tiny = budget(1, 1);
+    assert!(bytes.len() as u64 > tiny.mem_limit(), "the fixture is larger than the share");
+    let (row, _, soft, read_twice) = index_one(
+        &img,
+        bytes.len() as i64,
+        "image",
+        &tiny,
+        &thumbs,
+        &photocat_core::tools::Tools::default(),
+        Lang::En,
+    )
+    .expect("the file is indexed");
+    assert!(read_twice, "a file above the share is read the streaming way");
+    assert!(!soft, "the file indexes cleanly either way");
+    assert_eq!(row.sha256, photocat_core::derive::sha256_bytes(&bytes));
+    assert_eq!((row.width, row.height), (30, 20));
+}
+
+#[test]
+fn an_unchanged_file_is_skipped() {
+    assert!(can_skip(Some(&e()), 10, 100, "image"));
+}
+
+#[test]
+fn a_changed_size_or_time_is_reread() {
+    assert!(!can_skip(Some(&e()), 11, 100, "image"));
+    assert!(!can_skip(Some(&e()), 10, 101, "image"));
+    assert!(!can_skip(None, 10, 100, "image"));
+}
+
+#[test]
+fn a_video_without_a_cover_or_duration_is_reread() {
+    let mut v = e();
+    v.kind = "video".into();
+    v.thumb = false;
+    assert!(!can_skip(Some(&v), 10, 100, "video"));
+    v.thumb = true;
+    v.duration = false;
+    assert!(!can_skip(Some(&v), 10, 100, "video"));
+    v.duration = true;
+    assert!(can_skip(Some(&v), 10, 100, "video"));
+}
+
+// M29.1: the writing thread commits in batches, so the database is writable during a run and a
+// power cut costs a batch. The three tests below are the three promises of that rule.
+
+/// A fresh database per test: the file name carries the process, and nothing is deleted
+/// (the archive guard of `check.sh` allows no `fs::remove_*` in a production source).
+fn temp_db(name: &str) -> PathBuf {
+    std::env::temp_dir().join(format!(
+        "photocat-index-batch-{name}-{}.db",
+        std::process::id()
+    ))
+}
+
+fn row(path: &str) -> FileRow {
+    FileRow {
+        id: 0,
+        path: path.into(),
+        size: 1,
+        mtime: 1,
+        sha256: "0".repeat(64),
+        kind: "image".into(),
+        width: 1,
+        height: 1,
+        taken_at: None,
+        taken_src: "mtime".into(),
+        lat: None,
+        lon: None,
+        camera: None,
+        dhash: None,
+        sharpness: None,
+        duration_s: None,
+        thumb: None,
+        decision: None,
+        trashed_at: None,
+    }
+}
+
+fn count_rows(db_path: &Path) -> i64 {
+    let conn = db::open(db_path).expect("the database opens");
+    conn.query_row("SELECT COUNT(*) FROM files", [], |r| r.get(0))
+        .expect("the rows are counted")
+}
+
+/// The mark the writer carries here: a run that started over `/archive` (M29.6).
+fn mark() -> db::RunMark {
+    db::RunMark {
+        started: "2026-11-30T12:00:00+00:00".into(),
+        root: "/archive".into(),
+        count: 0,
+    }
+}
+
+/// The counter of the files the pool has finished with.
+fn done() -> Arc<AtomicUsize> {
+    Arc::new(AtomicUsize::new(0))
+}
+
+/// The row and the report the writer finishes with (M31.1), and the signal that the pool is
+/// done: the writer waits for it before it builds the report.
+fn start_writer(path: &Path) -> (db::runs::Run, WriterFinish, mpsc::Sender<()>) {
+    let run = db::runs::Run::start(
+        path,
+        db::runs::Start {
+            kind: "index",
+            root: Some("/archive"),
+            media: Some("photo+video"),
+            threads: 1,
+            lang: Lang::En,
+        },
+    )
+    .expect("the row of the run starts");
+    let (ready_tx, ready) = mpsc::channel();
+    (
+        run,
+        WriterFinish {
+            t0: Instant::now(),
+            total: 0,
+            lang: Lang::En,
+            progress: None,
+            phases: Arc::default(),
+            ready,
+            done: done(),
+            bytes: Arc::new(AtomicI64::new(0)),
+            errors: Arc::new(AtomicUsize::new(0)),
+            skipped: Arc::new(AtomicUsize::new(0)),
+            streamed: Arc::new(AtomicUsize::new(0)),
+        },
+        ready_tx,
+    )
+}
+
+#[test]
+fn a_batch_is_committed_before_the_run_ends() {
+    let path = temp_db("lands");
+    let (tx, rx) = mpsc::channel();
+    let (run, finish, ready) = start_writer(&path);
+    let writer = {
+        let path = path.clone();
+        std::thread::spawn(move || {
+            write_batches(
+                &path,
+                rx,
+                Batch {
+                    rows: 1000,
+                    every: Duration::from_millis(50),
+                },
+                mark(),
+                run,
+                finish,
+            )
+        })
+    };
+    tx.send(row("/a.jpg")).unwrap();
+    tx.send(row("/b.jpg")).unwrap();
+    // The timer alone commits them: the pool is still running and the channel is still open.
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(count_rows(&path), 2, "the rows are readable during the run");
+    drop(tx);
+    ready.send(()).unwrap();
+    assert_eq!(writer.join().unwrap().unwrap().indexed, 2);
+}
+
+#[test]
+fn a_second_connection_writes_between_batches() {
+    let path = temp_db("waits");
+    let (tx, rx) = mpsc::channel();
+    let feeder = std::thread::spawn(move || {
+        for i in 0..60 {
+            std::thread::sleep(Duration::from_millis(5));
+            if tx.send(row(&format!("/f{i}.jpg"))).is_err() {
+                break;
+            }
+        }
+    });
+    let (run, finish, ready) = start_writer(&path);
+    let writer = {
+        let path = path.clone();
+        std::thread::spawn(move || {
+            write_batches(
+                &path,
+                rx,
+                Batch {
+                    rows: 1000,
+                    every: Duration::from_millis(20),
+                },
+                mark(),
+                run,
+                finish,
+            )
+        })
+    };
+    // The owner saving a name while the run goes: the same write, from another connection.
+    let mut slowest = Duration::ZERO;
+    let mut written = 0usize;
+    for _ in 0..20 {
+        std::thread::sleep(Duration::from_millis(10));
+        let conn = db::open(&path).expect("a second connection opens");
+        let t0 = Instant::now();
+        written += conn
+            .execute("UPDATE files SET decision='keep' WHERE path LIKE '/f%'", [])
+            .expect("the write is not refused with 'database is locked'");
+        slowest = slowest.max(t0.elapsed());
+    }
+    feeder.join().unwrap();
+    ready.send(()).unwrap();
+    writer.join().unwrap().unwrap();
+    assert!(written > 0, "the write lands on the rows that were committed");
+    assert!(
+        slowest < Duration::from_secs(2),
+        "the write waits out one batch, not the run: {slowest:?}"
+    );
+}
+
+#[test]
+fn a_stopped_run_keeps_the_rows_it_committed() {
+    let path = temp_db("stop");
+    let (tx, rx) = mpsc::channel();
+    let (run, finish, ready) = start_writer(&path);
+    let writer = {
+        let path = path.clone();
+        std::thread::spawn(move || {
+            write_batches(
+                &path,
+                rx,
+                Batch {
+                    rows: 1000,
+                    every: Duration::from_millis(20),
+                },
+                mark(),
+                run,
+                finish,
+            )
+        })
+    };
+    tx.send(row("/a.jpg")).unwrap();
+    tx.send(row("/b.jpg")).unwrap();
+    std::thread::sleep(Duration::from_millis(120));
+    // "Stop": the pool sends nothing more and the channel closes.
+    drop(tx);
+    ready.send(()).unwrap();
+    assert_eq!(writer.join().unwrap().unwrap().indexed, 2);
+    assert_eq!(count_rows(&path), 2, "the committed batches survive a stop");
+}
+
+/// M29.6: a run that ends — complete or stopped — takes the mark away. `run` calls this on both
+/// paths, right after the writer joined.
+#[test]
+fn the_mark_leaves_when_the_run_is_over() {
+    let path = temp_db("over");
+    let mark = mark();
+    {
+        let conn = db::open(&path).expect("the database opens");
+        mark.save(&conn).unwrap();
+        assert_eq!(db::RunMark::load(&conn), Some(mark.clone()));
+    }
+    super::clear_mark(&path);
+    let conn = db::open(&path).expect("the database opens");
+    assert!(
+        db::RunMark::load(&conn).is_none(),
+        "a finished run leaves nothing for the next window to report"
+    );
+}
+
+/// M29.6: the writer moves the count of the mark with the batch it commits, and a resumed run
+/// that writes no rows still moves it — so what a killed run leaves says how far it got.
+#[test]
+fn the_mark_counts_the_files_the_writer_finished() {
+    let path = temp_db("mark");
+    let (tx, rx) = mpsc::channel();
+    let done = done();
+    let (run, mut finish, ready) = start_writer(&path);
+    finish.done = done.clone();
+    let writer = {
+        let path = path.clone();
+        std::thread::spawn(move || {
+            write_batches(
+                &path,
+                rx,
+                Batch {
+                    rows: 1000,
+                    every: Duration::from_millis(20),
+                },
+                mark(),
+                run,
+                finish,
+            )
+        })
+    };
+    // Two files finished, one row for them: the commit carries the count.
+    done.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    tx.send(row("/a.jpg")).unwrap();
+    done.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    std::thread::sleep(Duration::from_millis(120));
+    let conn = db::open(&path).expect("the database opens during the run");
+    let seen = db::RunMark::load(&conn).expect("the run left its mark");
+    assert_eq!(seen.count, 2, "the mark names the files the commit covered");
+    assert_eq!(seen.root, "/archive");
+    assert!(!seen.started.is_empty(), "the start time is in the mark");
+    // A resumed run finishes files without writing rows: the timer moves the mark on its own.
+    // The wait covers `HAND_OVER` (250 ms), the pause the writer keeps after a commit.
+    done.fetch_add(3, std::sync::atomic::Ordering::Relaxed);
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(
+        db::RunMark::load(&conn).expect("the mark stays").count,
+        5,
+        "the count follows the finished files, not only the rows"
+    );
+    drop(tx);
+    ready.send(()).unwrap();
+    writer.join().unwrap().unwrap();
+}

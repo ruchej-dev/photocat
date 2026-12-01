@@ -25,7 +25,17 @@ pub fn analyze_image(
     // Read with the EXIF rotation applied: a phone portrait physically lies on its side, and
     // without `apply_orientation` the preview, dHash and sharpness would be computed from the
     // rotated frame. The sizes after the rotation are what the owner sees, so they go into the DB.
-    let img = load_oriented(src)?;
+    analyze_frame(load_oriented(src)?, thumbs_dir, key, max_side)
+}
+
+/// The analysis of a frame that is already decoded (M32.1): the index decodes the bytes it hashed
+/// and hands the frame here, so one read serves the hash, the preview, the dHash and the sharpness.
+pub fn analyze_frame(
+    img: image::DynamicImage,
+    thumbs_dir: &Path,
+    key: &str,
+    max_side: u32,
+) -> Result<ImageInfo> {
     let (w, h) = img.dimensions();
     let gray = img.to_luma8();
     let dhash = dhash_of(&gray);

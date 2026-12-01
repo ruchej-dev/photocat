@@ -107,6 +107,10 @@ pub const TERMS: &[(&str, &str)] = &[
     ("indexed {}/{} files ({}), unchanged {}, errors {}, {} s", "проиндексировано {}/{} файлов ({}), без изменений {}, ошибок {}, за {} с"),
     ("indexing: {}/{} files, {} errors", "индексация: {}/{} файлов, ошибок {}"),
     ("a folder is needed: photocat index <folder>", "нужен каталог: photocat index <каталог>"),
+    (
+        " ({} read twice: larger than one worker's share)",
+        " ({} прочитано дважды: больше доли одного потока)",
+    ),
     ("kind", "тип"),
     ("files", "файлов"),
     ("size", "объём"),

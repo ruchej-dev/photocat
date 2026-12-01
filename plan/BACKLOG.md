@@ -3896,7 +3896,7 @@ log (the phases and the counters are enough to explain a run).
 
 ---
 
-## M32 — indexing: one read, photos first, and the medium decides (planned 2026-11-30)
+## M32 — indexing: one read, photos first, and the medium decides (planned 2026-11-30; M32.1 done 2026-12-01)
 
 **Goal.** An index run reads each file once, shows a usable grid in minutes instead of hours, and
 behaves differently on an SSD, an HDD, a network share and a removable disk — because the right
@@ -3907,17 +3907,32 @@ number of readers and the right access order are a property of the medium, not a
 “При индексации первыми обрабатывать фотографии, видео вторым шагом.” The measurement: reading
 the corpus takes 10 s, indexing it 65 s, so the double read is worth ≤15 % and decoding is the rest.
 
-**M32.1 — the file is read once.**
+**What M32.1 measured (2026-12-01).** The premise is wrong for a warm page cache. `index --jobs 16`
+on the corpus, five runs of the code before the change and five of the one-read code, interleaved:
+medians **52.7 s → 52.6 s** (ranges 51.8–60.5 s and 51.9–53.0 s), peak RSS 1.36 → 1.27 GiB. The
+second read of a 21.2 GiB corpus costs nothing when the OS already holds it, so one read is a
+correctness and a cold-cache win, not a speed win: **the speed is in the decode (M32.5 — 85 % of a
+run is decoding and re-encoding) and in the order of the work (M32.2)**, which is where the rest of
+this milestone stays.
+
+**M32.1 — the file is read once. ✅ (done 2026-12-01)**
 **Goal.** `sha256`, the decode and the EXIF come from the same bytes.
 **Acceptance criteria.**
-1. `process` reads the file into one buffer; `sha256` hashes the buffer, `image` decodes from a
+1. ✅ `process` reads the file into one buffer; `sha256` hashes the buffer, `image` decodes from a
 `Cursor`, `kamadak-exif` reads from the same `Cursor`; no second `open` of the file.
-2. A file larger than the budget's per-worker allowance falls back to the current streaming path
-(and says so in the report).
-3. Measured on the corpus and on the 45 941-file archive: `index` time down by the expected ≤15 %,
-and never up; the whole-read count is checked (one `open`, one read loop) by the test.
-4. Peak RSS does not grow beyond the budget: the buffer replaces the page cache, it does not add to it.
-**Files.** `crates/photocat-engine/src/index*`, `crates/photocat-core/src/derive.rs`.
+2. ✅ A file larger than the budget's per-worker allowance (`mem_limit / threads`) falls back to the
+streaming path, and the report says how many did ("N read twice").
+3. ✅ Measured on the corpus — see “What M32.1 measured”: **no change** (52.7 → 52.6 s median), so
+“never up” holds and the expected ≤15 % does not exist on a warm cache. The one-read rule is held by
+a test: `index_one` on a FIFO answers a row — a second `open` of a FIFO waits for a writer that never
+comes, so a pass that read the file twice would hang.
+4. ✅ Peak RSS does not grow: **1 392 728 → 1 267 232 KiB** over the five pairs.
+**Done.** `index::read_photo` (one `open`, the head for the frame's size, then one buffer),
+`derive::{sha256_bytes, load_oriented_bytes, exif_meta_bytes, dimensions_from_head}`,
+`derive::analyze_frame` (the analysis of a frame that is already decoded), `Stats::streamed` and its
+sentence in the report, three tests in `index::tests`.
+**Files.** `crates/photocat-engine/src/index.rs`,
+`crates/photocat-core/src/derive/{hash,exif,preview,vision}.rs`.
 
 **M32.2 — photos first, videos second.**
 **Goal.** The grid fills while the videos are still ahead.

@@ -314,9 +314,20 @@ errors. M27.6 is closed.
 
 ```
 walkdir → Vec<PathBuf> → rayon(par_iter, jobs threads)
-   per file: metadata → sha256 → (image: decode → dHash + preview 320) → exif → date
+   per file: metadata → [photo: one read → head → budget → sha256 + decode → dHash + preview 320 + exif]
+                            [video: sha256, ffmpeg cover] → date
         → db::FileRow ──mpsc──► writer thread: one transaction per batch
 ```
+
+- **A photo is read once (M32.1).** `index::read_photo` opens the file a single time: the first
+  64 KiB answer the frame's pixel size (`derive::dimensions_from_head`), so the budget of M30.2 is
+  asked for `photo_reserve(size, dims)` before the frame is held; the rest of the file goes into
+  one buffer, and `derive::{sha256_bytes, load_oriented_bytes, exif_meta_bytes}` take the hash, the
+  frame and the EXIF facts from it — three readers over one read instead of three reads of the
+  same file. A file larger than one worker's share (`mem_limit / threads`) keeps the streaming
+  path of M30.2, and the report says how many did ("N read twice"). Measured on the corpus with a
+  warm page cache: **no change** in time (52.7 → 52.6 s median of five interleaved runs) and peak
+  RSS 1.36 → 1.27 GiB — the second read was already free, and decoding is 85 % of a run.
 
 - **The writer commits in batches (M29.1).** `index::Batch { rows: 500, every: 1 s }` — whichever
   comes first, and once more when the pool drops its sender. Between batches the write lock is
@@ -1119,9 +1130,10 @@ not with a different labelled set.
 | 2026-11-30 | the owner's three files in `~/video`, release | `photocat play FILE --frames 240..300` after M37.4, the window's own renderer from `doctor` | per frame: AVI decode **1.6 ms** + RGBA **0.7 ms** at one frame every 33 ms (30.1 fps presented); MJPEG MOV **0.8 + 0.4 ms** every 67 ms (15.0 fps); H.264 1080p **17.8 + 1.2 ms** every 42 ms (23.8 fps, 45 % of one core). The renderer of this machine: `Vulkan · IntegratedGpu · Intel(R) Graphics (ADL GT2)` |
 | 2026-11-30 | the corpus cache, **5 111 files** on disk (2 235 photos: 2 556 previews 32.9 MiB, 2 506 face crops 7.0 MiB, 24 model files, the DB 29.4 MiB); `settings_measurement` in `tests/settings.rs`, release (M31.4) | `db::db_space` + `storage::usage` — what “Settings → Storage” pays when the pane opens, measured once per visit | **13.0 ms** for the facts of the file and the four folder walks, **2.5 µs a file** (`walkdir` + one `metadata`); the two database rows read one number — `db_bytes` **30 793 728 B** = `file_bytes` **30 793 728 B**, 2.6 MiB of it free pages. The owner's archive (≈46 000 previews plus ~50 000 face crops) resolves to **≈0.2–0.3 s once per opening**, never per frame |
 | 2026-11-30 | the corpus, 2 230 files / 21.2 GiB, a fresh cache and DB for every run, release build (M31.1) | `photocat index` with the `runs` row written in the same commit as the last batch; two cold runs | **63.0 s** and **68.9 s** (the 59.6–70.2 s spread of M29.5–M30.2, so the row costs nothing visible), 2 230 done, 1 error (the known broken JPEG); the row carries `threads 12`, `bytes 22 809 843 057`, `phases {"walk":0.002,"process":62.99,"write":0.0}`, `outcome done` and the CLI line as `detail`; a second unchanged run writes `done 1 / skipped 2 229` in 0.0 s; `SIGKILL` leaves `outcome interrupted` with no `finished_at` (the test of `index_batches`) |
-
 | 2026-11-30 | a temporary catalogue with **50 runs** (a 200-character folder, one row opened) and an empty one, release (M31.2) | the frame of `App::reports_modal` at 1240×840, 900×700 and 700×600 — sixteen frames after four warm-up frames (`tests/reports.rs`) | **0.12 ms** p50 / 0.13 ms p95 at 1240×840, **0.10 / 0.13 ms** at 900×700, **0.09 / 0.10 ms** at 700×600; the window reads the rows once, when it opens, so a frame pays no query — only the column widths (four `mono_width` measurements over 50 rows) and the rows that are visible |
 | 2026-11-30 | the corpus, 2 230 files / 21.2 GiB, a fresh cache and DB per run, release build (M31.2) | `index --jobs 16` with the row of the pass moving with every batch — done, total, bytes and seconds — two cold runs, then a `SIGKILL` 12 s in | **63.2 s** and **65.4 s** — inside the 59.6–70.2 s spread of M29.5–M31.1, so the `UPDATE` of the row (inside the transaction the batch commits anyway) costs nothing measurable; the killed run leaves `outcome interrupted`, `total 2230`, `done 371`, `bytes 3 390 260 507`, `seconds 11.0` and no `finished_at`, and the window shows it as “371/2230 · interrupted · 1859 left” |
+
+| 2026-12-01 | the corpus, 2 230 files / 21.2 GiB, a fresh DB per run over the warm preview cache, release build (M32.1) | `index --jobs 16` on the code before the change and on the one-read code, five runs each, interleaved; peak RSS polled from `VmHWM` every 50 ms | **no measurable change**: medians **52.7 s** before and **52.6 s** after (ranges 51.8–60.5 s and 51.9–53.0 s); peak RSS **1 392 728 KiB → 1 267 232 KiB**. A photo's bytes are now read once and serve the hash, the frame and the EXIF facts (three reads before), and a file larger than one worker's share keeps the streaming path and is counted in the report. The premise of the milestone — the double read is worth up to 15 % — does not hold with a warm page cache: the second read is free and 85 % of a run is decoding and re-encoding (M32.5's target). What the change buys is two `open`s and one full read per file on a cold cache, a network share (M32.3) and Windows |
 
 Rule: numbers without a corpus and a date do not enter the table.
 
