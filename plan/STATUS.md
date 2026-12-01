@@ -86,8 +86,8 @@ amended with the profile, the table and this measurement.
 
 Tests: +4 (`a_preview_profile_names_its_folder`, `the_estimate_measures_the_photos_it_can_read`,
 `an_empty_sample_projects_to_nothing`, the profile half of `a_row_whose_preview_is_gone_is_read_again`).
-`cargo test` **450 passed, 0 failed, 24 ignored**; `clippy --all-targets` clean; `check.sh` 47 / 0;
-`source_language` 3. The budget split `db/settings.rs` into `db/settings/{mod,enums}.rs` and
+`cargo test` **450 passed, 0 failed, 25 ignored**; `clippy --all-targets` clean; `check.sh` 47 / 0;
+`source_language` 3; `rust-analyzer diagnostics .` 0 errors. The budget split `db/settings.rs` into `db/settings/{mod,enums}.rs` and
 "Storage" into four functions.
 
 
