@@ -3,12 +3,13 @@
 //! tower only.
 
 use photocat_data::db::{self, Progress};
+use photocat_ml::check;
 use photocat_ml::embed;
 use photocat_core::i18n::{self, t};
 use crate::app::App;
 use crate::buttons::{word_button, WordButton};
 use crate::icon::Icon;
-use crate::theme::{accent, dim};
+use crate::theme::{accent, dim, theme};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc;
@@ -71,6 +72,9 @@ impl App {
             self.settings.model_id = chosen.to_string();
             self.ml_model = None;
             self.semantic_hits = None;
+            // The lines of the last check name the model and the folder they hashed: another
+            // model means another answer, so the old one goes rather than goes stale (M35.2).
+            self.model_check = None;
             self.save_settings();
             self.reload();
         }
@@ -78,8 +82,8 @@ impl App {
         embed::active_entry(&self.settings)
     }
 
-    /// What lies on disk for the active model and the sha256 check of it (M26.5 keeps "Check the
-    /// model" here as well as on the People page).
+    /// What lies on disk for the active model and the one check of every downloaded weight set
+    /// (M35.2: the face weights are checked here too, off the frame thread).
     fn settings_model_state(&mut self, ui: &mut egui::Ui, current: &embed::ModelEntry) {
         let lang = self.settings.lang;
         ui.label(
@@ -89,10 +93,10 @@ impl App {
         );
         ui.add_space(2.0);
         let present = embed::model_present(&self.settings);
-        let state = if present {
+        let mut state = if present {
             format!(
                 "{} · {}",
-                t(lang, "Downloaded · verified"),
+                t(lang, "Downloaded"),
                 db::human_in(
                     lang,
                     embed::model_bytes_in(&self.settings.models_dir, current)
@@ -101,17 +105,61 @@ impl App {
         } else {
             t(lang, "Not downloaded").to_string()
         };
+        if present {
+            // The press of an earlier session is not a claim about the files of this one: the line
+            // says when the owner last asked, not that the files are still in order (M35.2).
+            let when = if self.settings.model_checked_at > 0 {
+                i18n::fill(
+                    lang,
+                    "verified {}",
+                    &[db::ago_in(lang, db::now() - self.settings.model_checked_at)],
+                )
+            } else {
+                t(lang, "never checked yet").to_string()
+            };
+            state.push_str(" · ");
+            state.push_str(&when);
+        }
         ui.label(egui::RichText::new(state).size(12.0).color(if present {
             accent(ui)
         } else {
             dim(ui)
         }));
-        if word_button(ui, Icon::CheckCircle, t(lang, "Check the model")).clicked() {
-            match embed::check_model(&self.settings) {
-                Ok(()) => {
-                    self.status = i18n::fill(lang, "the model {} is verified: the sha256 matches", &[t(lang, embed::active_entry(&self.settings).title).to_string()])
-                }
-                Err(e) => self.fail(format!("{}: {e:#}", t(lang, "the model is not ready"))),
+        // One press checks every downloaded set — the CLIP tower and the face model — in one
+        // background thread: 400 MiB of hashing on the frame was a freeze (M35.2).
+        let checking = self.model_check_rx.is_some();
+        let button = WordButton::new(Icon::CheckCircle, t(lang, "Check the model"));
+        let button = if checking { button.pending() } else { button };
+        if ui
+            .add_enabled(self.download_rx.is_none(), button)
+            .clicked()
+        {
+            self.start_model_check();
+            ui.ctx().request_repaint();
+        }
+        // The answer of this session: one line per model, a failure in the danger tone with the
+        // file and the command that brings it back.
+        if let Some(report) = &self.model_check {
+            for set in &report.sets {
+                let title = t(lang, set.title);
+                let (line, color) = match &set.outcome {
+                    check::SetOutcome::Verified => (
+                        format!(
+                            "{title} · {} · {}",
+                            db::human_in(lang, set.bytes),
+                            t(lang, "sha256 matches")
+                        ),
+                        accent(ui),
+                    ),
+                    check::SetOutcome::Absent => (
+                        format!("{title} · {}", t(lang, "not downloaded")),
+                        dim(ui),
+                    ),
+                    check::SetOutcome::Failed(text) => {
+                        (format!("{title} · {}", text.trim_end()), theme(ui).danger)
+                    }
+                };
+                ui.label(egui::RichText::new(line).size(11.0).color(color));
             }
         }
         ui.add_space(12.0);
@@ -141,6 +189,9 @@ impl App {
                     self.fail(t(lang, "the model path is empty").to_string());
                 } else {
                     self.settings.models_dir = PathBuf::from(p);
+                    // Another folder holds another set of files: the answer of the last check is
+                    // no answer about them (M35.2).
+                    self.model_check = None;
                     self.save_settings();
                     self.reload();
                 }
@@ -292,5 +343,55 @@ impl App {
             let r = embed::download_model(&settings, &requested, true, Some(progress));
             let _ = tx.send(r);
         });
+    }
+
+    /// One check of every downloaded weight set, off the frame (M35.2): the CLIP tower and the face
+    /// model are hashed in the same thread, and the button spins until the answer.
+    pub(crate) fn start_model_check(&mut self) {
+        let lang = self.settings.lang;
+        if self.model_check_rx.is_some() {
+            return;
+        }
+        let settings = self.settings.clone();
+        let (tx, rx) = mpsc::channel();
+        self.model_check_rx = Some(rx);
+        self.status = t(lang, "checking the weights: the sha256 of every file").into();
+        std::thread::spawn(move || {
+            let _ = tx.send(check::check_all(&settings));
+        });
+    }
+
+    /// The answer of the check: the moment goes into the settings, the per-model lines stay on the
+    /// pane, and the status bar says one sentence — a failure instead, naming the file and its way
+    /// out. The moment is written only when every set that is on disk matched its sha256.
+    pub(crate) fn apply_model_check(&mut self, report: check::CheckReport) {
+        let lang = self.settings.lang;
+        let names: Vec<String> = report
+            .verified()
+            .map(|s| {
+                format!(
+                    "{} {}",
+                    t(lang, s.title),
+                    db::human_in(lang, s.bytes)
+                )
+            })
+            .collect();
+        let failure = report.failure().map(str::to_string);
+        let checked_any = report.checked_any();
+        self.model_check = Some(report);
+        match failure {
+            Some(text) => self.fail(format!("{}: {text}", t(lang, "the model is not ready"))),
+            None => {
+                if checked_any {
+                    self.settings.model_checked_at = db::now();
+                    self.save_settings();
+                }
+                self.status = if checked_any {
+                    i18n::fill(lang, "the weights are verified: {}", &[names.join(" · ")])
+                } else {
+                    t(lang, "nothing to check: no weights are downloaded").to_string()
+                };
+            }
+        }
     }
 }

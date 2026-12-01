@@ -724,3 +724,207 @@ fn the_settings_section_list_holds_both_languages() {
         );
     }
 }
+
+/// Both weight sets in one test folder, every file empty (M35.2): the sha256 of an empty file
+/// matches nothing in the catalogue, so one press reproduces the damaged case without the real
+/// 400 MiB of weights.
+fn models_with_both_sets(app: &mut App) {
+    let dir = std::env::temp_dir().join(format!(
+        "photocat-test-model-check-{}",
+        std::process::id()
+    ));
+    let entry = embed::active_entry(&app.settings);
+    let clip = dir.join(entry.dir);
+    std::fs::create_dir_all(&clip).expect("the test models folder is made");
+    for f in entry.files {
+        std::fs::write(clip.join(f.name), b"").expect("the test model file is written");
+    }
+    let faces = dir.join(face_pass::MODEL_DIR);
+    std::fs::create_dir_all(&faces).expect("the test faces folder is made");
+    for name in ["det.onnx", "rec.onnx"] {
+        std::fs::write(faces.join(name), b"").expect("the test face weight is written");
+    }
+    app.settings.models_dir = dir;
+}
+
+/// M35.2: one press verifies every downloaded weight set off the frame, the line says when, and a
+/// damaged set names its file and the command that brings it back.
+#[test]
+fn one_press_checks_both_weight_sets_and_says_when() {
+    use std::time::{Duration, Instant};
+    let size = egui::vec2(1240.0, 840.0);
+    let mut app = calendar_app();
+    models_with_both_sets(&mut app);
+    app.settings.lang = i18n::Lang::En;
+    app.settings.model_checked_at = 0;
+    let ctx = egui::Context::default();
+    let entry = embed::active_entry(&app.settings);
+    // Before any press the pane claims nothing about the files: it says what lies on disk and that
+    // nothing was checked yet.
+    let texts = settings_frame(&mut app, &ctx, SettingsTab::Model);
+    let state = texts
+        .iter()
+        .find(|t| t.starts_with("Downloaded ·"))
+        .unwrap_or_else(|| panic!("no state line in the model pane: {texts:?}"));
+    assert!(
+        state.contains("never checked yet") && !state.contains("verified"),
+        "the pane claims a check nobody made: {state:?}"
+    );
+    // In flight the button is a spinner, and a press on it does nothing (M29.3).
+    let (_tx, rx) = std::sync::mpsc::channel::<photocat_ml::check::CheckReport>();
+    app.model_check_rx = Some(rx);
+    app.settings_open = true;
+    app.settings_tab = SettingsTab::Model;
+    let _ = window_frame(&mut app, &ctx);
+    let pending = targets_at(&mut app, &ctx, size)
+        .into_iter()
+        .find(|(t, _)| t == "Check the model")
+        .map(|(_, r)| r)
+        .expect("the check button is not a target");
+    // The arc is the accent of the palette, but the dialog fades in, so the tone arrives with a
+    // multiplied alpha: the hue is what is compared (M22.8 does the same with the accent edge).
+    let accent = super::DARK.accent.to_srgba_unmultiplied();
+    let same_hue = |c: egui::Color32| {
+        let u = c.to_srgba_unmultiplied();
+        (0..3).all(|i| (u[i] as i16 - accent[i] as i16).abs() <= 2)
+    };
+    let spinner = window_paths(&mut app, &ctx, size)
+        .into_iter()
+        .any(|(r, s)| (s.width - 2.0).abs() < 0.01 && same_hue(s.color) && pending.contains_rect(r));
+    assert!(spinner, "no spinning arc on the pending check");
+    click_at(&mut app, &ctx, pending.center());
+    assert!(
+        app.model_check_rx.is_some(),
+        "a pending check was started a second time"
+    );
+    app.model_check_rx = None;
+    // A real press: the answer comes back through the pump. The files of a folder a test can build
+    // are empty, so the result is the damaged case — and it stamps no moment.
+    let at = targets_at(&mut app, &ctx, size)
+        .into_iter()
+        .find(|(t, _)| t == "Check the model")
+        .map(|(_, r)| r.center())
+        .expect("the check button is not a target");
+    click_at(&mut app, &ctx, at);
+    let started = Instant::now();
+    while app.model_check.is_none() && started.elapsed().as_secs() < 30 {
+        let _ = window_frame(&mut app, &ctx);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let report = app
+        .model_check
+        .as_ref()
+        .unwrap_or_else(|| panic!("the press never answered"));
+    assert_eq!(report.sets.len(), 2, "both weight sets are checked");
+    assert!(report.failure().is_some(), "empty files pass a sha256 check");
+    assert_eq!(
+        app.settings.model_checked_at, 0,
+        "a damaged set stamped a moment of verification"
+    );
+    assert!(
+        app.status_failed(),
+        "the failure is not painted as one: {:?}",
+        app.status
+    );
+    assert!(
+        app.status.contains(entry.files[0].name),
+        "the bar does not name the damaged file: {:?}",
+        app.status
+    );
+    assert!(
+        app.status.contains("models download --id"),
+        "the bar keeps no way out for the CLIP weights: {:?}",
+        app.status
+    );
+    // One line per model, and the face line carries its own command.
+    let texts = settings_frame(&mut app, &ctx, SettingsTab::Model);
+    let face_line = texts
+        .iter()
+        .find(|t| t.starts_with(face_pass::MODEL_ID))
+        .unwrap_or_else(|| panic!("no line for the face weights: {texts:?}"));
+    assert!(
+        face_line.contains("faces download --yes"),
+        "the face line keeps no way out: {face_line:?}"
+    );
+    // A good answer of the same shape: the moment is stamped and the line says how old it is.
+    let good = photocat_ml::check::CheckReport {
+        sets: vec![
+            photocat_ml::check::SetReport {
+                title: entry.title,
+                bytes: 217 * 1024 * 1024,
+                outcome: photocat_ml::check::SetOutcome::Verified,
+            },
+            photocat_ml::check::SetReport {
+                title: face_pass::MODEL_ID,
+                bytes: 191_307_687,
+                outcome: photocat_ml::check::SetOutcome::Verified,
+            },
+        ],
+        seconds: 0.29,
+    };
+    app.apply_model_check(good);
+    assert!(
+        app.settings.model_checked_at > 0,
+        "a good answer kept no moment"
+    );
+    assert!(
+        !app.status_failed() && app.status.starts_with("the weights are verified:"),
+        "the bar does not name the answer: {:?}",
+        app.status
+    );
+    let texts = settings_frame(&mut app, &ctx, SettingsTab::Model);
+    assert!(
+        texts.iter().any(|t| t.contains("verified just now")),
+        "the state line does not say when: {texts:?}"
+    );
+    assert_eq!(
+        texts.iter().filter(|t| t.contains("sha256 matches")).count(),
+        2,
+        "one line per model, not one for the pair: {texts:?}"
+    );
+}
+
+/// M35.2: what the one check of the weights costs the frame and the clock. The CLIP tower and the
+/// face model (218 + 182 MiB) are hashed in a thread while the pane draws its spinner, so the frame
+/// must stay far under 16 ms.
+/// `PHOTOCAT_BENCH_DB=<copy> cargo test --release -- --ignored the_check_of_the_weights --nocapture`.
+#[test]
+#[ignore]
+fn the_check_of_the_weights_costs_no_frame() {
+    use std::time::{Duration, Instant};
+    let Ok(path) = std::env::var("PHOTOCAT_BENCH_DB") else {
+        eprintln!("PHOTOCAT_BENCH_DB is not set — the measurement is skipped");
+        return;
+    };
+    let mut app = App::new(std::path::PathBuf::from(path));
+    app.settings.lang = i18n::Lang::En;
+    app.settings_open = true;
+    app.settings_tab = SettingsTab::Model;
+    let ctx = egui::Context::default();
+    let _ = window_frame(&mut app, &ctx);
+    let started = Instant::now();
+    app.start_model_check();
+    let (mut worst, mut frames) = (Duration::ZERO, 0usize);
+    while app.model_check_rx.is_some() && started.elapsed().as_secs() < 300 {
+        let t = Instant::now();
+        let _ = window_frame(&mut app, &ctx);
+        worst = worst.max(t.elapsed());
+        frames += 1;
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    let wall = started.elapsed().as_secs_f64();
+    let report = app.model_check.as_ref().expect("the check never answered");
+    println!(
+        "the check: {wall:.3} s wall ({:.3} s in the thread); {frames} frames, the worst {:.2} ms",
+        report.seconds,
+        worst.as_secs_f64() * 1000.0
+    );
+    for set in &report.sets {
+        println!(
+            "  {} · {:.1} MiB · {:?}",
+            set.title,
+            set.bytes as f64 / (1024.0 * 1024.0),
+            set.outcome
+        );
+    }
+}

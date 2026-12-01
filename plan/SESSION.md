@@ -256,3 +256,42 @@ screen with the real weights in place **8.91 ms** (39 frames in 0.19 s during a 
 
 **Left.** M35.2 — one “Check the model” in Settings → Models for both weight sets, in the background,
 with the time of the last verification and the way out for a damaged file.
+
+## M35.2 — one check for both weight sets, in the background (done 2026-12-02)
+
+**Goal.** One press verifies every downloaded model, off the frame, and says when it was checked.
+
+**What was done.**
+
+1. `crates/photocat-ml/src/check.rs` (new L2 module): `check_all(&settings)` hashes the active CLIP
+   model (`embed::check_model_in`) and `buffalo_l` (`faces::check_model`) in one thread and answers a
+   `CheckReport { sets: Vec<SetReport>, seconds }`, each set with a title, its bytes and
+   `SetOutcome::{Verified, Absent, Failed(text)}`. An absent set is skipped, not failed — the face
+   model is optional; a failure keeps the text the pass itself prints.
+2. Both check messages grew the command that repairs a damaged file
+   (`photocat models download --id …`, `photocat faces download --yes`), so the pane and the status
+   bar always name the way out.
+3. Settings → AI model: the state line reads “Downloaded · 217.5 MiB · verified 2 min ago”, or
+   “… · never checked yet” before the first press — the old “Downloaded · verified” claimed a check
+   nobody had made. The one button spins with `WordButton::pending`, `App::start_model_check` spawns
+   the thread and `pump_model_check` reads the answer; one 11 px line per model lands under the state
+   (a failure in `danger`), one sentence in the status bar.
+4. `settings.model_checked_at` (epoch seconds of `db::now()`) keeps the moment across a restart, and
+   the new `db::ago_in` words it (“just now”, “2 min ago”, “3 h ago”, “2 d ago”). The moment is
+   stamped only when every set that is on disk matched.
+5. Eight dictionary entries in, two out (`Downloaded · verified`, `the model {} is verified: …`).
+   Tests: a window test presses the button with both sets in a temp folder (spinner in flight, the
+   damaged line with its command, then a good report stamps the moment and draws two lines), a unit
+   test for an empty models folder, `crates/photocat/tests/model_check.rs` for both refusals, and the
+   ignored measurement.
+
+**Measured (this machine, release, the real weights 399 936 000 B).** The check **0.238 / 0.238 /
+0.241 s** warm, a second pass the same. The frame during it over the corpus catalogue, 1240×840:
+42–46 frames, the worst **5.61 / 5.76 / 7.36 ms** (9.34 ms on the first, colder run). What it
+replaced blocked the frame for **137 / 138 / 141 ms** over the CLIP set alone.
+
+**Checks.** `cargo test` 487 passed / 0 failed / 29 ignored; clippy clean; `source_language` 3;
+`check.sh` 52 checks / 0 violations; `rust-analyzer diagnostics .` 0 errors.
+
+**Left.** Nothing in the queue M29–M35. M37.4b waits for the owner's Windows numbers, M28.2 for his
+call on the glibc floor, and the man page of ADR 0053 is still missing from the package.

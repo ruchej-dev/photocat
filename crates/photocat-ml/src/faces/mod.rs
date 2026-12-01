@@ -82,7 +82,8 @@ pub fn check_model(settings: &db::Settings) -> Result<()> {
             .with_context(|| format!("cannot read {}", path.display()))?;
         if got != f.sha256 {
             bail!(
-                "the face model file is damaged ({}): {}\nsha256 {got}, expected {}",
+                "the face model file is damaged ({}): {}\nsha256 {got}, expected {}\n\
+                 download it again in the settings (with consent) or: `photocat faces download --yes`",
                 f.name,
                 path.display(),
                 f.sha256

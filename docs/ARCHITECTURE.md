@@ -29,6 +29,7 @@ the budget).
 | `photocat-data` | `recycle` | `db`, `i18n`, the `trash` crate; moves to the OS trash after confirmation | previews, egui |
 | `photocat-engine` | `index` / `dupes` / `organize` / `verify` | core, data + `rayon`, `walkdir` | egui |
 | `photocat-ml` | `embed` | core, data + `ort`, `tokenizers`, `serde_json` | egui, SQL strings |
+| `photocat-ml` | `check` | core, data; the sha256 of every downloaded weight set for the settings (M35.2) | egui, SQL strings |
 | `photocat-ml` | `eval` | core, data + `image`; the labelled sample, CSV and contact sheets | egui, onnx, the network |
 | `photocat-ml` | `ocr` | core, data + `rayon`; the `tesseract` process | egui, SQL strings |
 | `photocat-ml` | `faces` | core, data + `ort`, `rayon`, `image`; ONNX SCRFD and ArcFace | egui, SQL strings |
@@ -105,6 +106,7 @@ crates/
                          names.rs, apply.rs, cache.rs, cli.rs), verify/ (compare.rs, manifest.rs)
   photocat-ml/src/       embed/ (model.rs, session.rs, download.rs, tags.rs, stats.rs, search.rs, kmeans.rs),
                          faces/ (detect.rs, align.rs, embed.rs, clusters.rs, matches.rs),
+                         check.rs (one sha256 pass over every downloaded weight set, M35.2),
                          ocr.rs, eval.rs
   photocat-player/src/   player/ (demux.rs, decode.rs, audio.rs, present.rs)
   photocat-ui/src/       lib.rs declares the modules; theme.rs, text.rs, icon/ (brush.rs, shell.rs,
@@ -1229,6 +1231,9 @@ not with a different labelled set.
 
 | 2026-12-01 | this machine (16 cores), release build (M34.3) | `photocat --check-updates` on a fresh DB (the `200` answer, no `ETag`) three times, then on the same DB (the `304` answer with `If-None-Match`) three times | **263 / 285 / 295 ms** for the first look and **249 / 274 / 284 ms** for “no news” — the TLS handshake and the DB open dominate, so a `304` costs the same as a `200` and saves only the rate limit. The answer `releases/latest` of `photocat` v0.1.0 is **15 464 B** (seven assets) in plain JSON; the body is read through a 256 KiB cap. The default daily mode makes **365 requests a year** per installation, a weekly one 52 |
 | 2026-12-01 | the owner's cache on this machine: **9 250 files** (the corpus previews, the face crops, 24 model files, the DB 7 938 048 B, the models 1 204 451 811 B inside the same cache folder) (M34.8) | `App::open_about` — the one walk the “About” card does when it opens: `metadata` of the database, a recursive size of the cache and of the models folder, `PRAGMA user_version` | **38.8 ms** once per opening, **4.2 µs a file**; the card then sits on the numbers and costs no read and no request per frame. The chip in the status bar reads a `Release` parsed once when the rows are reloaded (`App::available_update`), so a frame measures one word and makes no connection |
+
+| 2026-12-02 | this machine, the real weights of `~/.cache/photocat/models`: the CLIP ViT-B/32 multilingual tower **217.5 MiB** and buffalo_l **182.4 MiB** — 399 936 000 B together (M35.2) | `check::check_all` — every sha256 of both sets in one thread (`cargo test --release -p photocat-ml -- --ignored hashing_both_weight_sets --nocapture`), then the settings pane under 1240×840 headless frames with the check in flight (`PHOTOCAT_BENCH_DB=<copy> cargo test --release -p photocat-ui -- --ignored the_check_of_the_weights --nocapture`) | **0.238 / 0.238 / 0.241 s** warm (1.6 GiB/s, the page cache warm; the first, cold read of the 182.4 MiB face set alone cost 136 ms in M35.1), a second pass the same. What it replaced blocked the frame: the CLIP-only check was **137–141 ms** (`models check`, 4–5 ms of it the start) and the People page's face check 108–111 ms, each on the thread that draws. The frame during the check: 42–46 frames, the worst **5.61 / 5.76 / 7.36 ms** (9.34 ms on the first run, which also opened the pane) against the 16 ms budget — the pane draws a spinner, and the answer lands on the next frame |
+
 
 Rule: numbers without a corpus and a date do not enter the table.
 

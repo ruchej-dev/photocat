@@ -124,6 +124,8 @@ impl App {
             download_consent: false,
             download_progress: None,
             download_rx: None,
+            model_check_rx: None,
+            model_check: None,
             cal_year: 0,
             cal_month: 1,
             cal_day: None,

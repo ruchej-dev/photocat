@@ -247,6 +247,14 @@ maintainer needs. A release takes the `[Unreleased]` section, gives it a version
   sha256 before it loads them, so the button only froze the window for 0.1 s over the same 182 MiB —
   the model line says “· checked at the start of every pass” instead [M35.1].
 
+### Changed
+
+- “Check the model” in Settings → AI model verifies every downloaded weight set — the CLIP tower and
+  the face model — in the background instead of freezing the window for 0.14 s over 218 MiB: 400 MiB
+  of sha256 in 0.24 s, one line per model with its size and verdict, “verified 2 min ago” on the state
+  line, and a damaged file names itself and the `models download`/`faces download` command that
+  repairs it [M35.2].
+
 ## [0.1.0] — the first release, 2026-11-29
 
 ### Added

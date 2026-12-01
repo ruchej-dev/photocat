@@ -4391,7 +4391,7 @@ command, no install-channel detection, no delta updates and no silent restart; a
 
 ---
 
-## M35 — the model controls live in one place (planned 2026-11-30; M35.1 done 2026-12-02, M35.2 planned)
+## M35 — the model controls live in one place (planned 2026-11-30; M35.1 and M35.2 done 2026-12-02)
 
 **Goal.** The “Check the model” button stops being a second, blocking copy of a check that already
 happens, and the two weight sets are verified from the page that owns the settings.
@@ -4425,7 +4425,7 @@ frame with the weights in place is **8.91 ms**; `crates/photocat/tests/face_weig
 `crates/photocat-core/src/i18n/terms/settings.rs`, `crates/photocat-ml/src/faces/**`,
 `crates/photocat/tests/face_weights.rs`.
 
-**M35.2 — one check for both weight sets, in the background.**
+**M35.2 — one check for both weight sets, in the background. ✅ (done 2026-12-02)**
 **Goal.** A single “Check the model” verifies every downloaded model, off the UI thread, and says
 when.
 **Acceptance criteria.**
@@ -4439,14 +4439,28 @@ that asked for it; a damaged file names the file and the `models download`/`face
 command that repairs it.
 4. Measured: the frame stays under 16 ms during the 218 + 182 MiB hashing, and the wall time of the
 check is recorded in `docs/ARCHITECTURE.md`.
-**Files.** `crates/photocat-ui/src/dialogs/settings*`, `crates/photocat-ui/src/app.rs`,
-`crates/photocat-ml/src/{embed,faces}/**`, `crates/photocat-i18n/terms/**`.
+✅ One press in Settings → AI model hashes both sets in one thread — the new
+`photocat_ml::check::check_all` — and reports a line per model with its size and verdict; the state
+line reads “Downloaded · 217.5 MiB · verified 2 min ago” (from `settings.model_checked_at`, epoch
+seconds of `db::now()`, shown by the new `db::ago_in`) and a fresh install says “never checked yet”
+instead of the old “Downloaded · verified”, which claimed a check nobody had made. A set that is not
+downloaded is skipped, not failed, and the moment is stamped only when every set on disk matches.
+Wall time **0.238 / 0.238 / 0.241 s** warm for 399 936 000 B, the worst frame while it ran
+**5.61 / 5.76 / 7.36 ms** (9.34 ms on the first, colder run) — against the 137–141 ms the CLIP-only
+press blocked the frame for. The messages of a damaged file now carry the command that repairs it in
+both sets (`photocat models download --id …`, `photocat faces download --yes`).
+**Files.** `crates/photocat-ml/src/check.rs` (new), `crates/photocat-ml/src/lib.rs`,
+`crates/photocat-ml/src/{embed/download,faces/mod}.rs`, `crates/photocat-data/src/db/settings/mod.rs`,
+`crates/photocat-data/src/db/human.rs`, `crates/photocat-ui/src/screens/settings/model.rs`,
+`crates/photocat-ui/src/actions/{pump,init}.rs`, `crates/photocat-ui/src/app.rs`,
+`crates/photocat-core/src/i18n/terms/{settings,reports}.rs`, `crates/photocat-ui/src/tests/settings.rs`,
+`crates/photocat/tests/model_check.rs`, `docs/UI.md`, `docs/ARCHITECTURE.md`.
 
 **Not doing.** Removing the automatic verification from the passes; checking the weights on every
 start (that is a 400 MiB read for nothing); a checksum in the DB that would age with the files.
 
-**Files.** `crates/photocat-ui/src/**`, `crates/photocat-ml/src/**`, `crates/photocat-i18n/**`,
-`plan/STATUS.md`.
+**Files.** `crates/photocat-ui/src/**`, `crates/photocat-ml/src/**`,
+`crates/photocat-core/src/i18n/terms/**`, `plan/STATUS.md`.
 
 ---
 

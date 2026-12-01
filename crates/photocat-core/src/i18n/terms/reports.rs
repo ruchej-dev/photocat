@@ -476,7 +476,6 @@ pub const TERMS: &[(&str, &str)] = &[
     ("the export report is copied to the clipboard", "отчёт выгрузки скопирован в буфер обмена"),
     ("Will be moved to the OS trash.", "Будет перенесено в системную корзину ОС."),
     ("trash: moving {} files to the OS trash…", "корзина: переношу {} файлов в системную корзину…"),
-    ("the model {} is verified: the sha256 matches", "модель {} проверена: sha256 совпал"),
     (" MiB", " МиБ"),
     ("above the threshold: {} of {} files with tags; the percentile is counted per tag", "выше порога: {} из {} файлов с тегами; процентиль считается отдельно по каждому тегу"),
     ("dictionary: “{}” saved", "словарь: «{}» сохранён"),

@@ -220,6 +220,8 @@ impl App {
             }
         }
 
+        self.pump_model_check(ctx);
+
         if let Some(rx) = &self.download_rx {
             match rx.try_recv() {
                 Ok(res) => {
@@ -249,6 +251,26 @@ impl App {
                     self.download_rx = None;
                     self.download_progress = None;
                 }
+            }
+        }
+    }
+
+    /// The one check of the weight sets (M35.2): the answer of the background thread lands in the
+    /// settings, on the pane that asked and in the status bar, and the button stops spinning.
+    pub(crate) fn pump_model_check(&mut self, ctx: &egui::Context) {
+        let Some(rx) = &self.model_check_rx else {
+            return;
+        };
+        match rx.try_recv() {
+            Ok(report) => {
+                self.model_check_rx = None;
+                self.apply_model_check(report);
+            }
+            Err(mpsc::TryRecvError::Empty) => {
+                ctx.request_repaint_after(std::time::Duration::from_millis(50));
+            }
+            Err(mpsc::TryRecvError::Disconnected) => {
+                self.model_check_rx = None;
             }
         }
     }

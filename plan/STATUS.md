@@ -3,7 +3,19 @@
 > From M21 on this file is written in English; the older entries were translated from the Russian
 > original in M21.8 and the numbers were kept. See `plan/I18N.md`.
 
-STATE: done:M35.1 (the People page stopped repeating the passes: the “Check the face model” button
+STATE: done:M35.2 (one “Check the model” in Settings → AI model verifies every downloaded weight set —
+the active CLIP tower and buffalo_l — in one background thread: the new `photocat-ml/src/check.rs`
+(`check::check_all`) hashes 399 936 000 B and answers one line per model with its size and verdict,
+the button spins with `WordButton::pending`, the worst frame during the hashing is 5.61–7.36 ms
+(9.34 ms on the first run) and the wall time 0.238–0.241 s warm against the 137–141 ms the CLIP-only
+press used to block the frame for; the state line says “verified 2 min ago” from the new
+`settings.model_checked_at` (epoch seconds of `db::now()`) through the new `db::ago_in`, and it now
+says “never checked yet” where it used to claim “Downloaded · verified” for a check nobody had made;
+a set that is not downloaded is skipped rather than failed, the moment is stamped only when every set
+on disk matches, and a damaged file names itself and the `models download`/`faces download` command
+that repairs it — a frame test presses the button with both sets in a temp folder and reads the
+danger line, `crates/photocat/tests/model_check.rs` pins both refusals, and the People page keeps
+nothing of the check) → done:M35.1 (the People page stopped repeating the passes: the “Check the face model” button
 and `FaceSettingsPress::Check` are gone, and the state line says why — “buffalo_l · 182.4 MiB · in
 place · checked at the start of every pass”, one 11 px line with no target of its own; the press used
 to re-hash both weight files **on the frame thread**, 191 307 687 B → **108–111 ms** warm (**136 ms**
@@ -93,6 +105,62 @@ follow the measured medium) → closed:M33.3 (the separate memory-mapped vector 
 conditional half of M33 and M33.2 was enough: f16 and the page packing took the store −47.4 % with
 the gate unchanged, and a second store would add a file to keep in step with the rows)
 
+**M35.2 (done) — one press verifies every weight set, off the frame.** Settings → AI model had a
+“Check the model” that hashed the 217.5 MiB CLIP tower **inside the frame** (137–141 ms over
+`photocat models check`, 4–5 ms of it the start) and checked nothing else, while the face weights had
+lost their own button in M35.1 because every pass verifies them anyway. The owner's question of
+2026-11-30 — why the check was on the People page and not in the settings — is answered in one place
+now: the pane owns the press, and the press covers both sets.
+
+The check itself is a new L2 module, `photocat_ml::check`: `check_all(&settings)` hashes the active
+CLIP model through `embed::check_model_in` and `buffalo_l` through `faces::check_model` in one thread
+and answers a `CheckReport` of `SetReport`s — a title (the CLIP catalogue title, which the pane
+translates, or the face model's id), the bytes on disk and a `SetOutcome`: `Verified`, `Absent` or
+`Failed(text)`. `Absent` is not a failure: the face model is optional, so a folder without it is
+skipped and the line says “not downloaded”. A failure carries the text the pass itself would show,
+so the pane and the status bar speak the same words; both messages grew the command that repairs the
+file in the same change (`photocat models download --id …`, `photocat faces download --yes`), which
+`crates/photocat/tests/model_check.rs` pins.
+
+On the pane, `App::start_model_check` spawns the thread and `pump_model_check` reads the answer; the
+button is a `WordButton::pending` spinner while the receiver is live, and a press on it starts
+nothing. The answer lands in three places: `self.model_check` (one 11 px line per model under the
+state, a failure in the danger tone), the status bar (one sentence naming both models and their
+sizes, or the failure that names the file and the way out), and `settings.model_checked_at` — but
+only when every set that is on disk matched. The moment is epoch seconds from `db::now()`, so it
+survives a restart, and the state line words it with the new `db::ago_in` (“just now”, “2 min ago”,
+“3 h ago”, “2 d ago”): “Downloaded · 217.5 MiB · verified 2 min ago”. Before any press the line says
+“… · never checked yet” — the old “Downloaded · verified” claimed a verification the session had not
+made, and it is gone from both languages together with the string that only it and the old button
+used.
+
+**Measured on this machine (release), the real weights in `~/.cache/photocat/models` (399 936 000 B).**
+The check itself: **0.238 / 0.238 / 0.241 s** warm over three runs, and a second pass the same. The
+frame, with the check in flight over the corpus catalogue (`PHOTOCAT_BENCH_DB=<copy>`, 1240×840): 42–46
+frames, the worst **5.61 / 5.76 / 7.36 ms** and **9.34 ms** on the first run, which also opened the
+pane — inside the 16 ms the criterion asks. What it replaced blocked the frame for **137 / 138 /
+141 ms** over the CLIP set alone.
+
+**Files.** `crates/photocat-ml/src/check.rs` (new), `crates/photocat-ml/src/lib.rs`,
+`crates/photocat-ml/src/{embed/download,faces/mod}.rs` (the repair command in both messages),
+`crates/photocat-data/src/db/settings/mod.rs` (`model_checked_at`),
+`crates/photocat-data/src/db/human.rs` (`ago_in`), `crates/photocat-ui/src/screens/settings/model.rs`
+(the pane and the thread), `crates/photocat-ui/src/actions/pump.rs` (`pump_model_check`),
+`crates/photocat-ui/src/actions/init.rs` and `app.rs` (the two fields),
+`crates/photocat-core/src/i18n/terms/settings.rs` (eight entries in, two out),
+`crates/photocat-ui/src/tests/settings.rs` (the frame test and the ignored measurement),
+`crates/photocat/tests/model_check.rs` (new), `docs/UI.md` §Settings, `docs/ARCHITECTURE.md`
+(§Measurements and the module tree), `plan/BACKLOG.md` §M35.
+
+**Checks.** `cargo test` **487 passed, 0 failed, 29 ignored**; `cargo clippy --all-targets` clean;
+`cargo test --test source_language` 3; `bash .pi/skills/enforce-architecture/scripts/check.sh`
+**52 checks, 0 violations**; `rust-analyzer diagnostics .` 0 errors.
+
+**Left.** M35 is closed, and with it the queue M29–M35. What remains waits for the owner: M37.4b —
+his Windows numbers for `2 156.MOV` (criterion 3) and the frame path that follows them (5); M28.2 —
+a Linux package for Ubuntu 22.04/Debian 12, which needs his call on the older glibc floor; and the
+man page of ADR 0053, still missing from the package.
+
 ## Where we are
 
 **M35.1 (done) — the People page stopped repeating the passes.** The plan's defect was a button that
@@ -124,10 +192,6 @@ weights in place, from the ignored window measurement over the corpus cache (2 2
 **Checks.** `cargo test` **484 passed, 0 failed, 27 ignored**; `cargo clippy --all-targets` clean;
 `cargo test --test source_language` 3; `bash .pi/skills/enforce-architecture/scripts/check.sh`
 **52 checks, 0 violations**; `rust-analyzer diagnostics .` 0 errors.
-
-**Left.** M35.2 — one “Check the model” in Settings → Models, off the UI thread, covering the CLIP
-weights and the face weights and reporting when each was verified. It brings back its own report
-strings, including the way out for a damaged file.
 
 ## Where we are
 

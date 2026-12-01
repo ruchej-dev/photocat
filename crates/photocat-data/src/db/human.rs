@@ -1,5 +1,7 @@
 //! Numbers for the interface: sizes and durations.
 
+use photocat_core::i18n::{self, Lang};
+
 pub fn human(bytes: i64) -> String {
     human_with(bytes, ["B", "KiB", "MiB", "GiB", "TiB"])
 }
@@ -23,6 +25,22 @@ fn human_with(bytes: i64, units: [&str; 5]) -> String {
         format!("{v:.0} {}", units[i])
     } else {
         format!("{v:.1} {}", units[i])
+    }
+}
+
+/// How long ago a moment was, in the words of the interface: “just now”, “2 min ago”, “3 h ago”,
+/// “2 d ago” (M35.2). `seconds` is the moment subtracted from `db::now()`; a negative value — the
+/// clock was turned back — reads “just now” rather than a moment in the future.
+pub fn ago_in(lang: Lang, seconds: i64) -> String {
+    let s = seconds.max(0);
+    if s < 60 {
+        i18n::t(lang, "just now").to_string()
+    } else if s < 3_600 {
+        i18n::fill(lang, "{} min ago", &[(s / 60).to_string()])
+    } else if s < 86_400 {
+        i18n::fill(lang, "{} h ago", &[(s / 3_600).to_string()])
+    } else {
+        i18n::fill(lang, "{} d ago", &[(s / 86_400).to_string()])
     }
 }
 

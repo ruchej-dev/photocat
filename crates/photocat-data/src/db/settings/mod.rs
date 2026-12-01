@@ -18,6 +18,11 @@ pub struct Settings {
     pub models_dir: PathBuf,
     /// The catalogue model id; empty means the first available one.
     pub model_id: String,
+    /// When the owner last verified the weights with the one "Check the model" of M35.2: epoch
+    /// seconds from `db::now()`, 0 — never. The passes check the weights themselves; this is the
+    /// moment of the owner's own press, and it survives a restart so the pane can say how old the
+    /// answer is.
+    pub model_checked_at: i64,
     /// The size ceiling of a downloaded model, MiB.
     pub max_model_mb: u64,
     /// Indexing threads by default.
@@ -102,6 +107,7 @@ impl Default for Settings {
         Self {
             models_dir: cache_dir().join("models"),
             model_id: String::new(),
+            model_checked_at: 0,
             max_model_mb: 250,
             index_jobs: std::thread::available_parallelism()
                 .map(|n| n.get())
@@ -287,6 +293,7 @@ pub fn load_settings(conn: &Connection) -> Settings {
         match k.as_str() {
             "models_dir" => s.models_dir = PathBuf::from(v),
             "model_id" => s.model_id = v,
+            "model_checked_at" => s.model_checked_at = v.parse().unwrap_or(0),
             "max_model_mb" => s.max_model_mb = v.parse().unwrap_or(s.max_model_mb),
             "index_jobs" => s.index_jobs = v.parse().unwrap_or(s.index_jobs),
             "max_dist" => s.max_dist = v.parse().unwrap_or(s.max_dist),
@@ -388,6 +395,7 @@ pub fn save_settings(conn: &Connection, s: &Settings) -> Result<()> {
     let mut pairs = vec![
         ("models_dir", s.models_dir.to_string_lossy().to_string()),
         ("model_id", s.model_id.clone()),
+        ("model_checked_at", s.model_checked_at.to_string()),
         ("max_model_mb", s.max_model_mb.to_string()),
         ("index_jobs", s.index_jobs.to_string()),
         ("max_dist", s.max_dist.to_string()),

@@ -36,10 +36,11 @@ pub fn check_model_in(models_dir: &Path, e: &ModelEntry) -> Result<()> {
             .with_context(|| format!("cannot read {}", path.display()))?;
         if got != f.sha256 {
             bail!(
-                "a model file is damaged ({}): {} \nsha256 {got}, expected {}\ndownload it again in the Settings",
+                "a model file is damaged ({}): {} \nsha256 {got}, expected {}\ndownload it again in the Settings or with `photocat models download --id {}`",
                 f.name,
                 path.display(),
-                f.sha256
+                f.sha256,
+                e.id
             );
         }
     }

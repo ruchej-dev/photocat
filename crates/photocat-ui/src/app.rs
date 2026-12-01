@@ -309,6 +309,11 @@ pub(super) struct App {
     pub(super) download_consent: bool,
     pub(super) download_progress: Option<Arc<Progress>>,
     pub(super) download_rx: Option<mpsc::Receiver<Result<embed::DownloadReport>>>,
+    /// The one check of every downloaded weight set (M35.2): the background thread's answer and the
+    /// per-model lines the pane draws under the state. The moment of a good answer lives in the
+    /// settings, so the line says how old it is after a restart as well.
+    pub(super) model_check_rx: Option<mpsc::Receiver<photocat_ml::check::CheckReport>>,
+    pub(super) model_check: Option<photocat_ml::check::CheckReport>,
     /// The calendar: the selected month and day.
     pub(super) cal_year: i32,
     pub(super) cal_month: u32,
