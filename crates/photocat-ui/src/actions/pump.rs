@@ -200,7 +200,8 @@ impl App {
                                 i18n::fill(
                                     lang,
                                     "word search: {} files in {} ms",
-                                    &[hits.len().to_string(), ms.to_string()],
+                                    // Whole milliseconds: the status line is read, not measured.
+                                    &[hits.len().to_string(), format!("{ms:.0}")],
                                 );
                             self.semantic_hits = Some(hits.into_iter().map(|(id, _)| id).collect());
                         }

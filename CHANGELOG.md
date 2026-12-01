@@ -17,6 +17,11 @@ maintainer needs. A release takes the `[Unreleased]` section, gives it a version
 
 ### Added
 
+- The screenshots of the documentation are taken by the window itself: `photocat gui --shots DIR`
+  walks every documented screen in English and in Russian, waits until the previews, the model and
+  the passes have settled and saves the frame; `docs/screenshots.sh` drives the pass over the demo
+  catalogue, refreshes the block of `docs/SCREENSHOTS.md` and checks that the document and the files
+  agree — no screen grabber, no click automation, no network, no LLM [M39.1].
 - A right click on a tile or a row copies the path or the name and shows the file in the system
   file manager — selected on macOS and Windows, and on Linux through the desktop's
   `FileManager1.ShowItems` or a manager with a `--select` verb; a manager without one (PCManFM)
@@ -236,6 +241,8 @@ maintainer needs. A release takes the `[Unreleased]` section, gives it a version
   and the pass history name each phase with its own bytes and seconds [M32.2].
 
 ### Fixed
+- The word search wrote its time into the status bar with five decimals ("746.91174 ms"); whole
+  milliseconds now [M39.1].
 - The built-in player opens AVI and MPEG-TS videos, draws 4:2:2 and RGB frames (MJPEG from pocket
   cameras showed a black window), and refuses a frame format it cannot draw by name instead of
   showing nothing [M37.1–M37.3]

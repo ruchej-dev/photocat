@@ -14,6 +14,7 @@ pub mod image;
 pub mod model;
 pub mod screens;
 pub mod shell;
+mod shots;
 pub mod text;
 pub mod theme;
 #[cfg(test)]

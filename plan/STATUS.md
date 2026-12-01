@@ -3,7 +3,24 @@
 > From M21 on this file is written in English; the older entries were translated from the Russian
 > original in M21.8 and the numbers were kept. See `plan/I18N.md`.
 
-STATE: done:M38.2 (the owner's review of the grid and the viewer: a right click on a tile or a row
+STATE: done:M39.1 (the pictures of `docs/SCREENSHOTS.md` are taken by the window itself:
+`photocat gui --shots DIR` walks 14 documented screens in English and in Russian, puts the window
+into the state a screen needs, waits until the previews, the model and the passes have settled and
+saves the frame through egui's own `ViewportCommand::Screenshot` at 1600×966 — no screen grabber, no
+click automation, no compositor; the setups live in the new `crates/photocat-ui/src/shots.rs` (591
+lines, one function per screen, the language written into the settings before the window opens, the
+release check marked as done so the pass has no network), the preview profile is pinned to 320 px
+(`Auto` follows the screen scale, and the first run drew 91 "no preview" tiles on a 1.5× screen),
+and the pointer state is emptied every frame — a run that kept it differed from the next one by an
+album card's tooltip; `docs/screenshots.sh` copies the demo database into `<demo>/work`, hardlinks
+`thumbs/` and `faces/`, takes the pass, copies only the changed files into `docs/screenshots`,
+refreshes the generated block of the document and `--check` proves that every picture has both
+languages, every link a file, every file a link and the block the files — 28 pictures in 40.3 s,
+two runs byte-identical except the timing in the status bar of the two search pictures; the Russian
+set is linked from every section again (it was orphaned when the Russian mirror went away in M23),
+the search caption moved from "horses" to "beach" (the word is in the translation table, so the
+Russian picture asks «пляж»), and the search status line stopped printing five decimals of
+milliseconds) → done:M38.2 (the owner's review of the grid and the viewer: a right click on a tile or a row
 opens the file menu — "Copy the path", "Copy the name", "Open in the file manager" — and the last
 one selects the file on macOS (`open -R`) and Windows (`explorer /select,`), on Linux through the
 new `core::open::in_file_manager` — `org.freedesktop.FileManager1.ShowItems` over `gdbus` or
@@ -191,6 +208,63 @@ pane — inside the 16 ms the criterion asks. What it replaced blocked the frame
 his Windows numbers for `2 156.MOV` (criterion 3) and the frame path that follows them (5); M28.2 —
 a Linux package for Ubuntu 22.04/Debian 12, which needs his call on the older glibc floor; and the
 man page of ADR 0053, still missing from the package.
+
+## Where we are
+
+**M39.1 (done) — the screenshots are taken by the window.** `docs/SCREENSHOTS.md` promised every
+screen in two languages while the pictures were grabbed by hand, so a change of the interface left
+them describing a window that no longer exists: after M38.2 the viewer's picture still showed the
+"Slideshow" word that the one playback row removed. The window now draws its own pictures.
+`photocat gui --shots DIR` (`crates/photocat-ui/src/shots.rs`) holds a table of 14 screens — the
+file name of the document and one function that puts the window into the state a click would have
+produced — and a runner that opens the database in the language of the screen, marks the release
+check as done (no request during the pass), draws frames until no pass receiver, no photo job and no
+new preview texture is left for four frames in a row (six at the least, 1 200 at the most) and then
+asks egui for the frame it just painted.
+
+**Three things made the pass non-deterministic, all found by running it twice.** The preview profile
+followed the screen scale (`Auto` is 320 × 1.5 on this machine, so every screen after the first
+looked for `480-q75` and drew 91 "no preview" tiles) — the pass now pins the 320 px profile and lets
+the indexing pass render it into the working copy. The window opened under the owner's cursor, so an
+album card carried its note as a tooltip in one run and not in the next — the pass empties
+`InputState.pointer` every frame (an `Event::PointerGone` pushed into `events` is dropped: eframe
+builds a fresh input from the raw one each frame). And the settings of one screen leaked into the
+next (an open album left `grid_sort = Album`, and the calendar that followed reported "settings
+saved" in its status bar) — every screen now starts from `DateDesc` and `Months`.
+
+**`docs/screenshots.sh`** copies the demo database into `<demo>/work`, hardlinks its `thumbs/` and
+`faces/` there (a preview pass adds files, it never rewrites one), runs the pass into a temporary
+folder, copies only the files that changed and refreshes the generated block of the document
+(`14 screens in 2 languages: 28 pictures, 1600×966, 5.2 MiB`). `--check` writes nothing and fails
+when a picture has no twin in the other language, when a link of the documents has no file behind
+it, when a file is shown by no document, or when the block disagrees with the files. `--prepare`
+builds the demo cache from a folder of demo photos the caller names (`--prepare DIR`: `index`,
+`embed`, `ocr`, `faces` — the script holds no archive path of its own); the albums and the face names
+are the owner's judgement and stay a by-hand step, written down in the document.
+
+**Measured on this machine (debug build, the demo catalogue of 94 photos).** 28 pictures in
+**40.3 s** (the first ever run, before the 320 px profile existed, 43.0 s); the document's set of
+pictures is **5.2 MiB**. Two runs of one commit give byte-identical files except the status-bar
+timing of the two search pictures — the word search names the time of the real pass, and that is the
+one number a shot cannot freeze.
+
+**Also in this change.** The Russian set was orphaned: `SCREENSHOTS.ru.md` was deleted with the
+Russian development documentation (M23) and no document linked its 14 files since; every section now
+names its Russian twin. The search picture asks for "beach"/«пляж» — the word lives in the
+translation table, so the pass holds no Cyrillic of its own — and the status line stopped printing
+`746.91174 ms` for a search that took 747.
+
+**Files.** `crates/photocat-ui/src/shots.rs` (new), `crates/photocat-ui/src/{lib,app}.rs`,
+`crates/photocat/src/main.rs` (`--shots`), `crates/photocat-ui/src/actions/pump.rs` (the
+milliseconds), `docs/screenshots.sh` (new), `docs/SCREENSHOTS.md` (every section, the demo catalogue
+and how the pictures are made), `docs/ARCHITECTURE.md` (the module tree and §Measurements),
+`AGENTS.md` §5, both changelogs, `.pi/prompts/update-docs.md` (new).
+
+**Checks.** `cargo test` **497 passed, 0 failed, 29 ignored** (three of them new: the distinct names
+of the screens, both languages planned, the JPEG resampled to 1600×966); `cargo clippy --all-targets`
+clean; `cargo test --test source_language` 3; `bash .pi/skills/enforce-architecture/scripts/check.sh`
+**51 checks, 0 violations**; `rust-analyzer diagnostics .` 0 errors; `docs/screenshots.sh --check`
+green.
 
 ## Where we are
 

@@ -11,6 +11,7 @@ use photocat_player::player;
 use photocat_data::storage;
 use photocat_core::tools::{self};
 use crate::frame::*;
+use crate::shots::{self, SHOT_H, SHOT_W};
 pub(crate) use crate::screens::cards::caption_name;
 pub(super) use crate::screens::albums::{AlbumAction, AlbumDialog};
 pub(crate) use crate::screens::calendar::CalScale;
@@ -95,7 +96,7 @@ pub(super) fn window_icon() -> Option<egui::IconData> {
     })
 }
 
-pub fn run(explicit: Option<PathBuf>) -> Result<()> {
+pub fn run(explicit: Option<PathBuf>, shots: Option<PathBuf>) -> Result<()> {
     // The binary is a console program, because the CLI needs its console; the window does not, and
     // on Windows the console window would sit next to it (ADR 0050).
     #[cfg(windows)]
@@ -114,11 +115,17 @@ pub fn run(explicit: Option<PathBuf>) -> Result<()> {
     // storage pane counts the folder instead of a missing path.
     let _ = std::fs::create_dir_all(db::cache_dir().join("thumbs"));
     let lang = first_lang(&db_path);
+    // The screenshot pass (`gui --shots`) opens one fixed window and takes it out of the layout
+    // work of the owner's screen: the documentation has one size (M39.1, `shots`).
+    let (size, min) = match &shots {
+        Some(_) => ([SHOT_W, SHOT_H], [SHOT_W, SHOT_H]),
+        None => ([1240.0, 840.0], [700.0, 600.0]),
+    };
     let mut viewport = egui::ViewportBuilder::default()
-        .with_inner_size([1240.0, 840.0])
+        .with_inner_size(size)
         // The smallest window the layout is checked in (M26.6): below it the left panel turns
         // into one scroll and the ribbon into two rows, and nothing else can be said about it.
-        .with_min_inner_size([700.0, 600.0])
+        .with_min_inner_size(min)
         .with_title(t(lang, "photocat — a media archive cataloguer"));
     if let Some(icon) = window_icon() {
         viewport = viewport.with_icon(icon);
@@ -133,6 +140,10 @@ pub fn run(explicit: Option<PathBuf>) -> Result<()> {
         Box::new(move |cc| {
             // One style for the whole GUI (docs/UI.md § Layout) together with the scrolling profile.
             style(&cc.egui_ctx);
+            if let Some(out) = shots {
+                // The documentation's pictures: the same window, driven screen by screen.
+                return Ok(Box::new(shots::Shooter::new(db_path.clone(), out)?));
+            }
             let mut app = App::new(db_path.clone());
             // What draws the window, written down once (M37.4): a remote session falls back to a
             // software rasterizer, and `doctor` has to be able to say so.

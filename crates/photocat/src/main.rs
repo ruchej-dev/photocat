@@ -53,7 +53,10 @@ fn main() -> Result<()> {
         "doctor" => cli::doctor::run(&args),
         "-V" | "--version" => cli::version::run(&args),
         "--check-updates" => cli::update::run(&args),
-        "gui" | "" => photocat_ui::app::run(flags::flag_str(&args, "--db").map(PathBuf::from)),
+        "gui" | "" => photocat_ui::app::run(
+            flags::flag_str(&args, "--db").map(PathBuf::from),
+            flags::flag_str(&args, "--shots").map(PathBuf::from),
+        ),
         "-h" | "--help" | "help" => {
             cli::usage(cli::language(&args).unwrap_or_default());
             Ok(())

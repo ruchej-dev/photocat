@@ -49,7 +49,8 @@ subcommands:
   doctor                                   what the machine has: programs, OCR languages, model
   --version [--json]                       the version, the build date and the release asset
   --check-updates                          ask GitHub for the newest release and print it
-  gui                                       the graphical interface (default)
+  gui [--shots DIR]                         the graphical interface (default); --shots saves every
+                                            screen the documentation shows as a picture
 
 default: GUI"#,
     r#"photocat — каталогизатор медиаархива
@@ -97,7 +98,8 @@ default: GUI"#,
   doctor                                   что есть на машине: программы, языки OCR, модель
   --version [--json]                       версия, дата сборки и файл релиза для этой системы
   --check-updates                          спросить у GitHub последний релиз и напечатать его
-  gui                                       графический интерфейс (по умолчанию)
+  gui [--shots DIR]                         графический интерфейс (по умолчанию); --shots сохраняет
+                                            каждый экран документации картинкой
 
 по умолчанию: GUI"#,
 );
