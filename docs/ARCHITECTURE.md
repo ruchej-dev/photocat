@@ -474,7 +474,10 @@ folder list gives every root three boxes.
 files(id, path UNIQUE, size, mtime, sha256, kind, width, height,
       taken_at, taken_src, lat, lon, camera, dhash, sharpness, duration_s,
       thumb, decision, trashed_at, indexed_at)
-tags(file_id, tag, score, source)      -- PK(file_id,tag,source); source='clip:<model_id>': one weight per dictionary tag
+tags(file_id, tag_id, source_id, score) -- PK(source_id,file_id,tag_id), WITHOUT ROWID (M33.4):
+                                       -- whatever goes out is a number; no secondary index
+tag_names(id, tag UNIQUE)              -- the labels: a word is one integer forever (M33.4)
+tag_sources(id, source UNIQUE)         -- source='clip:<model_id>': one weight per dictionary tag
 tag_defs(model, tag_id, label, prompts, enabled, position, min_pct)
                                        -- the model's tag dictionary: label and prompts (M15.4)
 tag_hidden(file_id, tag, hidden_at)    -- the owner removed a tag from a photo
@@ -591,6 +594,18 @@ runs(id, kind, root, media, threads, total, done, skipped, errors, bytes, second
   the moment of the computation. If `files.sha256` changes, the trigger
   `invalidate_clip_after_sha_change` deletes the vectors and CLIP tags of that file; other tags are
   untouched.
+- **A tag row is four numbers (M33.4, schema 14).** `tags` holds `(file_id, tag_id, source_id,
+  score)` and nothing else: the labels live in `tag_names`, the sources (`clip:<model_id>@v<n>`) in
+  `tag_sources`, and an id is written on first sight and never reused or deleted — so `tags` and the
+  dictionaries cannot drift apart, and `db::tag_defs.tag_id` (the owner's stable slug) keeps its
+  meaning through a rename of its label. The table is `WITHOUT ROWID` with the primary key
+  `(source_id, file_id, tag_id)`, which serves both hot reads: the tags of one model in file order
+  (`db::load_tags`) and the tags of one file. **It carries no secondary index**: on a `WITHOUT ROWID`
+  table an index repeats the primary key columns, so `idx_tag(tag_id, score)` would be a second copy
+  of every row — 19 B a row, 598 KB on the corpus — and it was used only to scan a table that is
+  690 KB anyway. No SQL filters by a tag: the window loads the tags and filters in memory. The
+  migration from the text table is one transaction (`tag_ids`), so an interrupted upgrade leaves the
+  old table as it was.
 - **The file does not shrink by itself (M26.8).** Rows that leave the database — a catalog removed
   from the index, the index reset, tags and faces wiped after a file changed, deleted album rows —
   leave their pages in SQLite's freelist; the file keeps its size. `Settings → Storage` shows the
@@ -913,8 +928,9 @@ tail and pads on the left — the EOS stays last. Without it every text collapse
 (cosine between "a dog" and "a cat" 0.976) and the image tags stop differing at all. SigLIP has
 its own mean/std 0.5 normalisation and a bicubic resize; the frame is neither cropped nor padded but
 stretched to 224×224, as in its processor. Vectors and tags of different models live side by side:
-`embeddings` keyed by `(file_id, model)`, `tags` by `(file_id, tag, source)` (schema 7). Search, tags
-and clusters read only the active model; switching does not wipe the other vectors.
+`embeddings` keyed by `(file_id, model)`, `tags` by `(source_id, file_id, tag_id)` with the source
+naming the model (schema 14). Search, tags and clusters read only the active model; switching does
+not wipe the other vectors.
 
 **The tag weight is calibrated, not compared raw.** The cosine scale is a property of the model:
 CLIP's median best tag is 0.263, SigLIP 2's is 0.086, SigLIP 1's is 0.059 — so one `tag_show` of
@@ -1186,6 +1202,8 @@ not with a different labelled set.
 | 2026-12-01 | the corpus, 2 230 files / 21.2 GiB, a fresh DB, an empty preview cache, release build (M33.1) | `index --jobs 16` with the default profile, then again after the profile was changed to 256 px / quality 70 | a cold **320-q75** pass **32.7 s** (photos 6.6 s, videos 25.9 s with 258 `ffmpeg` cover frames); the same catalogue on 256-q70 **28.2 s**, **0 unchanged** — every file is rendered into the new folder while `thumbs/320-q75/` stays byte-for-byte; the pass that already has its profile skips **2 229 files in 0.5 s** (the one broken JPEG is read again) |
 | 2026-12-01 | 20 corpus photos, 320 px on the long side, PIL 13 with libwebp against the JPEG the pass writes (M33.1) | `JPEG q75` / `WebP lossless` / `WebP q75` of the same frame | **11 190 B** / **68 752 B** (6.1× — 3.0 GiB against 490 MiB for 45 941 files) / **7 666 B** (−31 %). Lossless WebP is refused for its size (`image` 0.25 encodes no other), lossy needs libwebp, a C dependency the owner refused (ADR 0007, amendment) |
 | 2026-12-01 | the corpus DB of 2 237 files, 2 233 CLIP vectors and 2 498 face vectors, 30 793 728 B (M33.2) | the payload of `embeddings.vec` and `faces.embedding` before and after the f16 migration, then a `VACUUM` of the same copy (the statement behind “Compact”) | a row **2 048 B → 1 024 B** both tables: `embeddings` **4 573 184 → 2 286 592 B**, `faces` **5 115 904 → 2 557 952 B** (−4.85 MB of payload). The file after its `VACUUM` **27 299 840 → 14 356 480 B** (−12 943 360 B, **−47.4 %**): the payload halves by 4.8 MB, so **8.1 MB of the win is the page packing** — one 2 KiB BLOB in a 4 KiB page became two rows of 1 KiB in the same page. Projected at the measured 1 024 B a row, the owner's 45 941 files hold ~49.6 MB of vectors instead of ~99.2 MB |
+| 2026-12-01 | the corpus DB of 2 237 files, 31 262 tag rows, 14 labels, one source (M33.4) | `dbstat` per object and page before and after the schema-14 migration, then a `VACUUM` of the same copy | the text table and its three b-trees **2 043 904 + 2 035 712 + 1 544 192 + 823 296 = 6 447 104 B** for 31 262 rows — **206.2 B a row**; the integer table **679 936 B**, **21.75 B a row**, and no index beside it; the file after its `VACUUM` **14 356 480 → 9 109 504 B** (−36.6 %). Projected at 21.75 B, the owner's 643 000 rows take **14.0 MB (13.3 MiB)** instead of 132.6 MB (126.4 MiB) |
+| 2026-12-01 | the same corpus DB, release build (M33.4) | a copy of the schema-13 file opened by `photocat stats --db` (the migration runs on `open`), then a second open of the migrated file | the rebuild of 31 262 rows takes **±18 ms** (25 ms with the migration inside the command against 7 ms for the next open); every `(file, label, weight, source)` triple is byte-identical to the text table (31 262 rows compared), `eval --labels a-phone` keeps top-1 85.4 %, top-3 97.6 % and confident 79.7 %, `search "торт"` the same files at 8 ms, `faces --list` and the `organize` dry run identical. `ocr --dry-run`, the one pass that reads every visible tag, takes **33 ms against 38 ms** with the old `idx_tag` in place — the scan of a 690 KB table is not slower than a scan of its copy |
 | 2026-12-01 | the same corpus DB, release build (M33.2) | a copy of the schema-12 file opened by `photocat stats --db` (the migration runs on `open`) three times, then a second open of the migrated file | the rewrite of 4 731 vectors takes **30 / 35 / 37 ms**; the next open writes nothing and costs **5–8 ms**. `eval --labels a-phone` gives the same numbers before and after the migration — top-1 **85.4 %**, top-3 **97.6 %**, confident tag **79.7 %** (69 photos), “furniture” 13 of 13 at the 70 % percentile (threshold 0.235) — and `faces --list` is identical line for line (637 group lines, the same sizes). `search "торт" --repeat 6` finds the same three files with the same cosines to three decimals at **8 ms** a query either way; `embed --retag` over the migrated store rewrites the same **31 262** `(file, tag, source)` rows, every score within **5.3e-5** of the f32 value |
 
 Rule: numbers without a corpus and a date do not enter the table.

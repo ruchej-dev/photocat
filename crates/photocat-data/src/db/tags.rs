@@ -159,22 +159,50 @@ pub fn save_embedding(
     Ok(())
 }
 
-/// Replace the tags of one source on a file (CLIP is recomputed as a whole).
+/// Replace the tags of one source on a file (CLIP is recomputed as a whole). Since schema 14 a row
+/// holds the ids of the label and the source (M33.4); both dictionaries are written on first sight.
 pub fn replace_tags(
     conn: &Connection,
     file_id: i64,
     source: &str,
     tags: &[(String, f32)],
 ) -> Result<()> {
+    let source_id = tag_source_id(conn, source)?;
     conn.execute(
-        "DELETE FROM tags WHERE file_id=?1 AND source=?2",
-        params![file_id, source],
+        "DELETE FROM tags WHERE file_id=?1 AND source_id=?2",
+        params![file_id, source_id],
     )?;
-    let mut st = conn.prepare("INSERT INTO tags(file_id,tag,score,source) VALUES(?1,?2,?3,?4)")?;
+    let mut st = conn.prepare(
+        "INSERT INTO tags(file_id,tag_id,source_id,score) VALUES(?1,?2,?3,?4)",
+    )?;
     for (tag, score) in tags {
-        st.execute(params![file_id, tag, score, source])?;
+        st.execute(params![file_id, tag_name_id(conn, tag)?, source_id, score])?;
     }
     Ok(())
+}
+
+/// The id of a label in the dictionary, written on first sight. The table is one short string and
+/// a number, so a label keeps its id for the life of the database and a renamed label is a new row
+/// (the recompute rewrites the rows of a model anyway).
+fn tag_name_id(conn: &Connection, tag: &str) -> Result<i64> {
+    conn.execute(
+        "INSERT INTO tag_names(tag) VALUES(?1) ON CONFLICT(tag) DO NOTHING",
+        params![tag],
+    )?;
+    Ok(conn.query_row("SELECT id FROM tag_names WHERE tag=?1", [tag], |r| r.get(0))?)
+}
+
+/// The id of a source (`clip:<model>@v<n>`) in its dictionary, written on first sight.
+fn tag_source_id(conn: &Connection, source: &str) -> Result<i64> {
+    conn.execute(
+        "INSERT INTO tag_sources(source) VALUES(?1) ON CONFLICT(source) DO NOTHING",
+        params![source],
+    )?;
+    Ok(conn.query_row(
+        "SELECT id FROM tag_sources WHERE source=?1",
+        [source],
+        |r| r.get(0),
+    )?)
 }
 
 /// Every tag: file_id → [(tag, weight)] by descending weight.
@@ -182,10 +210,11 @@ pub fn replace_tags(
 /// Tags hidden by the owner (`tag_hidden`) do not appear in the result.
 pub fn load_tags(conn: &Connection, source: &str) -> Result<HashMap<i64, Vec<(String, f32)>>> {
     let mut st = conn.prepare(
-        "SELECT t.file_id, t.tag, COALESCE(t.score,0)
+        "SELECT t.file_id, n.tag, COALESCE(t.score,0)
          FROM tags t
-         LEFT JOIN tag_hidden h ON h.file_id=t.file_id AND h.tag=t.tag
-         WHERE t.source=?1 AND h.tag IS NULL
+         JOIN tag_names n ON n.id = t.tag_id
+         LEFT JOIN tag_hidden h ON h.file_id=t.file_id AND h.tag=n.tag
+         WHERE t.source_id=(SELECT id FROM tag_sources WHERE source=?1) AND h.tag IS NULL
          ORDER BY t.file_id, t.score DESC",
     )?;
     let rows = st.query_map([source], |r| {
@@ -216,7 +245,8 @@ pub fn tagged_files(conn: &Connection, source: &str) -> Result<Vec<TaggedFile>> 
          FROM files f
          WHERE f.kind='image' AND f.thumb IS NOT NULL AND f.trashed_at IS NULL
            AND f.sha256 IS NOT NULL AND f.sha256 <> ''
-           AND EXISTS(SELECT 1 FROM tags t WHERE t.file_id=f.id AND t.source=?1)
+           AND EXISTS(SELECT 1 FROM tags t WHERE t.file_id=f.id
+                      AND t.source_id=(SELECT id FROM tag_sources WHERE source=?1))
          ORDER BY f.sha256",
     )?;
     let rows = st.query_map([source], |r| {
@@ -407,7 +437,12 @@ pub fn replace_tag_defs(conn: &Connection, model: &str, defs: &[TagDef]) -> Resu
 
 /// How many files each tag of the source has — for `tags --list` and an empty dictionary.
 pub fn tag_file_counts(conn: &Connection, source: &str) -> Result<HashMap<String, usize>> {
-    let mut st = conn.prepare("SELECT tag, COUNT(*) FROM tags WHERE source=?1 GROUP BY tag")?;
+    let mut st = conn.prepare(
+        "SELECT n.tag, COUNT(*)
+         FROM tags t JOIN tag_names n ON n.id = t.tag_id
+         WHERE t.source_id=(SELECT id FROM tag_sources WHERE source=?1)
+         GROUP BY t.tag_id",
+    )?;
     let rows = st.query_map([source], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))?;
     let mut out = HashMap::new();
     for r in rows {
@@ -422,14 +457,13 @@ pub fn tag_file_counts(conn: &Connection, source: &str) -> Result<HashMap<String
 /// The OCR pass needs it: the tag "document"/"screenshot" is the reason to look for text.
 pub fn load_visible_tags(conn: &Connection) -> Result<HashMap<i64, Vec<(String, f32)>>> {
     let mut st = conn.prepare(
-        "WITH visible AS (
-            SELECT t.file_id, t.tag, MAX(COALESCE(t.score,0)) AS score
-            FROM tags t
-            LEFT JOIN tag_hidden h ON h.file_id=t.file_id AND h.tag=t.tag
-            WHERE h.tag IS NULL
-            GROUP BY t.file_id, t.tag
-         )
-         SELECT file_id, tag, score FROM visible ORDER BY file_id, score DESC",
+        "SELECT t.file_id, n.tag, MAX(COALESCE(t.score,0)) AS score
+         FROM tags t
+         JOIN tag_names n ON n.id = t.tag_id
+         LEFT JOIN tag_hidden h ON h.file_id=t.file_id AND h.tag=n.tag
+         WHERE h.tag IS NULL
+         GROUP BY t.file_id, n.tag
+         ORDER BY t.file_id, score DESC",
     )?;
     let rows = st.query_map([], |r| {
         Ok((

@@ -190,6 +190,39 @@ of the 12.9 MB, 4.8 MB is the payload and 8.1 MB the page packing. The migration
 (top-1 85.4 %, top-3 97.6 %, confident 79.7 %, furniture 13/13 at the 70 % percentile), `faces
 --list` identical line for line, `search "торт"` the same three files at the same 8 ms.
 
-**Left.** M33.3 (the vectors leave the database) is the milestone's next lever, and M33.4/M33.5 are
-the ones the 8.1 MB of page packing points at: a tag row and a `files` row are still small numbers in
-fat clothing.
+**Left.** M33.3 (the vectors leave the database) is conditional on M33.2 not being enough, and it
+was enough; M33.4 followed (below), and M33.5 is the row of a file.
+
+## M33.4 — a tag row is four numbers (done 2026-12-01)
+
+**Goal.** The plan named the defect itself: `tag` and `source` repeated 643 000 times. The
+measurement found the bigger half — the row's three b-trees repeated them again.
+
+**What was done.**
+
+1. Schema 14: `tags(file_id, tag_id, source_id, score)`, `WITHOUT ROWID`, key
+   `(source_id, file_id, tag_id)`; two dictionaries, `tag_names(id, tag UNIQUE)` and
+   `tag_sources(id, source UNIQUE)`. `db::replace_tags` writes an id on first sight and never
+   reuses or deletes one, so a row and its word cannot drift; `tag_defs.tag_id` (the slug) stays
+   the owner's stable name of a tag through a rename of its label.
+2. `tag_ids` rebuilds the text table in one transaction — the new table beside the old, the rows
+   joined through the dictionaries, then the swap — so an interrupted upgrade leaves the text
+   table whole. The CLIP trigger is dropped and recreated around it, because it named the `source`
+   column; it now deletes through `tag_sources`.
+3. Not one ML/UI line changed: `load_tags`, `load_visible_tags`, `tag_file_counts`, `tagged_files`
+   and `replace_tags` keep their signatures and do the join inside the DB crate. `tag_hidden` stays
+   keyed on the word the owner saw.
+4. **The plan's `idx_tag` did not survive the measurement.** On a `WITHOUT ROWID` table a secondary
+   index repeats the key columns: it cost 19.1 B a row and was used by nothing but a scan of a
+   690 KB table. It is gone (ADR 0064), and the backlog's hint is corrected in place.
+3 tests in `db/tests.rs`: the row is four numbers and the ids are stable across passes and sources,
+a schema-13 text table is rewritten once with its weights and its trigger, and a renamed label keeps
+the definition's id.
+
+**Measured (corpus, release).** 31 262 rows: the text table with `sqlite_autoindex_tags_1`,
+`idx_tag_source` and `idx_tag` 6 447 104 B (206.2 B a row) → the integer table 679 936 B
+(21.75 B a row, 9.5×); the file after `VACUUM` 14 356 480 → 9 109 504 B; the migration ~18 ms; every
+`(file, label, weight, source)` triple identical; `eval --labels` 85.4 / 97.6 / 79.7 %; `search
+"торт"` the same files at 8 ms; `ocr --dry-run` 33 ms without the index against 38 ms with it.
+
+**Left.** M33.5 — a `files` row — is the last fat row of the milestone; M33.7 collects the numbers.

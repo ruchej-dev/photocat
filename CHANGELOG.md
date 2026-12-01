@@ -45,6 +45,9 @@ maintainer needs. A release takes the `[Unreleased]` section, gives it a version
 
 ### Changed
 
+- A tag row is four numbers instead of two strings: the tags and their sources live in two
+  dictionaries, so the corpus database is 9.1 MB after "Compact" instead of 14.4 MB (a tag row
+  206 → 22 bytes) and the tags, the filter and the search see exactly the same thing [M33.4].
 - The vectors of CLIP and of faces are stored as f16 instead of f32: half the bytes a vector, and
   after "Compact" the corpus database is 47 % smaller (14.4 MB instead of 27.3 MB), because two
   vectors now share the page one used to fill; the tags, the search and the face groups do not move

@@ -2042,3 +2042,39 @@ nothing.
 **Forbids:** casting a vector with a bit shift (“truncate the low 16 bits” — it is not a number then);
 mixing two forms in one store without the `dtype` column; reading a BLOB by a constant instead of by
 the row's `dtype`; a dependency for the conversion while `f16` is a standard type in waiting.
+
+## 0064. A tag row is four numbers and keeps no index (accepted)
+
+The plan for M33 measured the fat: a `tags` row cost **206 B** for a weight and two short strings,
+because the row itself, its primary key and two secondary indexes each repeated the label and the
+source. 643 000 such rows are 133 MiB of a 45 941-file archive.
+
+**Decision.** `tags` holds `(file_id, tag_id, source_id, score)` — four numbers — and the words move
+into two dictionaries, `tag_names(id, tag UNIQUE)` and `tag_sources(id, source UNIQUE)`. An id is
+written on first sight and is never reused or deleted, so the rows and the dictionaries cannot drift;
+`tag_defs.tag_id` (the owner's slug) stays the stable name of a tag through a rename of its label, and
+a renamed label is a new `tag_names` row whose rows the recompute writes anyway. The table is
+`WITHOUT ROWID` with the primary key `(source_id, file_id, tag_id)`: both hot reads — one model's tags
+in file order and one file's tags — are a prefix of it.
+
+**No secondary index, and the plan was wrong about that.** M33.4 asked to keep `idx_tag(tag_id,
+score)` "for the tag filter". On a `WITHOUT ROWID` table an index carries the primary key columns, so
+that index is a second copy of every row: 598 016 B, **19.1 B a row** on the corpus. Nothing filters
+by a tag in SQL — the window loads the tags once and filters in memory — and the one query that was
+faster with it (the visible tags of every model, `db::load_visible_tags`, read by `ocr` and by the
+album export) scans a 690 KB table instead: `ocr --dry-run` measured **33 ms without the index against
+38 ms with it**. The `tags --list` counter keeps its group-by, over the primary key.
+
+**Measured on the corpus DB (2 237 files, 31 262 rows, 14 labels, one source).** The text table and
+its three b-trees 6 447 104 B → the integer table **679 936 B**: **206.2 → 21.75 B a row**, 9.5×, and
+the file after a `VACUUM` 14 356 480 → 9 109 504 B. Every `(file, label, weight, source)` triple is
+byte-identical after the migration (31 262 rows compared), `eval --labels a-phone` keeps 85.4 % /
+97.6 % / 79.7 %, and the migration costs about 18 ms.
+
+**Not doing.** Packing the weight into an integer (`score × 10⁴`) to save four more bytes: the target
+is met, and a quantized weight would be a second scale to reason about in the thresholds. Not doing:
+dropping `tag_hidden`'s text — the owner's record of "I hid this word" is keyed on the word they saw,
+and the table is a dozen rows.
+
+**Forbids:** a label or a source in a `tags` row; deleting an unused `tag_names` row (its id may still
+be referenced by a row of another source); a secondary index on `tags` without a query that needs it.

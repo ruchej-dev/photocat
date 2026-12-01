@@ -1796,3 +1796,154 @@ fn schema_13_rewrites_an_f32_store_once() {
         .unwrap();
     assert_eq!((bytes, dtype.as_str()), (8, DTYPE_F16));
 }
+
+/// M33.4: a tag row is four numbers — the label and the source are ids of two dictionaries, and
+/// the row carries no text at all.
+#[test]
+fn a_tag_row_holds_ids_not_words() {
+    let c = Connection::open_in_memory().unwrap();
+    init(&c).unwrap();
+    insert(&c, &row("/a.jpg", "aa", 1.0)).unwrap();
+    let id = id_of(&c, "/a.jpg");
+    replace_tags(
+        &c,
+        id,
+        "clip:m1",
+        &[("furniture".into(), 0.30), ("food".into(), 0.20)],
+    )
+    .unwrap();
+    let columns: Vec<String> = {
+        let mut st = c.prepare("PRAGMA table_info(tags)").unwrap();
+        st.query_map([], |r| r.get(1))
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap()
+    };
+    assert_eq!(columns, ["file_id", "tag_id", "source_id", "score"]);
+    let (names, sources): (i64, i64) = (
+        c.query_row("SELECT COUNT(*) FROM tag_names", [], |r| r.get(0)).unwrap(),
+        c.query_row("SELECT COUNT(*) FROM tag_sources", [], |r| r.get(0)).unwrap(),
+    );
+    assert_eq!((names, sources), (2, 1), "the dictionaries did not get the words");
+    let furniture: i64 = c
+        .query_row("SELECT id FROM tag_names WHERE tag='furniture'", [], |r| r.get(0))
+        .unwrap();
+    // The second pass rewrites the file's rows with the ids the first one made.
+    replace_tags(&c, id, "clip:m1", &[("furniture".into(), 0.40)]).unwrap();
+    let (rows, kept_id): (i64, i64) = c
+        .query_row("SELECT COUNT(*), MIN(tag_id) FROM tags", [], |r| {
+            Ok((r.get(0)?, r.get(1)?))
+        })
+        .unwrap();
+    assert_eq!((rows, kept_id), (1, furniture), "the id moved between two passes");
+    assert_eq!(load_tags(&c, "clip:m1").unwrap()[&id][0].0, "furniture");
+    assert_eq!(load_visible_tags(&c).unwrap()[&id][0], ("furniture".into(), 0.40));
+    assert_eq!(tag_file_counts(&c, "clip:m1").unwrap()["furniture"], 1);
+    // The label dictionary never loses a word: a second source keeps its own rows and labels.
+    replace_tags(&c, id, "clip:m2", &[("furniture".into(), 0.10)]).unwrap();
+    assert_eq!(
+        c.query_row("SELECT COUNT(*) FROM tag_names", [], |r| r.get::<_, i64>(0))
+            .unwrap(),
+        2,
+        "a known label was written twice"
+    );
+    assert_eq!(tag_file_counts(&c, "clip:m2").unwrap()["furniture"], 1);
+}
+
+/// M33.4: a schema-13 database keeps its tags as two strings. Schema 14 moves them into the
+/// dictionaries once, in one transaction, and the rows keep their weights.
+#[test]
+fn schema_14_moves_the_text_tags_into_ids_once() {
+    let c = Connection::open_in_memory().unwrap();
+    init(&c).unwrap();
+    insert(&c, &row("/a.jpg", "aa", 1.0)).unwrap();
+    let id = id_of(&c, "/a.jpg");
+    // The state of a schema 13 database: a text table and its two indexes.
+    c.execute_batch(
+        "DROP TABLE tags;
+         CREATE TABLE tags(
+            file_id INTEGER NOT NULL, tag TEXT NOT NULL, score REAL, source TEXT,
+            PRIMARY KEY(file_id, tag, source));
+         CREATE INDEX idx_tag ON tags(tag);
+         CREATE INDEX idx_tag_source ON tags(source, file_id);",
+    )
+    .unwrap();
+    c.execute(
+        "INSERT INTO tags(file_id,tag,score,source) VALUES(?1,'пляж',0.31,'clip:m')",
+        [id],
+    )
+    .unwrap();
+    c.pragma_update(None, "user_version", 13).unwrap();
+    init(&c).unwrap();
+    let version: i64 = c.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
+    assert_eq!(version, SCHEMA_VERSION);
+    assert_eq!(load_tags(&c, "clip:m").unwrap()[&id], vec![("пляж".to_string(), 0.31)]);
+    // The indexes the text table carried are gone with it, and no secondary index stands in
+    // their place: on a WITHOUT ROWID table it would be a second copy of every row. The primary
+    // key shows up in `index_list` as `sqlite_autoindex_tags_1` (origin "pk") and is the table.
+    let indexes: Vec<String> = {
+        let mut st = c.prepare("PRAGMA index_list(tags)").unwrap();
+        st.query_map([], |r| Ok((r.get::<_, String>(3)?, r.get::<_, String>(1)?)))
+            .unwrap()
+            .filter_map(|r| match r.unwrap() {
+                (origin, name) if origin == "c" => Some(name),
+                _ => None,
+            })
+            .collect()
+    };
+    assert!(indexes.is_empty(), "an index of the text table survived: {indexes:?}");
+    // The step runs once: a second open keeps the rows as they are.
+    init(&c).unwrap();
+    assert_eq!(load_tags(&c, "clip:m").unwrap()[&id][0].0, "пляж");
+    // A content change still drops the CLIP rows — through the source dictionary now.
+    c.execute("UPDATE files SET sha256='bb' WHERE id=?1", [id]).unwrap();
+    assert!(load_tags(&c, "clip:m").unwrap().is_empty(), "the trigger lost the source");
+    assert_eq!(
+        c.query_row("SELECT COUNT(*) FROM tag_sources", [], |r| r.get::<_, i64>(0))
+            .unwrap(),
+        1,
+        "the dictionary lost a source"
+    );
+}
+
+/// M33.4: the dictionary of `tag_defs` and `tag_names` feed each other — a renamed label keeps the
+/// stable id of its definition and the recompute writes the rows under the new label.
+#[test]
+fn renaming_a_label_keeps_the_definition_id() {
+    let c = Connection::open_in_memory().unwrap();
+    init(&c).unwrap();
+    let mut def = TagDef {
+        model: "m".into(),
+        id: "furniture".into(),
+        label: "мебель".into(),
+        prompts: vec!["a room with furniture".into()],
+        enabled: true,
+        position: 0,
+        min_percentile: 0,
+    };
+    save_tag_def(&c, &def).unwrap();
+    insert(&c, &row("/a.jpg", "aa", 1.0)).unwrap();
+    let id = id_of(&c, "/a.jpg");
+    replace_tags(&c, id, "clip:m", &[(def.label.clone(), 0.3)]).unwrap();
+    let before: i64 = c
+        .query_row("SELECT id FROM tag_names WHERE tag='мебель'", [], |r| r.get(0))
+        .unwrap();
+    def.label = "furniture".into();
+    save_tag_def(&c, &def).unwrap();
+    let defs = load_tag_defs(&c, "m").unwrap();
+    assert_eq!(defs[0].id, "furniture", "the definition lost its stable id");
+    assert_eq!(defs[0].label, "furniture");
+    // The recompute that follows a rename writes the new word; the old id is not reused.
+    replace_tags(&c, id, "clip:m", &[(def.label.clone(), 0.3)]).unwrap();
+    assert_eq!(load_tags(&c, "clip:m").unwrap()[&id][0].0, "furniture");
+    let after: i64 = c
+        .query_row("SELECT id FROM tag_names WHERE tag='furniture'", [], |r| r.get(0))
+        .unwrap();
+    assert_ne!(before, after, "the two words share one id");
+    assert_eq!(
+        c.query_row("SELECT COUNT(*) FROM tag_names", [], |r| r.get::<_, i64>(0))
+            .unwrap(),
+        2,
+        "the old label was deleted from the dictionary"
+    );
+}

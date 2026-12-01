@@ -4104,16 +4104,28 @@ today (48 ms per query on the corpus).
 **Files.** `crates/photocat-data/src/vectors.rs`, `crates/photocat-ml/src/{embed,faces}/**`,
 `docs/DECISIONS.md` (a new ADR), `crates/photocat-data/src/storage.rs`.
 
-**M33.4 — a tag row is four small numbers.**
+**M33.4 — a tag row is four small numbers. ✅ (done 2026-12-01)**
 **Goal.** `tag` and `source` are not repeated 643 000 times.
 **Acceptance criteria.**
-1. `tags(file_id, tag_id, source_id, score)` with `tag_id`/`source_id` from integer dictionaries and
-`WITHOUT ROWID PRIMARY KEY(source_id, file_id, tag_id)`; `idx_tag_source` is dropped (the primary key
-covers it); `idx_tag(tag_id, score)` stays for the tag filter.
-2. `tag_defs` and the dictionary feed each other: a renamed label keeps its `tag_id`.
-3. Measured: bytes per tag row 206 → ≤30, and the 643 000 rows of the 45 941-file archive 133 MiB →
-≤20 MiB.
-**Files.** `crates/photocat-data/src/db/{schema,tags}.rs`, `crates/photocat-ml/src/embed/tags.rs`.
+1. ✅ `tags(file_id, tag_id, source_id, score)` with `tag_id`/`source_id` from the integer
+   dictionaries `tag_names(id, tag UNIQUE)` and `tag_sources(id, source UNIQUE)`, `WITHOUT ROWID
+   PRIMARY KEY(source_id, file_id, tag_id)`; `idx_tag_source` and the old primary key are gone with
+   the text table. **`idx_tag` did not stay**: on a `WITHOUT ROWID` table an index repeats the primary
+   key columns, so it was a second copy of every row (19.1 B a row, 598 KB on the corpus) and no SQL
+   filters by a tag; `ocr --dry-run`, the one pass that reads every visible tag, measured 33 ms
+   without it against 38 ms with it (ADR 0064).
+2. ✅ An id is written on first sight and never reused or deleted, so the rows and the dictionaries
+   cannot drift; `tag_defs.tag_id` (the owner's slug) keeps its meaning through a rename of its label
+   and the recompute writes the rows under the new one — a test covers it.
+3. ✅ Measured on the corpus (31 262 rows): **206.2 → 21.75 B a row** (9.5×), the whole store
+   6 447 104 → 679 936 B, the file after `VACUUM` 14 356 480 → 9 109 504 B; projected at 21.75 B the
+   owner's 643 000 rows take **13.3 MiB** instead of 126.4 MiB. Every `(file, label, weight, source)`
+   triple is identical after the migration and the gate holds (top-1 85.4 %, top-3 97.6 %, confident
+   79.7 %, the same search, the same face list, the same `organize` plan).
+**Files.** `crates/photocat-data/src/db/{schema,tags}.rs` (the DDL, `tag_ids`, the three readers and
+`replace_tags`), `crates/photocat-data/src/db/tests.rs`, `docs/DECISIONS.md` (ADR 0064),
+`docs/ARCHITECTURE.md` § Measurements. The ML crates did not change: they go through
+`db::load_tags`/`db::replace_tags`, whose signatures stay.
 
 **M33.5 — a `files` row stops repeating what can be derived.**
 **Goal.** 366 B per file is more than the file is worth.

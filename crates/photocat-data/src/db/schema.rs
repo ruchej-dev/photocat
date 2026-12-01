@@ -45,7 +45,7 @@ pub fn open(db: &Path) -> Result<Connection> {
 /// The schema version. It changes together with the DDL below: old DBs catch up once.
 /// While the version matches, `open` writes nothing — the DB can be read in parallel
 /// with a long pass (indexing, OCR) without hitting a lock.
-pub(super) const SCHEMA_VERSION: i64 = 13;
+pub(super) const SCHEMA_VERSION: i64 = 14;
 
 pub(super) fn init(c: &Connection) -> Result<()> {
     // `busy_timeout` has to outlast an index batch (M29.1): the writer gives the write lock back at
@@ -92,15 +92,24 @@ fn create_tables(c: &Connection) -> Result<()> {
          CREATE INDEX IF NOT EXISTS idx_sha   ON files(sha256);
          CREATE INDEX IF NOT EXISTS idx_taken ON files(taken_at);
          CREATE INDEX IF NOT EXISTS idx_dhash ON files(dhash);
-         CREATE TABLE IF NOT EXISTS tags(
-            file_id INTEGER NOT NULL,
-            tag     TEXT NOT NULL,
-            score   REAL,
-            source  TEXT,
-            PRIMARY KEY(file_id, tag, source)
+         CREATE TABLE IF NOT EXISTS tag_names(
+            id  INTEGER PRIMARY KEY,
+            tag TEXT NOT NULL UNIQUE
          );
-         CREATE INDEX IF NOT EXISTS idx_tag ON tags(tag);
-         CREATE INDEX IF NOT EXISTS idx_tag_source ON tags(source, file_id);
+         CREATE TABLE IF NOT EXISTS tag_sources(
+            id     INTEGER PRIMARY KEY,
+            source TEXT NOT NULL UNIQUE
+         );
+         CREATE TABLE IF NOT EXISTS tags(
+            file_id   INTEGER NOT NULL,
+            tag_id    INTEGER NOT NULL,
+            source_id INTEGER NOT NULL,
+            score     REAL,
+            PRIMARY KEY(source_id, file_id, tag_id)
+         ) WITHOUT ROWID;
+         -- No secondary index on purpose (M33.4): on a WITHOUT ROWID table an index carries the
+         -- primary key columns, so it would be a second copy of every row, and nothing searches
+         -- by a tag in SQL — the filter runs over the tags the window has loaded.
          CREATE TABLE IF NOT EXISTS tag_hidden(
             file_id INTEGER NOT NULL,
             tag     TEXT NOT NULL,
@@ -302,8 +311,9 @@ fn migrate(c: &Connection, version: i64) -> Result<()> {
     // Schema 7: tags of different models do not mix — the key is (file_id, tag, source).
     // The old table is rebuilt in place and the data is kept; the trigger that resets
     // tags on a sha256 change is recreated, otherwise it would point at the old table
-    // and delete only the legacy `clip` source.
-    if version < 7 {
+    // and delete only the legacy `clip` source. A table made by `create_tables` has no `tag`
+    // column at all, so the step only runs on a database that still carries a text table.
+    if version < 7 && has_column(c, "tags", "tag")? {
         c.execute_batch(
             "BEGIN;
              DROP TRIGGER IF EXISTS invalidate_clip_after_sha_change;
@@ -323,6 +333,21 @@ fn migrate(c: &Connection, version: i64) -> Result<()> {
              COMMIT;",
         )?;
     }
+    // Tags of older versions had no model in the source; they move to the current model id. This
+    // runs before the rebuild of schema 14, while `source` is still a text column — a database that
+    // already has the integer shape has nothing to rewrite.
+    if has_column(c, "tags", "source")? {
+        c.execute(
+            "UPDATE tags SET source='clip:clip-vit-b32-multilingual' WHERE source='clip'",
+            [],
+        )?;
+    }
+    // Schema 14: a tag row is four small numbers (M33.4) — the label and the source live in two
+    // dictionaries and the row keeps their ids. The rebuild happens before the trigger is
+    // recreated below, because that trigger now reads `tag_sources`.
+    if version < 14 {
+        tag_ids(c)?;
+    }
     c.execute_batch(
         "DROP TRIGGER IF EXISTS invalidate_clip_after_sha_change;
          CREATE TRIGGER invalidate_clip_after_sha_change
@@ -330,8 +355,8 @@ fn migrate(c: &Connection, version: i64) -> Result<()> {
          WHEN old.sha256 IS NOT new.sha256
          BEGIN
             DELETE FROM embeddings WHERE file_id = new.id;
-            DELETE FROM tags WHERE file_id = new.id
-               AND (source = 'clip' OR source LIKE 'clip:%');
+            DELETE FROM tags WHERE file_id = new.id AND source_id IN
+               (SELECT id FROM tag_sources WHERE source = 'clip' OR source LIKE 'clip:%');
          END;",
     )?;
     // Schema 8: image previews follow the EXIF orientation (M22). Old previews of
@@ -379,11 +404,6 @@ fn migrate(c: &Connection, version: i64) -> Result<()> {
     if version < 13 {
         shrink_vectors(c)?;
     }
-    // Tags of older versions had no model in the source; they move to the current model id.
-    c.execute(
-        "UPDATE tags SET source='clip:clip-vit-b32-multilingual' WHERE source='clip'",
-        [],
-    )?;
     Ok(())
 }
 
@@ -511,22 +531,23 @@ fn finish_compaction(
 }
 
 fn ensure_column(c: &Connection, table: &str, column: &str, decl: &str) -> Result<()> {
-    let exists = {
-        let mut st = c.prepare(&format!("PRAGMA table_info({table})"))?;
-        let mut names = st.query_map([], |r| r.get::<_, String>(1))?;
-        let mut found = false;
-        for n in names.by_ref() {
-            if n? == column {
-                found = true;
-                break;
-            }
-        }
-        found
-    };
-    if !exists {
+    if !has_column(c, table, column)? {
         c.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN {column} {decl}"))?;
     }
     Ok(())
+}
+
+/// Whether a table already carries a column. `ensure_column` adds one, and the rebuild of schema 14
+/// asks it whether the table is still the text one.
+fn has_column(c: &Connection, table: &str, column: &str) -> Result<bool> {
+    let mut st = c.prepare(&format!("PRAGMA table_info({table})"))?;
+    let mut names = st.query_map([], |r| r.get::<_, String>(1))?;
+    for n in names.by_ref() {
+        if n? == column {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// Strip Windows' verbatim prefix from every stored path once (M36.1). The archive keeps its
@@ -588,5 +609,41 @@ fn shrink_vector_column(c: &Connection, table: &str, column: &str) -> Result<()>
         }
         last = last_id;
     }
+    Ok(())
+}
+
+/// Schema 14: the label and the source of a tag move into two integer dictionaries, so a row is
+/// four numbers instead of two strings (M33.4). Both dictionaries keep the value a row ever had:
+/// ids are never reused and never removed, so the `tags` rows and the dictionary cannot drift.
+/// The whole rebuild is one transaction — an interrupted upgrade leaves the text table as it was.
+fn tag_ids(c: &Connection) -> Result<()> {
+    if !has_column(c, "tags", "tag")? {
+        // Made by `create_tables`: already the integer shape, and empty.
+        return Ok(());
+    }
+    let tx = c.unchecked_transaction()?;
+    // The trigger names the old `source` column; it is recreated below, after the swap.
+    tx.execute_batch("DROP TRIGGER IF EXISTS invalidate_clip_after_sha_change;")?;
+    tx.execute_batch(
+        "INSERT OR IGNORE INTO tag_names(tag) SELECT DISTINCT tag FROM tags;
+         INSERT OR IGNORE INTO tag_sources(source) SELECT DISTINCT COALESCE(source,'') FROM tags;",
+    )?;
+    tx.execute_batch(
+        "CREATE TABLE tags_ids(
+            file_id   INTEGER NOT NULL,
+            tag_id    INTEGER NOT NULL,
+            source_id INTEGER NOT NULL,
+            score     REAL,
+            PRIMARY KEY(source_id, file_id, tag_id)
+         ) WITHOUT ROWID;
+         INSERT INTO tags_ids(file_id,tag_id,source_id,score)
+            SELECT t.file_id, n.id, s.id, t.score
+            FROM tags t
+            JOIN tag_names n ON n.tag = t.tag
+            JOIN tag_sources s ON s.source = COALESCE(t.source,'');
+         DROP TABLE tags;
+         ALTER TABLE tags_ids RENAME TO tags;",
+    )?;
+    tx.commit()?;
     Ok(())
 }
