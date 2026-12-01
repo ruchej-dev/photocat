@@ -17,6 +17,9 @@ maintainer needs. A release takes the `[Unreleased]` section, gives it a version
 
 ### Added
 
+- `stats --tables` shows where the bytes of the database file lie: every table and index with its
+  pages, its bytes and its share of the file, plus the page size and the auto-vacuum mode, so the
+  split is read without `sqlite3` [M33.6].
 - The size and the quality of a preview are settings: the long side is "Auto" (320 px × the screen
   scale), 256, 320, 480 or 640 px and the quality 60–90; "Settings → Storage" shows both with an
   estimate of the cache this profile would take for the index, measured on twenty photos, and
@@ -45,6 +48,10 @@ maintainer needs. A release takes the `[Unreleased]` section, gives it a version
 
 ### Changed
 
+- A new database is built with 8 KiB pages and incremental auto-vacuum, and “Compact” in
+  “Settings → Storage” converts an older file once — it says so next to the size — while a file that
+  already has the layout only gives its free pages back, without a rebuild: the corpus database went
+  from 30.8 MB to 7.9 MB, and the same rows take 8.3 % less room [M33.6].
 - A file row stores the hash as 32 bytes instead of a 64-character string, the kind and the date
   source as one-byte codes and the camera as a dictionary id, and the preview path is derived from
   the hash and the profile: the four derived tables keep no copy of the hash and the corpus database

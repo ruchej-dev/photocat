@@ -227,6 +227,8 @@ fn every_report_string_is_in_the_table() {
         ("cli/tags.rs", include_str!("../../../photocat-cli/src/tags.rs")),
         ("db/mod.rs", include_str!("../../../photocat-data/src/db/mod.rs")),
         ("db/schema.rs", include_str!("../../../photocat-data/src/db/schema.rs")),
+        ("db/space.rs", include_str!("../../../photocat-data/src/db/space.rs")),
+        ("db/tables.rs", include_str!("../../../photocat-data/src/db/tables.rs")),
         (
             "db/settings/mod.rs",
             include_str!("../../../photocat-data/src/db/settings/mod.rs"),

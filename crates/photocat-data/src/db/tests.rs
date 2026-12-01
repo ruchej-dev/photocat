@@ -1556,6 +1556,172 @@ fn a_vacuum_gives_the_free_pages_back_and_keeps_every_row() {
     assert_eq!(again.before, again.after, "a second vacuum is not a no-op");
 }
 
+/// A scratch database for one test: the name carries the thread and the moment, so two runs of
+/// the suite never share a file.
+fn scratch_db(tag: &str) -> PathBuf {
+    std::env::temp_dir().join(format!(
+        "photocat-{tag}-{}-{:?}-{:?}.db",
+        std::process::id(),
+        std::thread::current().id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0)
+    ))
+}
+
+/// M33.6: a file created now is laid out for the rows it holds — 8 KiB pages and incremental
+/// auto-vacuum — and reads as the current layout, so nothing offers a rebuild.
+#[test]
+fn a_new_database_is_built_with_eight_kib_pages() {
+    let path = scratch_db("layout-new");
+    let c = open(&path).unwrap();
+    let page: i64 = c.query_row("PRAGMA page_size", [], |r| r.get(0)).unwrap();
+    let auto: i64 = c.query_row("PRAGMA auto_vacuum", [], |r| r.get(0)).unwrap();
+    assert_eq!(page, PAGE_SIZE, "a new file is not laid out on 8 KiB pages");
+    assert_eq!(auto, AUTO_VACUUM, "a new file does not free pages by itself");
+    drop(c);
+    let space = db_space(&path).unwrap();
+    assert_eq!(space.page_size, PAGE_SIZE);
+    assert_eq!(space.auto_vacuum, AUTO_VACUUM);
+    assert!(space.layout_current(), "{space:?}");
+    assert!(!space.layout_stale(), "{space:?}");
+    assert!(
+        !space.worth_rebuilding(),
+        "an empty new file has nothing to rebuild: {space:?}"
+    );
+}
+
+/// M33.6: a file made before the milestone keeps its 4 KiB pages when it is opened — the schema is
+/// never rebuilt behind the owner's back — and the offered `vacuum` converts it once, keeping
+/// every row.
+#[test]
+fn an_older_file_keeps_its_layout_until_the_rebuild() {
+    let path = scratch_db("layout-old");
+    {
+        let c = Connection::open(&path).unwrap();
+        c.execute_batch(
+            "PRAGMA page_size=4096;
+             PRAGMA journal_mode=WAL;
+             CREATE TABLE files(
+                id   INTEGER PRIMARY KEY,
+                path TEXT NOT NULL UNIQUE,
+                size INTEGER NOT NULL
+             );",
+        )
+        .unwrap();
+        for i in 0..200i64 {
+            c.execute(
+                "INSERT INTO files(path,size) VALUES(?1,?2)",
+                params![format!("/archive/{i}.jpg"), i * 1000],
+            )
+            .unwrap();
+        }
+        c.pragma_update(None, "user_version", SCHEMA_VERSION).unwrap();
+        c.execute_batch("PRAGMA wal_checkpoint(TRUNCATE)").unwrap();
+    }
+    let before = db_space(&path).unwrap();
+    assert_eq!(before.page_size, 4096, "the fixture is not a 4 KiB file");
+    assert!(before.layout_stale(), "an old file is not seen as stale");
+    assert!(
+        before.worth_rebuilding(),
+        "a stale layout is a reason to rebuild: {before:?}"
+    );
+    // Opening the file runs the schema path and must leave the page size alone.
+    {
+        let c = open(&path).unwrap();
+        let page: i64 = c.query_row("PRAGMA page_size", [], |r| r.get(0)).unwrap();
+        assert_eq!(page, 4096, "an open rebuilt the file behind the owner's back");
+    }
+    let compaction = vacuum(&path).unwrap();
+    assert!(compaction.rebuilt, "an older layout is not converted by a trim");
+    assert_eq!(compaction.before.page_size, 4096);
+    assert_eq!(compaction.after.page_size, PAGE_SIZE);
+    assert_eq!(compaction.after.auto_vacuum, AUTO_VACUUM);
+    assert!(compaction.after.layout_current(), "{compaction:?}");
+    let c = open(&path).unwrap();
+    let kept: i64 = c
+        .query_row("SELECT COUNT(*) FROM files", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(kept, 200, "the rebuild lost rows");
+}
+
+/// M33.6: a file that already has the layout gives its free pages back without being written
+/// again — the one job `auto_vacuum=INCREMENTAL` makes cheap — and the rows stay.
+#[test]
+fn a_current_layout_is_trimmed_without_a_rebuild() {
+    let path = scratch_db("trim");
+    {
+        let c = open(&path).unwrap();
+        c.execute_batch("CREATE TABLE junk(id INTEGER PRIMARY KEY, data BLOB)")
+            .unwrap();
+        for i in 0..64u8 {
+            c.execute(
+                "INSERT INTO junk(id, data) VALUES (?1, ?2)",
+                params![i as i64, vec![i; 64 * 1024]],
+            )
+            .unwrap();
+        }
+        c.execute("DELETE FROM junk WHERE id % 2 = 0", []).unwrap();
+        c.execute_batch("PRAGMA wal_checkpoint(TRUNCATE)").unwrap();
+    }
+    let before = db_space(&path).unwrap();
+    assert_eq!(before.page_size, PAGE_SIZE);
+    assert!(before.auto_vacuum == AUTO_VACUUM);
+    assert!(before.worth_compacting(), "nothing to reclaim: {before:?}");
+    let compaction = vacuum(&path).unwrap();
+    assert!(
+        !compaction.rebuilt,
+        "a current layout was rebuilt instead of trimmed"
+    );
+    assert_eq!(compaction.after.page_size, PAGE_SIZE);
+    assert_eq!(compaction.after.free_bytes, 0, "{compaction:?}");
+    assert!(
+        compaction.after.file_bytes < before.file_bytes,
+        "the trim gave nothing back: {} → {}",
+        before.file_bytes,
+        compaction.after.file_bytes
+    );
+    let c = open(&path).unwrap();
+    let kept: i64 = c
+        .query_row("SELECT COUNT(*) FROM junk", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(kept, 32, "the trim lost rows");
+}
+
+/// M33.6: `stats --tables` names every b-tree of the file — a table and each of its indexes —
+/// with its pages and its bytes, so the split is read without `sqlite3`.
+#[test]
+fn the_table_split_names_every_b_tree() {
+    let path = scratch_db("tables");
+    {
+        let c = open(&path).unwrap();
+        for i in 0..50 {
+            insert(&c, &row(&format!("/archive/{i}.jpg"), &format!("{i:064x}"), 1.0)).unwrap();
+        }
+    }
+    let text = tables_text(Lang::En, &path).unwrap();
+    assert!(text.contains("files"), "no `files` row: {text}");
+    assert!(text.contains("idx_sha"), "no `idx_sha` row: {text}");
+    assert!(
+        text.contains("page 8192 B"),
+        "the page size is not named: {text}"
+    );
+    assert!(
+        text.contains("incremental"),
+        "the auto-vacuum is not named: {text}"
+    );
+    let rows = table_sizes(&open(&path).unwrap()).unwrap();
+    assert!(
+        rows.windows(2).all(|w| w[0].bytes >= w[1].bytes),
+        "the rows are not ordered by size: {rows:?}"
+    );
+    assert!(
+        rows.iter().any(|r| r.name == "files" && r.pages > 0),
+        "the table took no page: {rows:?}"
+    );
+}
+
 /// The M26.8 measurement on a copy of the real database:
 /// `PHOTOCAT_BENCH_DB=<copy> cargo test --release -- --ignored a_real_database_gives_its_free_pages_back --nocapture`.
 #[test]
@@ -1574,11 +1740,16 @@ fn a_real_database_gives_its_free_pages_back() {
         .query_row("SELECT COUNT(*) FROM files", [], |r| r.get(0))
         .unwrap();
     println!(
-        "vacuum: {} → {} (free {} → {}), {files} files, {elapsed:.3} s",
+        "vacuum: {} → {} (free {} → {}), layout {} B/{} → {} B/{}, rebuilt {}, {files} files, {elapsed:.3} s",
         human(compaction.before.file_bytes as i64),
         human(compaction.after.file_bytes as i64),
         human(compaction.before.free_bytes as i64),
         human(compaction.after.free_bytes as i64),
+        compaction.before.page_size,
+        compaction.before.auto_vacuum,
+        compaction.after.page_size,
+        compaction.after.auto_vacuum,
+        compaction.rebuilt,
     );
     assert_eq!(compaction.after.free_bytes, 0);
     assert!(files > 100, "{files} files — that is not the corpus");

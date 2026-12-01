@@ -47,6 +47,8 @@ fn busy_app(name: &str) -> App {
     app.db_space = Some(db::DbSpace {
         file_bytes: 20 * 1024 * 1024,
         free_bytes: 4 * 1024 * 1024,
+        page_size: db::PAGE_SIZE,
+        auto_vacuum: db::AUTO_VACUUM,
     });
     app
 }

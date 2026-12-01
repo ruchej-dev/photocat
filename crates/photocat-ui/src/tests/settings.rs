@@ -266,10 +266,12 @@ fn the_storage_pane_measures_when_it_opens_and_forgets_at_the_end_of_a_pass() {
     let after = db::DbSpace {
         file_bytes: space.file_bytes + 4096,
         free_bytes: 0,
+        ..space
     };
     tx.send(Ok(db::Compaction {
         before: space,
         after,
+        rebuilt: false,
     }))
     .unwrap();
     app.pump_passes(&ctx);
@@ -354,6 +356,85 @@ fn the_storage_pane_offers_the_compaction_with_its_facts() {
         !space.worth_compacting(),
         "the compaction is still offered after the pass: {space:?}"
     );
+}
+
+/// M33.6: a file built before the milestone names the layout it keeps, the pane offers the
+/// rebuild while the layout is older than the new one, and the pass converts it once and for all.
+#[test]
+fn an_older_database_offers_the_rebuild_once() {
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let path = std::env::temp_dir().join(format!(
+        "photocat-layout-pane-{}-{stamp}.db",
+        std::process::id()
+    ));
+    {
+        let c = db::open(&path).unwrap();
+        c.execute_batch("CREATE TABLE junk(id INTEGER PRIMARY KEY, data BLOB)")
+            .unwrap();
+        c.execute(
+            "INSERT INTO junk(id, data) VALUES (1, ?1)",
+            rusqlite::params![vec![7u8; 64 * 1024]],
+        )
+        .unwrap();
+    }
+    // A file the way 0.1.0 built it: 4 KiB pages and no auto-vacuum.
+    {
+        let c = rusqlite::Connection::open(&path).unwrap();
+        c.execute_batch(
+            "PRAGMA journal_mode=DELETE;
+             PRAGMA auto_vacuum=NONE;
+             PRAGMA page_size=4096;
+             VACUUM;
+             PRAGMA journal_mode=WAL;",
+        )
+        .unwrap();
+    }
+    let mut app = App::new(path.clone());
+    app.settings.lang = i18n::Lang::En;
+    app.db_space = None;
+    let ctx = egui::Context::default();
+    let texts = settings_frame(&mut app, &ctx, SettingsTab::Storage);
+    let space = app.db_space.expect("the pane read the file's facts");
+    assert_eq!(space.page_size, 4096, "the fixture is not an old file");
+    assert!(space.layout_stale(), "an old layout is not seen as stale");
+    assert!(
+        space.worth_rebuilding(),
+        "the pane would not offer the rebuild: {space:?}"
+    );
+    assert!(
+        texts
+            .iter()
+            .any(|t| t.contains("4.0 KiB pages") && t.contains("none")),
+        "the pane does not name the layout it keeps: {texts:?}"
+    );
+
+    // The offered rebuild converts the file, keeps the rows and leaves nothing to offer.
+    db::vacuum(&path).unwrap();
+    app.db_space = None;
+    let texts = settings_frame(&mut app, &ctx, SettingsTab::Storage);
+    let space = app.db_space.expect("the pane read the file's facts again");
+    assert!(
+        space.layout_current(),
+        "the rebuild did not convert the file: {space:?}"
+    );
+    assert!(
+        !space.worth_rebuilding(),
+        "the rebuild is still offered after the pass: {space:?}"
+    );
+    assert!(
+        texts
+            .iter()
+            .any(|t| t.contains("8.0 KiB pages") && t.contains("incremental")),
+        "the pane does not name the new layout: {texts:?}"
+    );
+    let c = db::open(&path).unwrap();
+    let kept: i64 = c
+        .query_row("SELECT COUNT(*) FROM junk", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(kept, 1, "the rebuild lost the rows");
 }
 
 /// M22.8: the section list of the settings dialog is a caps line over the sections, each with

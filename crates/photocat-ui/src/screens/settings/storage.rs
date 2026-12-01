@@ -68,7 +68,7 @@ impl App {
                 t(lang, "Compact the database?").to_string(),
                 t(
                     lang,
-                    "The file is rebuilt in place: the free pages that deleted rows left go back to the filesystem. The archive, the previews, the faces and the models are untouched. The app does not read the database while it runs, the pass cannot be stopped once started, and it needs free disk space of about the file's size. It takes seconds for tens of megabytes.",
+                    "The file is rebuilt in place — or, when it already has the 8 KiB page layout, only trimmed: the free pages that deleted rows left go back to the filesystem, and an older layout is converted to 8 KiB pages with incremental auto-vacuum (M33.6). The archive, the previews, the faces and the models are untouched. The app does not read the database while it runs, the pass cannot be stopped once started, and a rebuild needs free disk space of about the file's size. It takes seconds for tens of megabytes.",
                 )
                 .to_string(),
                 t(lang, "Compact the database").to_string(),
@@ -285,6 +285,23 @@ impl App {
             )
         };
         stat_row(ui, t(lang, "Database file:"), &facts);
+        // The page layout is a property of the file, not of the schema (M33.6): it is shown next
+        // to the size it explains, and an older layout is the one reason a rebuild is offered
+        // while there is nothing to reclaim.
+        if space.file_bytes > 0 {
+            stat_row(
+                ui,
+                t(lang, "Layout:"),
+                &i18n::fill(
+                    lang,
+                    "{} pages, auto-vacuum {}",
+                    &[
+                        db::human_in(lang, space.page_size),
+                        t(lang, auto_vacuum_name(space.auto_vacuum)).to_string(),
+                    ],
+                ),
+            );
+        }
         // M31.2: the numbers above say how much room there is; the reports say what every pass
         // did to the file. The window opens over the grid — one dialog at a time.
         ui.add_space(6.0);
@@ -311,8 +328,15 @@ impl App {
         // rebuilt underneath it (M29.4): the button is disabled and says which pass and how much is
         // left. The ordinary hint stays for the other reason — nothing to reclaim (M26.8).
         let busy = self.busy_reason(BusyAction::Compact);
-        let can_compact = space.worth_compacting() && self.compact_rx.is_none() && busy.is_none();
-        let hint = if can_compact {
+        let can_compact = space.worth_rebuilding() && self.compact_rx.is_none() && busy.is_none();
+        let hint = if can_compact && space.layout_stale() {
+            // M33.6: the file keeps the page size it was built with, and only a rebuild changes
+            // it. This is the one-time offer the migration ends with.
+            t(
+                lang,
+                "the file keeps the page size it was built with: “Compact” rebuilds it with 8 KiB pages and incremental auto-vacuum, and gives back the free pages that deleted rows left; the archive, the previews, the faces and the models are untouched",
+            )
+        } else if can_compact {
             t(
                 lang,
                 "rebuild the file in place: the free pages that deleted rows left go back to the filesystem; the archive, the previews, the faces and the models are untouched. Free pages are left by “Remove from the index”, a reset of the index, tags and faces wiped after a file changed and deleted album rows",
@@ -499,5 +523,14 @@ impl App {
             .size(11.0)
             .color(dim(ui)),
         );
+    }
+}
+
+/// The name of `PRAGMA auto_vacuum`'s three values (M33.6), translated where it is shown.
+fn auto_vacuum_name(value: i64) -> &'static str {
+    match value {
+        1 => "full",
+        2 => "incremental",
+        _ => "none",
     }
 }

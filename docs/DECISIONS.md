@@ -2128,3 +2128,50 @@ removes. Not doing: a `kinds` dictionary — three codes are cheaper than a join
 `files.camera`; a hash column in a derived table; a stored preview path (the only exception is
 `faces.thumb`, a crop whose key is not the file's own preview); reading a preview without asking the
 disk whether it is there.
+
+## 0066. A new file is laid out for the rows it holds, and an old one is converted on request (accepted)
+
+M33.5 left the corpus database at 8 658 944 B with rows that are now numbers and bytes: a file row
+218 B, a tag row 22 B, a vector 1 024 B. The file was still the one SQLite creates by default — 4 KiB
+pages — and every deleted row waited for a `VACUUM` of the whole file before its page came back.
+
+**Decision.**
+
+- A database created from now on is built with `PRAGMA page_size = 8192` and
+  `PRAGMA auto_vacuum = INCREMENTAL`, set in `schema::init` **before** the journal switch, the only
+  moment both pragmas can be chosen. A file row or a vector row is small enough that the b-tree
+  bookkeeping of a 4 KiB page takes a visible share of it; at 8 KiB a vector row packs 7 to a page
+  instead of 3.
+- **An existing file keeps the page size it was built with.** SQLite ignores a new page size on a
+  non-empty database, and the schema step never rebuilds a file behind the owner's back. Its layout
+  is reported (`DbSpace { page_size, auto_vacuum }`) and “Compact” in “Settings → Storage” is offered
+  while it is older than the new one — one offer, gone after the press.
+- **The compaction converts an older layout and otherwise only trims.** A stale layout needs a
+  `VACUUM` (the page size changes only through a rebuild, and the journal must be a rollback one:
+  SQLite ignores a new page size while WAL is on). A file that already has the layout shrinks with
+  `PRAGMA incremental_vacuum`, the operation `auto_vacuum = INCREMENTAL` exists for, so the common
+  “I deleted rows, give the space back” case needs no rebuild and no free disk of the file's size.
+  A trim that leaves free pages behind falls back to one `VACUUM`, and `Compaction.rebuilt` says
+  which of the two happened.
+- `stats --tables` (a hidden flag, absent from `--help`) prints `dbstat` per b-tree: every table and
+  every index with its pages, its bytes and its share of the file. `dbstat` is compiled into the
+  bundled SQLite (`SQLITE_ENABLE_DBSTAT_VTAB`), so the owner reads the split without installing
+  `sqlite3`. This is the measurement tool the milestone asked for, and it stays in the binary.
+
+**Measured on the corpus DB (2 237 files, 31 262 tags, 4 731 vectors).** The file as M33.5 left it
+(4 KiB pages, `auto_vacuum = none`, 7 518 pages, **2 163 free** = 8.4 MiB) rebuilt by the offered
+“Compact”: **30 793 728 → 7 938 048 B**, 969 pages of 8 KiB, nothing free, **24–28 ms**. To separate
+the page size from the reclaim: a copy `VACUUM`ed at 4 KiB first (8 658 944 B, 2 114 pages) becomes
+**7 938 048 B, 969 pages — −720 896 B, −8.3 %**; `faces` 3 424 256 → 2 932 736 B and `embeddings`
+3 063 808 → 2 621 440 B (−14.4 % each), `tags` 593 920 → 598 016 B. On a converted copy with 2.2 MiB
+of free pages the trim gave them back in **6 ms** with `rebuilt = false` against **24 ms** for a
+rebuild.
+
+**Not doing.** `auto_vacuum = FULL`: it moves pages at every commit, which makes a pass pay for
+space it may need later. Not doing: converting an existing file silently on `open` — a multi-hundred-
+megabyte rewrite is not an opening. Not doing: a per-table size in the window — the split is a
+measurement, and `stats --tables` says it in text.
+
+**Forbids:** creating a database without the layout pragmas; setting `page_size` or `auto_vacuum` on
+a non-empty file outside the compaction; a `VACUUM` of a file whose layout is already current and
+whose pages are only to be given back (use the trim); a `dbstat` call outside `db::tables`.

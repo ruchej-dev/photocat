@@ -3,7 +3,16 @@
 > From M21 on this file is written in English; the older entries were translated from the Russian
 > original in M21.8 and the numbers were kept. See `plan/I18N.md`.
 
-STATE: done:M33.5 (a file row is numbers and bytes — `sha256` a BLOB of 32, `kind`/`taken_src`
+STATE: done:M33.6 (a new database is laid out for the rows it holds and an old one is converted on
+request: `schema::init` sets `page_size = 8192` and `auto_vacuum = INCREMENTAL` before the first
+table, an existing file keeps its layout, `DbSpace` reports it, and "Settings → Storage" offers
+"Compact" once while it is older — the pass rebuilds a stale layout (journal switched to rollback
+for it, because SQLite ignores a new page size in WAL) and only trims a current one with
+`PRAGMA incremental_vacuum`, `Compaction.rebuilt` saying which; `stats --tables` prints `dbstat` per
+b-tree, hidden from `--help`; on the corpus DB 30 793 728 B with 2 163 free pages of 4 KiB
+→ 7 938 048 B / 969 pages in 24–28 ms, the page size alone 8 658 944 → 7 938 048 B (−8.3 %) with
+`faces`/`embeddings` −14.4 %, and 2.2 MiB of free pages trimmed in 6 ms — ADR 0066) →
+done:M33.5 (a file row is numbers and bytes — `sha256` a BLOB of 32, `kind`/`taken_src`
 one-byte codes, `camera` an id into `cameras`, and the preview path derived from the hash and the
 profile, so `thumb` is gone and `embeddings`/`ocr`/`faces`/`face_scans` keep no copy of the hash; the
 four `invalidate_*_after_sha_change` triggers read `files.sha256`; schema 15 rebuilds `files` in one
@@ -57,6 +66,46 @@ Mint 22+ — because the prebuilt ONNX Runtime needs glibc 2.38 and GCC 13, meas
 binary 69.1 MiB, the `.deb` 18.7 MiB, and `ort` no longer drags OpenSSL into the build; ADR 0053).
 
 ## Where we are
+
+**M33.6 (done) — the file is as big as its rows, and a new file is laid out for them.** The plan
+said the file is not bigger than the rows inside it; the corpus database as M33.5 left it was
+30 793 728 B with **2 163 free pages** of 4 KiB and a `VACUUM`-only way to give them back. Two
+pragmas now live in `schema::init`, before the journal switch — the last moment they can be chosen:
+`page_size = 8192` and `auto_vacuum = INCREMENTAL`. An existing file keeps its page size, because
+SQLite ignores a new one on a non-empty database and a schema step never rewrites a file behind the
+owner's back; `db::DbSpace` carries `page_size` and `auto_vacuum`, and "Settings → Storage" shows
+them as a `Layout:` row and offers "Compact" while they are older than the new ones — the offer is
+gone with the press.
+
+The compaction grew a second face. A stale layout needs a `VACUUM`, and the journal has to leave
+WAL for it — SQLite ignores `page_size` while WAL is on, because the `-wal` file carries the old
+one — and comes back afterwards. A file that already has the layout is only **trimmed**:
+`PRAGMA incremental_vacuum`, the one operation `auto_vacuum = INCREMENTAL` exists for, so the common
+"I deleted rows, give the space back" needs no rebuild and no disk the size of the file. The pragma
+returns one row per page given back, and `execute_batch` steps a statement once, so `space::trim`
+reads the rows to the end — one step gives back exactly one page. A trim that leaves free pages
+falls back to one `VACUUM`, and `Compaction.rebuilt` says which of the two happened. `stats --tables`
+is the measuring tool the milestone asked for: a hidden flag that prints `dbstat` per b-tree — every
+table and index with pages, bytes and share, then the page size, the page count and the vacuum mode —
+and `dbstat` is compiled into the bundled SQLite, so the owner needs no `sqlite3`.
+
+**Measured on the corpus DB (2 237 files, 31 262 tags, 4 731 vectors), release build.** The file as
+M33.5 left it — 4 KiB pages, `auto_vacuum = none`, 7 518 pages, 2 163 free (8.4 MiB) — rebuilt by the
+offered "Compact": **30 793 728 → 7 938 048 B**, 969 pages of 8 KiB, nothing free, in **24 / 28 ms**.
+To separate the page size from the reclaim, a copy was `VACUUM`ed at 4 KiB first: **8 658 944 →
+7 938 048 B** (2 114 → 969 pages, **−720 896 B, −8.3 %**), with `faces` 3 424 256 → 2 932 736 B and
+`embeddings` 3 063 808 → 2 621 440 B (**−14.4 %** each: 7 rows of 1 KiB to a page instead of 3),
+`files` 487 424 → 491 520, `tags` 593 920 → 598 016, `idx_sha` 94 208 → 98 304 B. A converted copy
+with a contiguous block of rows deleted (7 938 048 B, **2.2 MiB free**) was trimmed in **6 ms** to
+**5 595 136 B** with `rebuilt = false`, against 24 ms for a rebuild of the same rows. The rebuilt
+copy answers `stats` identically line for line, `dupes --max-dist 6` the same **99 groups**,
+`organize` the same plan, `faces --list` the same 637 lines, `ocr --dry-run` 361 candidates and
+`search "торт"` the same files at 8 ms against 10. Tests: +4 in `db/tests.rs` — a new file is 8 KiB
+with incremental auto-vacuum, an older file keeps 4 KiB on `open` and converts on `vacuum` with
+every row kept, a current layout is trimmed with `rebuilt = false`, the `dbstat` split names a table
+and its indexes — and +1 in the window: the storage pane names the layout it keeps and the one it
+gets. `cargo test` **464 passed, 0 failed, 25 ignored**, clippy clean, `source_language` 3,
+`check.sh` 47 checks / 0 violations, `rust-analyzer diagnostics .` 0 errors. ADR 0066.
 
 **M33.5 (done) — a file row is numbers and bytes, and the preview is derived.** The plan said 366 B
 a row is more than the file is worth, and the measurement agreed: on the corpus `files` was 819 200 B

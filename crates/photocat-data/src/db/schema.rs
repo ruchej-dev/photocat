@@ -4,7 +4,7 @@
 //! (M27.3): a table is found by its subject, the way it is created is found in this file.
 
 use anyhow::{Context, Result};
-use rusqlite::{Connection, OpenFlags};
+use rusqlite::Connection;
 use std::path::{Path, PathBuf};
 
 use super::vectors::DTYPE_F32;
@@ -51,10 +51,22 @@ pub(super) fn init(c: &Connection) -> Result<()> {
     // `busy_timeout` has to outlast an index batch (M29.1): the writer gives the write lock back at
     // most every 2 s, and a connection that arrives at the start of a batch waits that interval
     // plus the commit itself. 2 s was exactly the interval, so the wait was refused at the edge.
+    // It comes first, because everything below reads or writes the file.
+    c.execute_batch("PRAGMA busy_timeout=5000;")?;
+    // A new file is laid out for the rows it will hold (M33.6): 8 KiB pages and incremental
+    // auto-vacuum. Both pragmas only apply before the first table exists, and the journal switch
+    // below already writes the header, so they run first. An existing file keeps the page size it
+    // was built with — changing it is a rebuild, offered once in “Settings → Storage”.
+    if is_empty(c)? {
+        c.execute_batch(&format!(
+            "PRAGMA page_size={};\nPRAGMA auto_vacuum={};",
+            super::space::PAGE_SIZE,
+            super::space::AUTO_VACUUM
+        ))?;
+    }
     c.execute_batch(
         "PRAGMA journal_mode=WAL;
-         PRAGMA synchronous=NORMAL;
-         PRAGMA busy_timeout=5000;",
+         PRAGMA synchronous=NORMAL;",
     )?;
     let version: i64 = c.query_row("PRAGMA user_version", [], |r| r.get(0))?;
     if version >= SCHEMA_VERSION {
@@ -64,6 +76,13 @@ pub(super) fn init(c: &Connection) -> Result<()> {
     migrate(c, version)?;
     c.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     Ok(())
+}
+
+/// Whether the file holds no table at all — the one moment the page size and the auto-vacuum can
+/// still be chosen (M33.6).
+fn is_empty(c: &Connection) -> Result<bool> {
+    let n: i64 = c.query_row("SELECT count(*) FROM sqlite_master", [], |r| r.get(0))?;
+    Ok(n == 0)
 }
 
 /// The tables and indexes of a fresh database (M27.3): `init` only decides when to run them.
@@ -476,129 +495,6 @@ fn drop_duplicate_shas(c: &Connection) -> Result<()> {
         }
     }
     Ok(())
-}
-
-/// The size of the database file and the pages inside it that no row uses (M26.8). `VACUUM`
-/// gives those pages back to the filesystem; `worth_compacting` is the honest "anything to
-/// reclaim" test — under 1 MiB or under 5 % of the file it is not worth a rebuild.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct DbSpace {
-    pub file_bytes: u64,
-    pub free_bytes: u64,
-}
-
-impl DbSpace {
-    pub fn worth_compacting(&self) -> bool {
-        const MIN_FREE_BYTES: u64 = 1024 * 1024;
-        self.free_bytes >= MIN_FREE_BYTES && self.free_bytes * 20 >= self.file_bytes
-    }
-}
-
-/// What a compaction did: the file before and after. A call with nothing to reclaim reports the
-/// same numbers twice and touches nothing.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct Compaction {
-    pub before: DbSpace,
-    pub after: DbSpace,
-}
-
-/// Read the file's size and `freelist_count × page_size` without writing anything. A missing file
-/// is an empty database rather than an error: the window asks before the first index.
-pub fn db_space(path: &Path) -> Result<DbSpace> {
-    if !path.exists() {
-        return Ok(DbSpace::default());
-    }
-    let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)
-        .with_context(|| format!("cannot read the DB {}", path.display()))?;
-    let free_pages: i64 = conn.query_row("PRAGMA freelist_count", [], |r| r.get(0))?;
-    let page_size: i64 = conn.query_row("PRAGMA page_size", [], |r| r.get(0))?;
-    Ok(DbSpace {
-        file_bytes: std::fs::metadata(path).map(|m| m.len()).unwrap_or(0),
-        free_bytes: free_pages.max(0) as u64 * page_size.max(0) as u64,
-    })
-}
-
-/// Rebuild the database in place (M26.8): `VACUUM` writes a fresh file and moves every row in,
-/// so the free pages leave the disk. The archive, the previews, the faces and the models are not
-/// touched. It cannot be stopped once started; a second call with nothing to reclaim is a no-op.
-pub fn vacuum(path: &Path) -> Result<Compaction> {
-    let t0 = std::time::Instant::now();
-    // Measured before the row is written: the caller's “is it worth it” answer is about the file
-    // it saw, not about the row this pass adds.
-    let before = db_space(path)?;
-    let lang = if path.exists() {
-        super::schema::open(path)
-            .map(|c| super::settings::load_settings(&c).lang)
-            .unwrap_or_default()
-    } else {
-        photocat_core::i18n::Lang::default()
-    };
-    let run = if path.exists() {
-        super::runs::Run::start(
-            path,
-            super::runs::Start {
-                kind: "compact",
-                root: Some(&path.to_string_lossy()),
-                media: None,
-                threads: 1,
-                lang,
-            },
-        )
-        .ok()
-    } else {
-        None
-    };
-    if before.free_bytes == 0 || !path.exists() {
-        finish_compaction(run, before, before, t0, lang);
-        return Ok(Compaction {
-            before,
-            after: before,
-        });
-    }
-    let conn = Connection::open(path)
-        .with_context(|| format!("cannot open the DB {}", path.display()))?;
-    // The window is told not to read while the pass runs; a CLI or another window may still hold
-    // a reader, so the pass waits for it instead of failing at once.
-    conn.busy_timeout(std::time::Duration::from_secs(30))?;
-    conn.execute_batch("VACUUM; PRAGMA wal_checkpoint(TRUNCATE);")?;
-    drop(conn);
-    let after = db_space(path)?;
-    finish_compaction(run, before, after, t0, lang);
-    Ok(Compaction { before, after })
-}
-
-/// The row the `compact` pass leaves (M31.1): the pages it gave back and the file's two sizes.
-fn finish_compaction(
-    run: Option<super::runs::Run>,
-    before: DbSpace,
-    after: DbSpace,
-    t0: std::time::Instant,
-    lang: photocat_core::i18n::Lang,
-) {
-    let Some(run) = run else {
-        return;
-    };
-    let seconds = t0.elapsed().as_secs_f64();
-    let reclaimed = before.free_bytes.saturating_sub(after.free_bytes);
-    let end = super::runs::End {
-        total: 1,
-        done: 1,
-        bytes: reclaimed as i64,
-        seconds,
-        phases: vec![("total", seconds)],
-        detail: photocat_core::i18n::fill(
-            lang,
-            "database compacted: {} → {}, {} given back, {} s",
-            &[
-                super::human_in(lang, before.file_bytes as i64),
-                super::human_in(lang, after.file_bytes as i64),
-                super::human_in(lang, reclaimed as i64),
-                format!("{seconds:.3}"),
-            ],
-        ),
-        ..super::runs::End::default()
-    };
-    let _ = run.finish(end);
 }
 
 fn ensure_column(c: &Connection, table: &str, column: &str, decl: &str) -> Result<()> {

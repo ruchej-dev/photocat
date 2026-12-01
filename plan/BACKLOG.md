@@ -4147,15 +4147,31 @@ pass 0.5 s, 2 229 skipped). ADR 0065.
 `crates/photocat-engine/src/**`, `crates/photocat-ml/src/embed/tags.rs`,
 `crates/photocat-data/src/storage.rs`.
 
-**M33.6 — a page size that fits the rows, and a vacuum after the migration.**
+**M33.6 — a page size that fits the rows, and a vacuum after the migration. ✅ (done 2026-12-01)**
 **Goal.** The file is not bigger than the rows inside it.
 **Acceptance criteria.**
-1. New databases are created with `page_size = 8192` and `auto_vacuum = incremental`; an existing
-file keeps its page size (changing it needs a `VACUUM`, offered once with a confirmation).
-2. After the M33 migration the app offers “Compact” once and the result is measured.
-3. `dbstat` per table is printed by a hidden command (`stats --tables`) so the owner can see the
-split without `sqlite3`.
-**Files.** `crates/photocat-data/src/db/schema.rs`, `crates/photocat-cli/src/stats.rs`.
+1. ✅ New databases are created with `page_size = 8192` and `auto_vacuum = incremental`
+   (`schema::init`, before the journal switch — the only moment both pragmas can be chosen); an
+   existing file keeps its page size (SQLite ignores a new one on a non-empty database) and its
+   layout is reported by `DbSpace { page_size, auto_vacuum }`.
+2. ✅ After the M33 migration `Settings → Storage` offers “Compact” while the layout is older than
+   the new one and names it (“Layout: 4.0 KiB pages, auto-vacuum none”); the offer disappears with
+   the press. The pass rebuilds such a file with the new layout, and a file that already has the
+   layout is only trimmed (`PRAGMA incremental_vacuum`) — `Compaction.rebuilt` says which.
+3. ✅ `stats --tables` (hidden: absent from `--help`) prints `dbstat` per b-tree — every table and
+   index with its pages, bytes and share of the file — plus the page size, the page count and the
+   auto-vacuum mode. `dbstat` is compiled into the bundled SQLite.
+**Done.** The measurement on the corpus DB as M33.5 left it (30 793 728 B, 4 KiB pages,
+`auto_vacuum = none`, 7 518 pages with 2 163 free): the offered Compact took it to **7 938 048 B**
+(969 pages of 8 KiB, nothing free) in **24–28 ms**. The page size alone, separated by `VACUUM`ing a
+copy at 4 KiB first: **8 658 944 → 7 938 048 B, −8.3 %** (2 114 → 969 pages), with `faces` and
+`embeddings` **−14.4 %** each (7 rows of 1 KiB to a page instead of 3). The trim gave 2.2 MiB of
+free pages back in **6 ms** with `rebuilt = false` against 24 ms for a rebuild. The rebuilt copy
+answers `stats` identically, `dupes` the same 99 groups, `organize` the same plan, `faces --list`
+the same 637 lines, `ocr --dry-run` 361 candidates and `search` the same files. ADR 0066.
+**Files.** `crates/photocat-data/src/db/{schema,space,tables}.rs`,
+`crates/photocat-cli/src/stats.rs`, `crates/photocat-ui/src/screens/settings/storage.rs`,
+`docs/DECISIONS.md` (ADR 0066), `docs/ARCHITECTURE.md` § Measurements.
 
 **M33.7 — the result.**
 **Goal.** The numbers are on the record.

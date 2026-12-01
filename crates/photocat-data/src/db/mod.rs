@@ -14,6 +14,8 @@ mod run_mark;
 pub mod runs;
 mod schema;
 mod settings;
+mod space;
+mod tables;
 mod tags;
 mod vectors;
 
@@ -29,5 +31,7 @@ pub use progress::*;
 pub use run_mark::*;
 pub use schema::*;
 pub use settings::*;
+pub use space::*;
+pub use tables::*;
 pub use tags::*;
 pub use vectors::*;

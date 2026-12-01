@@ -123,6 +123,17 @@ pub const TERMS: &[(&str, &str)] = &[
     ("kind", "тип"),
     ("files", "файлов"),
     ("size", "объём"),
+    // --- the split of the database file (`stats --tables`, M33.6) -------------
+    ("object", "объект"),
+    ("pages", "страниц"),
+    ("share", "доля"),
+    (
+        "page {} B · {} pages · file {}, of which {} is free · auto-vacuum {}",
+        "страница {} Б · {} страниц · файл {}, из него свободно {} · авто-вакуум {}",
+    ),
+    ("none", "нет"),
+    ("full", "полный"),
+    ("incremental", "инкрементальный"),
     ("total: {} files, {}", "всего: {} файлов, {}"),
     ("switched off: {} — {}", "выключен: {} — {}"),
     ("shown: {}", "показано: {}"),

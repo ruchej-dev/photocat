@@ -97,7 +97,9 @@ crates/
   photocat-data/src/     db/ (schema.rs with the CREATE/ALTER, SCHEMA_VERSION, init and open,
                          settings/ (mod.rs — the struct, load, save; enums.rs — the small settings
                          enums), files.rs, albums.rs, tags.rs, faces.rs, progress.rs,
-                         run_mark.rs, runs.rs, human.rs), storage.rs, recycle.rs
+                         run_mark.rs, runs.rs, human.rs, space.rs (the file's size, its page
+                         layout and the compaction), tables.rs (`stats --tables`)),
+                         storage.rs, recycle.rs
   photocat-engine/src/   index.rs, dupes.rs, organize/ (plan.rs, apply.rs, export/ with plan.rs,
                          names.rs, apply.rs, cache.rs, cli.rs), verify/ (compare.rs, manifest.rs)
   photocat-ml/src/       embed/ (model.rs, session.rs, download.rs, tags.rs, stats.rs, search.rs, kmeans.rs),
@@ -612,17 +614,27 @@ runs(id, kind, root, media, threads, total, done, skipped, errors, bytes, second
   690 KB anyway. No SQL filters by a tag: the window loads the tags and filters in memory. The
   migration from the text table is one transaction (`tag_ids`), so an interrupted upgrade leaves the
   old table as it was.
-- **The file does not shrink by itself (M26.8).** Rows that leave the database — a catalog removed
-  from the index, the index reset, tags and faces wiped after a file changed, deleted album rows —
-  leave their pages in SQLite's freelist; the file keeps its size. `Settings → Storage` shows the
-  facts (`db::db_space`: the file's bytes and `freelist_count × page_size`) and offers
-  `db::vacuum`, which is SQLite's `VACUUM`: a fresh file in place, every row moved in, the free
-  pages given back to the filesystem. It is live only while at least 1 MiB **and** 5 % of the file
-  is free (`DbSpace::worth_compacting`), so a second press is a no-op. The pass runs off the UI
-  thread with a "Compact" progress row that has no "Stop" — `VACUUM` cannot be interrupted — and
-  `App::reload` waits for it, so the window reads nothing while the file is rebuilt. The archive,
-  the previews, the faces and the models are untouched; it needs free disk space of about the
-  file's size and takes seconds for tens of megabytes.
+- **The file does not shrink by itself (M26.8, M33.6).** Rows that leave the database — a catalog
+  removed from the index, the index reset, tags and faces wiped after a file changed, deleted album
+  rows — leave their pages in SQLite's freelist; the file keeps its size. `Settings → Storage` shows
+  the facts (`db::db_space`: the file's bytes, `freelist_count × page_size`, the page size and the
+  auto-vacuum mode) and offers `db::vacuum`. Two things are done by it: a file whose layout is
+  older than M33.6's (4 KiB pages, `auto_vacuum = none`) is rebuilt once with
+  `page_size = 8192` and `auto_vacuum = INCREMENTAL` — an offer that disappears with the press —
+  and the free pages are given back, either by that rebuild or, on a current layout, by
+  `PRAGMA incremental_vacuum` alone (`Compaction.rebuilt` says which). The button is live while at
+  least 1 MiB **and** 5 % of the file is free (`DbSpace::worth_compacting`) or the layout is stale
+  (`worth_rebuilding`), so a second press is a no-op. The pass runs off the UI thread with a
+  "Compact" progress row that has no "Stop" — `VACUUM` cannot be interrupted — and `App::reload`
+  waits for it, so the window reads nothing while the file is rebuilt. The archive, the previews,
+  the faces and the models are untouched; a rebuild needs free disk space of about the file's size
+  and takes seconds for tens of megabytes, a trim takes milliseconds.
+- **A new file is laid out for the rows it holds (M33.6).** `schema::init` sets
+  `PRAGMA page_size = 8192` and `PRAGMA auto_vacuum = INCREMENTAL` before the first table exists —
+  a file row is 218 B and a vector 1 024 B, so a 4 KiB page pays more b-tree bookkeeping per row.
+  An existing file keeps the page size it was built with; SQLite ignores a new one on a non-empty
+  database, and only the compaction changes it (ADR 0066). `stats --tables` prints `dbstat` per
+  b-tree — `db::tables`, the hidden flag — so the split is read without `sqlite3`.
 - `tags.score`: the cosine "photo ↔ prompt". One weight is stored per enabled dictionary tag; only
   the first tag is considered confident, if it is ≥ 0.22 (`settings.tag_show`) and leads the second
   by 0.01 (`settings.tag_margin`, `embed::confident_tag`). This is about the card, OCR and `{tag}` in
@@ -1328,3 +1340,6 @@ system it runs on instead of asking the owner to look it up (M26.2).
 | 2026-12-01 | the corpus DB of 2 237 files, schema 14 → 15, release build (M33.5) | `dbstat` per object and page before and after the rebuild of `files`, then a `VACUUM` of each copy | the table **819 200 → 487 424 B**: **366.2 → 217.9 B a row** (as found; after a `VACUUM` at both ends **708 608 → 487 424 B**, 316.8 → 217.9). The four indexes: `sqlite_autoindex_files_1` (the path) 282 624 → 282 624, `idx_sha` **188 416 → 94 208** (a 32-byte BLOB against 64 hex characters), `idx_taken` 65 536 → 65 536, `idx_dhash` 45 056 → 40 960. The dropped hash copies: `ocr` 167 936 → 135 168 B, `face_scans` 163 840 → 32 768 B (`faces` and `embeddings` keep their pages: a row is still 4 to a page, though 64 B smaller). The file after `VACUUM` at both ends **9 109 504 → 8 658 944 B** (−450 560, −4.9 %) |
 | 2026-12-01 | the same corpus DB, release build (M33.5) | a copy of the schema-14 file opened by `photocat stats --db` (the migration runs on `open`), then `stats`, `dupes`, `organize`, `faces --list`, `ocr --dry-run` and `search` on the migrated copy | the migration and a full `stats` **45 ms**; 2 237 files keep their ids, every `sha256` is a 32-byte BLOB, 7 `cameras` rows, `taken_src` codes read back as `exif`/`filename`/`mtime`. `dupes --max-dist 6` 101 groups / 236 files / 211.9 MiB, `organize` dry run the same plan, `faces --list` the same named groups, `ocr --dry-run` 361 candidates, `search "торт"` the same files at **9 ms** |
 | 2026-12-01 | the corpus, 2 230 files / 21.2 GiB, a fresh DB and an empty preview cache, release build (M33.5) | `index --jobs 16` into a temporary DB and a temporary cache, then a repeated pass | the first pass **26.1 s** (photos 5.8 s, videos 20.0 s), 1 known error, all 2 230 hashes 32 bytes, `cameras` 7 rows; the next pass **0.5 s**, 2 229 unchanged and the one broken JPEG read again — the derived preview path matches what the pass wrote |
+| 2026-12-01 | a copy of the corpus DB of 2 237 files / 31 262 tag rows / 4 731 vectors as M33.5 left it — 30 793 728 B, 4 KiB pages, `auto_vacuum = none`, 7 518 pages of which **2 163 free** (8.4 MiB) — release build (M33.6) | the offered “Compact” — `db::vacuum` on the copy, which sees a stale layout and rebuilds with `page_size = 8192`, `auto_vacuum = INCREMENTAL` — then `stats --tables` on the result; to separate the page size from the reclaim, a second copy `VACUUM`ed at 4 KiB first and rebuilt the same way | the whole file **30 793 728 → 7 938 048 B** in **24 / 28 ms**, 969 pages of 8 KiB, nothing free. The page size alone: 8 658 944 B / 2 114 pages → **7 938 048 B / 969 pages**, **−720 896 B, −8.3 %**; `faces` 3 424 256 → 2 932 736 B and `embeddings` 3 063 808 → 2 621 440 B (**−14.4 %** each — 7 rows of 1 KiB to a page instead of 3), `files` 487 424 → 491 520 B, `tags` 593 920 → 598 016 B, `idx_sha` 94 208 → 98 304 B |
+| 2026-12-01 | the same converted corpus copy with a contiguous block of tags, text and faces deleted — 7 938 048 B, 969 pages, **2.2 MiB free** (286 pages) (M33.6) | `db::vacuum` on the current layout: `PRAGMA incremental_vacuum` read to its last row, then a checkpoint — against the 24 ms a rebuild of the same rows costs | **7 938 048 → 5 595 136 B** (969 → 683 pages) in **6 ms**, `rebuilt = false`; 8 400 of the 31 262 tag rows stay, `tags` 598 016 → 172 032 B. `execute_batch` steps a statement once, so the trim reads the pragma's rows to the end — one step gives back exactly one page |
+| 2026-12-01 | the rebuilt copy of the corpus DB (7 938 048 B, 8 KiB pages, 969 pages), release build (M33.6) | `stats --tables` — `dbstat` per b-tree — and then `stats`, `dupes`, `organize`, `faces --list`, `ocr --dry-run` and `search` on the rebuilt file against the same commands on the untouched copy | `stats --tables` names **45 b-trees**; the leaders are `faces` 358 pages / 2 932 736 B (36.9 %), `embeddings` 320 / 2 621 440 B (33.0 %), `tags` 73 / 598 016 B, `files` 60 / 491 520 B, `idx_sha` 12 / 98 304 B, and the line under them says `page 8192 B · 969 pages · file 7 938 048 B, of which 0 B is free · auto-vacuum incremental`. Against the untouched copy: `stats` identical line for line, `dupes --max-dist 6` **99 groups** both sides, the same `organize` plan, `faces --list` the same 637 lines, `ocr --dry-run` 361 candidates, `search "торт"` the same files at 8 ms against 10 ms |

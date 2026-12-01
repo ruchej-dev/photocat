@@ -232,6 +232,8 @@ pub const TERMS: &[(&str, &str)] = &[
     ),
     // The compaction of the database file (M26.8).
     ("Database file:", "Файл базы данных:"),
+    ("Layout:", "Раскладка:"),
+    ("{} pages, auto-vacuum {}", "{} страниц, авто-вакуум {}"),
     ("{}, of which {} is free", "{}, из них свободно {}"),
     (
         "the database is not created yet",
@@ -242,6 +244,10 @@ pub const TERMS: &[(&str, &str)] = &[
     ("Compact the database?", "Сжать базу данных?"),
     ("Compact", "Сжатие"),
     (
+        "the file keeps the page size it was built with: “Compact” rebuilds it with 8 KiB pages and incremental auto-vacuum, and gives back the free pages that deleted rows left; the archive, the previews, the faces and the models are untouched",
+        "файл сохраняет размер страницы, с которым был создан: «Сжатие» перестроит его со страницами 8 КиБ и инкрементальным авто-вакуумом и вернёт свободные страницы, оставшиеся от удалённых строк; архив, превью, лица и модели не трогаются",
+    ),
+    (
         "rebuild the file in place: the free pages that deleted rows left go back to the filesystem; the archive, the previews, the faces and the models are untouched. Free pages are left by “Remove from the index”, a reset of the index, tags and faces wiped after a file changed and deleted album rows",
         "перестроить файл на месте: свободные страницы, оставшиеся от удалённых строк, вернутся файловой системе; архив, превью, лица и модели не трогаются. Свободные страницы оставляют «Убрать из индекса», сброс индекса, стёртые после изменения файла теги и лица и удалённые строки альбомов",
     ),
@@ -251,8 +257,8 @@ pub const TERMS: &[(&str, &str)] = &[
         "возвращать нечего — свободно меньше 1 МиБ или меньше 5 % файла. Свободные страницы оставляют «Убрать из индекса», сброс индекса, стёртые после изменения файла теги и лица и удалённые строки альбомов",
     ),
     (
-        "The file is rebuilt in place: the free pages that deleted rows left go back to the filesystem. The archive, the previews, the faces and the models are untouched. The app does not read the database while it runs, the pass cannot be stopped once started, and it needs free disk space of about the file's size. It takes seconds for tens of megabytes.",
-        "Файл перестраивается на месте: свободные страницы, оставшиеся от удалённых строк, возвращаются файловой системе. Архив, превью, лица и модели не трогаются. Пока идёт проход, приложение не читает базу; после начала проход нельзя остановить, и ему нужно свободное место примерно с сам файл. На десятках мегабайт это секунды.",
+        "The file is rebuilt in place — or, when it already has the 8 KiB page layout, only trimmed: the free pages that deleted rows left go back to the filesystem, and an older layout is converted to 8 KiB pages with incremental auto-vacuum (M33.6). The archive, the previews, the faces and the models are untouched. The app does not read the database while it runs, the pass cannot be stopped once started, and a rebuild needs free disk space of about the file's size. It takes seconds for tens of megabytes.",
+        "Файл перестраивается на месте — а если раскладка уже со страницами 8 КиБ, то только подрезается: свободные страницы, оставшиеся от удалённых строк, возвращаются файловой системе, а старая раскладка превращается в страницы 8 КиБ с инкрементальным авто-вакуумом (M33.6). Архив, превью, лица и модели не трогаются. Пока идёт проход, приложение не читает базу; после начала проход нельзя остановить, и перестройке нужно свободное место примерно с сам файл. На десятках мегабайт это секунды.",
     ),
     (
         "rebuilding the database file…",
