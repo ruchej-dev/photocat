@@ -34,6 +34,14 @@ pub const TERMS: &[(&str, &str)] = &[
     ("Name", "Имя"),
     ("Size: largest first", "Размер: крупные сверху"),
     ("Album order", "Порядок альбома"),
+    // The context menu of a tile and a row (M38.2).
+    ("Copy the path", "Скопировать путь"),
+    ("Copy the name", "Скопировать имя"),
+    ("Open in the file manager", "Открыть в файловом менеджере"),
+    ("path copied to the clipboard", "путь скопирован в буфер обмена"),
+    ("name copied to the clipboard", "имя скопировано в буфер обмена"),
+    ("shown in the file manager", "показано в файловом менеджере"),
+    ("cannot open the file manager", "не удалось открыть файловый менеджер"),
     // The default tag labels: English in the source, translated for the Russian window.
     ("beach", "пляж"),
     ("document", "документ"),

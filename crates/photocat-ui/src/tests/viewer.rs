@@ -101,7 +101,7 @@ fn english_translates_the_full_screen() {
     let texts = viewer_frame(&mut app, &ctx, None);
     for want in [
         "Back to the grid",
-        "Slideshow",
+        "Full screen",
         "Fit",
         "1:1",
         "Rotate",
@@ -127,7 +127,6 @@ fn english_translates_the_full_screen() {
         "Уменьшить",
         "Повернуть",
         "Инспектор",
-        "Слайд-шоу",
         "интервал:",
         "Текст на фото",
         "Показать лица",
@@ -152,6 +151,68 @@ fn english_translates_the_full_screen() {
     assert!(
         !texts.iter().any(|t| t.contains("нажмите ▶")),
         "a Russian label is left on the video: {texts:?}"
+    );
+}
+
+/// M38.2: the playback row of a photo keeps one line and one order — the interval on the left,
+/// the way to the system viewer on the right, both between the transport and the edge.
+#[test]
+fn the_playback_row_of_a_photo_is_one_line_in_one_order() {
+    let mut app = App::new(std::path::PathBuf::from(
+        "/tmp/photocat-test-viewer-playback.db",
+    ));
+    app.items = vec![file_row(1, "image", "a.jpg")];
+    app.settings.lang = i18n::Lang::En;
+    app.open_viewer(1);
+    let ctx = egui::Context::default();
+    let at = viewer_frame_positions(&mut app, &ctx);
+    let find = |want: &str| {
+        at.iter()
+            .find(|(text, _)| text == want)
+            .map(|(_, pos)| *pos)
+            .unwrap_or_else(|| panic!("“{want}” is not on the playback row: {at:?}"))
+    };
+    let interval = find("interval:");
+    let three = find("3 s");
+    let system = find("In the system viewer");
+    assert!(
+        (interval.y - system.y).abs() < 12.0 && (three.y - system.y).abs() < 12.0,
+        "the interval and the system viewer are on different rows: {interval:?}, {system:?}"
+    );
+    assert!(
+        interval.x < three.x && three.x < system.x,
+        "the playback row is out of order: {interval:?}, {three:?}, {system:?}"
+    );
+}
+
+/// M38.2: F11 is the system full screen of the viewer and F11 again leaves it; the flag lives in
+/// the viewer, so every frame redraws the same controls over the screen.
+#[test]
+fn f11_switches_the_viewer_full_screen_and_back() {
+    let mut app = App::new(std::path::PathBuf::from(
+        "/tmp/photocat-test-viewer-fullscreen.db",
+    ));
+    app.items = vec![file_row(1, "image", "a.jpg")];
+    app.settings.lang = i18n::Lang::En;
+    app.open_viewer(1);
+    let ctx = egui::Context::default();
+    let _ = viewer_frame(&mut app, &ctx, Some(egui::Key::F11));
+    assert!(
+        app.viewer.as_ref().is_some_and(|v| v.fullscreen),
+        "F11 did not enter the system full screen"
+    );
+    // The controls stay: the tools and the transport are still on the frame.
+    let texts = viewer_frame(&mut app, &ctx, None);
+    for want in ["Leave full screen", "interval:", "In the system viewer"] {
+        assert!(
+            texts.iter().any(|t| t == want),
+            "“{want}” left the full screen: {texts:?}"
+        );
+    }
+    let _ = viewer_frame(&mut app, &ctx, Some(egui::Key::F11));
+    assert!(
+        app.viewer.as_ref().is_some_and(|v| !v.fullscreen),
+        "F11 did not leave the system full screen"
     );
 }
 

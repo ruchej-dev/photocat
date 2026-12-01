@@ -3,7 +3,26 @@
 > From M21 on this file is written in English; the older entries were translated from the Russian
 > original in M21.8 and the numbers were kept. See `plan/I18N.md`.
 
-STATE: done:M38.1 (versioning has a tool: `packaging/version.sh check|bump|release|tag` — the next
+STATE: done:M38.2 (the owner's review of the grid and the viewer: a right click on a tile or a row
+opens the file menu — "Copy the path", "Copy the name", "Open in the file manager" — and the last
+one selects the file on macOS (`open -R`) and Windows (`explorer /select,`), on Linux through the
+new `core::open::in_file_manager` — `org.freedesktop.FileManager1.ShowItems` over `gdbus` or
+`dbus-send`, then the default manager's own `--select` (`nautilus`, `dolphin`, `caja`, `thunar`),
+then its folder — started without waiting; PCManFM has no select verb and is never handed the file
+(`pcmanfm <file>` opens the photo in an image viewer, found by the owner), so it gets the folder;
+the large preview with the path on hover is
+now `settings.hover_preview`, off by default, with a switch in "Settings → Interface", and the tile
+tooltip is not drawn at all while it is off; the viewer has a system full-screen mode —
+"Full screen"/"Leave full screen" in the tools row and F11, `ViewportCommand::Fullscreen`, the
+header, the tools and the playback bar stay over the frame, and closing the viewer always gives the
+window back; the playback bar is one order for a photo and a video — ⏮ ▶/⏸ ■ ⏭, the volume next to
+the transport, the seek bar or the 3/5/10 s interval, "In the system viewer" for both, the ■
+disabled while nothing runs, the old right-hand stops and the separate "Slideshow" word gone; the
+new `Icon::Fullscreen` is drawn as four brackets; tests: 210 UI — incl. a right click on a tile
+giving the three words, F11 entering and leaving the full screen, and the playback row keeping one
+line and one order — + 3 new core tests of the URI, the default manager and its select flag +
+1 new data roundtrip of the setting + clippy clean + `check.sh`, and `timeout 6 ./target/debug/photocat gui` opens the window and
+stays (exit 124) with no output) → done:M38.1 (versioning has a tool: `packaging/version.sh check|bump|release|tag` — the next
 number is automatic: `bump` without one (or `auto`) takes minor when `[Unreleased]` has `Added` and
 patch otherwise, a major bump is typed by hand; `bump` moves the workspace number in `Cargo.toml`,
 brings the eight workspace crates in `Cargo.lock` along with `cargo update --workspace --offline`,

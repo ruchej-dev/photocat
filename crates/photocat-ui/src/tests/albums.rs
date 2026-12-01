@@ -934,6 +934,8 @@ fn the_album_cover_paints_four_previews() {
             bg: egui::Color32::BLACK,
             cell_style: db::CellStyle::Tiles,
             time_only: false,
+            hover_preview: false,
+            notice: None,
             textures: &mut textures,
             missing: &mut missing,
             thumbs_dir: &dir,

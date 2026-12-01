@@ -11,6 +11,15 @@ impl Brush<'_> {
             self.line(self.pt(sx * 0.4, sy * 0.9), self.pt(sx * 0.9, sy * 0.9));
         }
     }
+
+    /// The four corner brackets of the system full screen (M38.2); `Fit` draws the same brackets
+    /// shorter, so the two words always stand next to their icons.
+    pub(super) fn icon_fullscreen(&self) {
+        for (sx, sy) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
+            self.line(self.pt(sx * 0.95, sy * 0.35), self.pt(sx * 0.95, sy * 0.95));
+            self.line(self.pt(sx * 0.35, sy * 0.95), self.pt(sx * 0.95, sy * 0.95));
+        }
+    }
 }
 
 
@@ -65,10 +74,6 @@ impl Brush<'_> {
 
 
 impl Brush<'_> {
-    pub(super) fn icon_slideshow(&self) {
-        self.boxed(-0.95, -0.75, 0.95, 0.75);
-        self.fill(vec![self.pt(-0.2, -0.35), self.pt(-0.2, 0.35), self.pt(0.4, 0.0)]);
-    }
 }
 
 

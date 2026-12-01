@@ -34,6 +34,14 @@ pub const TERMS: &[(&str, &str)] = &[
         "Тёмная — основная: снимки смотрят вечерами. Светлая — та же сетка на белом, \
          для дневной работы. Тема не меняет ни файлов, ни базы.",
     ),
+    // The preview on hover (M38.2): off by default.
+    ("Preview on hover", "Превью при наведении"),
+    (
+        "A large preview and the path under the pointer over a tile. Off is the default: the \
+         preview hides the neighbouring photos, and the path is in the file card.",
+        "Крупное превью и путь под указателем над плиткой. По умолчанию выключено: превью \
+         закрывает соседние снимки, а путь есть в карточке файла.",
+    ),
     ("settings not saved", "настройки не сохранены"),
 
     // --- settings: model (M21.4f) ----------------------------------------------

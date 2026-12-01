@@ -5,7 +5,7 @@
 use photocat_data::db::{self, FileRow};
 use photocat_core::i18n::{self, t};
 use crate::app::{file_name, pick_kind};
-use crate::buttons::keep_button;
+use crate::buttons::{WordButton, keep_button};
 use crate::frame::{Cells, CELL_CAPTION_H};
 use crate::icon::{restore_icon, tile_icon_target, Icon};
 use crate::image::{fit_rect, load_texture, paint_thumb, paint_thumb_filling, ThumbFit};
@@ -294,16 +294,67 @@ pub(crate) fn draw_cell(
     if resp.double_clicked() && !restore {
         cs.open_clicked = Some(f.id);
     }
-    if resp.hovered()
-        && let Some(t) = cs.textures.get(&f.id).cloned()
-    {
-        resp.on_hover_ui_at_pointer(|ui| {
-            // The tooltip does not stretch the frame either: 400 px on the long side, the original proportions.
-            let big = egui::load::SizedTexture::new(t.id(), t.size_vec2());
-            ui.add(egui::Image::new(big).max_size(egui::vec2(400.0, 400.0)));
-            ui.label(&f.path);
-        });
-    }
+    // The large preview and the path on hover are a setting, off by default (M38.2): it covered
+    // the neighbours exactly when the pointer crossed the grid.
+    let resp = if cs.hover_preview && resp.hovered() {
+        if let Some(t) = cs.textures.get(&f.id).cloned() {
+            resp.on_hover_ui_at_pointer(|ui| {
+                // The tooltip does not stretch the frame either: 400 px on the long side, the original proportions.
+                let big = egui::load::SizedTexture::new(t.id(), t.size_vec2());
+                ui.add(egui::Image::new(big).max_size(egui::vec2(400.0, 400.0)));
+                ui.label(&f.path);
+            })
+        } else {
+            resp
+        }
+    } else {
+        resp
+    };
+    // The right click on a tile (M38.2): the three things a file gets without opening it.
+    file_menu(&resp, cs, f);
+}
+
+/// The context menu of a file tile or row (M38.2): the path, the name and the way to the file in
+/// the system file manager. Copying is immediate; the file manager is started without waiting, and
+/// a program that cannot start becomes one line in the status bar on the next frame.
+pub(crate) fn file_menu(resp: &egui::Response, cs: &mut Cells, f: &FileRow) {
+    let lang = cs.lang;
+    let notice = &mut cs.notice;
+    resp.context_menu(|ui| {
+        if ui
+            .add(WordButton::new(Icon::ContentCopy, t(lang, "Copy the path")))
+            .clicked()
+        {
+            ui.ctx().copy_text(f.path.clone());
+            *notice = Some((false, t(lang, "path copied to the clipboard").to_string()));
+            ui.close();
+        }
+        if ui
+            .add(WordButton::new(Icon::Description, t(lang, "Copy the name")))
+            .clicked()
+        {
+            ui.ctx().copy_text(file_name(&f.path));
+            *notice = Some((false, t(lang, "name copied to the clipboard").to_string()));
+            ui.close();
+        }
+        if ui
+            .add(WordButton::new(Icon::Folder, t(lang, "Open in the file manager")))
+            .clicked()
+        {
+            match photocat_core::open::in_file_manager(std::path::Path::new(&f.path)) {
+                Ok(()) => {
+                    *notice = Some((false, t(lang, "shown in the file manager").to_string()));
+                }
+                Err(e) => {
+                    *notice = Some((
+                        true,
+                        format!("{}: {e:#}", t(lang, "cannot open the file manager")),
+                    ));
+                }
+            }
+            ui.close();
+        }
+    });
 }
 
 /// A face tile: the same metric as a file (150×150 + a caption), but the frame is an aligned

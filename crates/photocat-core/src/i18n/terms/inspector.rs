@@ -152,6 +152,17 @@ pub const TERMS: &[(&str, &str)] = &[
     ("the file card next to the frame — I", "карточка файла рядом с кадром — I"),
     ("Fit", "Вписать"),
     ("drag to move the frame", "перетаскивание — сдвиг кадра"),
+    ("Full screen", "Полный экран"),
+    ("Leave full screen", "Выйти из полного экрана"),
+    (
+        "F11 — the system full screen; the controls stay",
+        "F11 — полноэкранный режим; управление остаётся",
+    ),
+    (
+        "the file leaves the app — the system application",
+        "файл открывается вне приложения — системной программой",
+    ),
+    ("opening in the system viewer", "открываю системным просмотрщиком"),
     ("In the system viewer", "В системном просмотрщике"),
     ("video · press ▶ to play", "видео · нажмите ▶, чтобы смотреть"),
     ("loading the next frame…", "загрузка следующего кадра…"),

@@ -240,6 +240,28 @@ impl App {
             self.save_settings();
             self.theme_key = None;
         }
+        // The preview on hover (M38.2): the owner's own request — the large frame under the
+        // pointer covered its neighbours. Off by default, and every tile is still one click.
+        ui.add_space(12.0);
+        hairline(ui);
+        ui.add_space(8.0);
+        let mut hover = self.settings.hover_preview;
+        if ui
+            .checkbox(&mut hover, t(lang, "Preview on hover"))
+            .changed()
+        {
+            self.settings.hover_preview = hover;
+            self.save_settings();
+        }
+        ui.add_space(4.0);
+        ui.label(
+            egui::RichText::new(t(
+                lang,
+                "A large preview and the path under the pointer over a tile. Off is the default: the preview hides the neighbouring photos, and the path is in the file card.",
+            ))
+            .size(11.0)
+            .color(dim(ui)),
+        );
     }
 
     fn settings_index(&mut self, ui: &mut egui::Ui) {

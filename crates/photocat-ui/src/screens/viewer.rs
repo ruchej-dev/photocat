@@ -98,6 +98,7 @@ impl App {
             show_text: false,
             slideshow: false,
             interval_s: 3,
+            fullscreen: false,
             last_advance: std::time::Instant::now(),
         };
         self.set_series(&mut viewer);
@@ -285,6 +286,7 @@ impl App {
             show_text: v.show_text,
             slideshow: v.slideshow,
             interval_s: v.interval_s,
+            fullscreen: v.fullscreen,
             rotation: v.rotation,
             inspector: v.inspector,
             show_faces: v.show_faces,
@@ -293,6 +295,10 @@ impl App {
         };
         if ctx.input(|i| i.key_pressed(egui::Key::I)) {
             view.inspector = !v.inspector;
+        }
+        // F11 — the system full screen, the tools and the controls stay on it (M38.2).
+        if ctx.input(|i| i.key_pressed(egui::Key::F11)) {
+            view.fullscreen = !v.fullscreen;
         }
         let c = ViewerCtx {
             lang,
@@ -331,7 +337,7 @@ impl App {
             let c = ViewerCtx { left_w, ..c };
             viewer_header(ui, &c, &mut act);
             hairline(ui);
-            viewer_tools(ui, &c, &mut view, &mut act);
+            viewer_tools(ui, &c, &mut view);
             // The chrome may take two rows on a narrow window: the body follows what it used up,
             // measured from the cursor, so nothing is clipped (M22.7).
             let chrome_h = ui.cursor().top() - chrome_top;
@@ -455,18 +461,24 @@ impl App {
         }
         v.slideshow = view.slideshow;
         v.interval_s = view.interval_s;
+        if view.fullscreen != v.fullscreen {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(view.fullscreen));
+        }
+        v.fullscreen = view.fullscreen;
         v.show_faces = view.show_faces;
         let mut new_focus = view.face_focus;
         if !v.show_faces || act.panel_close {
             new_focus = None;
         }
         v.face_focus = new_focus;
-        if act.open_video {
+        if act.open_system {
+            // One sound at a time: the built-in player stops before the system application starts.
+            self.stop_video();
             match tools::open_path(Path::new(&f.path)) {
                 Ok(()) => {
                     self.status = format!(
                         "{}: {}",
-                        t(lang, "opening in the system player"),
+                        t(lang, "opening in the system viewer"),
                         f.path
                     )
                 }
@@ -542,6 +554,10 @@ impl App {
             }
         }
         if act.close {
+            // The full screen belongs to the viewer: closing it gives the window back.
+            if v.fullscreen {
+                ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(false));
+            }
             self.stop_video();
             self.viewer = None;
             self.viewer_tex = None;
@@ -559,7 +575,7 @@ impl App {
 pub(super) struct ViewerActions {
     pub(super) close: bool,
     pub(super) step: i32,
-    pub(super) open_video: bool,
+    pub(super) open_system: bool,
     pub(super) start_video: bool,
     pub(super) stop_video: bool,
     pub(super) toggle_video: bool,
@@ -583,6 +599,7 @@ pub(super) struct ViewerView {
     pub(super) show_text: bool,
     pub(super) slideshow: bool,
     pub(super) interval_s: u64,
+    pub(super) fullscreen: bool,
     pub(super) rotation: u8,
     pub(super) inspector: bool,
     pub(super) show_faces: bool,

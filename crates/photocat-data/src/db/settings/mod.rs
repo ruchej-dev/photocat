@@ -61,6 +61,9 @@ pub struct Settings {
     pub grid_sort: GridSort,
     /// How files are shown: the mock-up tile, proportion rows or a list (M22).
     pub cell_style: CellStyle,
+    /// The preview and the path on hover over a tile (M38.2). Off by default: the large preview
+    /// covered the neighbours and the owner reads the path in the card instead.
+    pub hover_preview: bool,
     /// The order of the album cards and the album look: cards or a list (M22.20).
     pub album_sort: AlbumSort,
     pub album_list: bool,
@@ -129,6 +132,7 @@ impl Default for Settings {
             grid_layout: GridLayout::Months,
             grid_sort: GridSort::DateDesc,
             cell_style: CellStyle::Tiles,
+            hover_preview: false,
             album_sort: AlbumSort::Position,
             album_list: false,
             roots: Vec::new(),
@@ -322,6 +326,7 @@ pub fn load_settings(conn: &Connection) -> Settings {
             "grid_layout" => s.grid_layout = GridLayout::parse(&v),
             "grid_sort" => s.grid_sort = GridSort::parse(&v),
             "cell_style" => s.cell_style = CellStyle::parse(&v),
+            "hover_preview" => s.hover_preview = v == "1" || v == "true",
             "album_sort" => s.album_sort = AlbumSort::parse(&v),
             "album_list" => s.album_list = v == "1" || v == "true",
             "roots_off" => {
@@ -413,6 +418,10 @@ pub fn save_settings(conn: &Connection, s: &Settings) -> Result<()> {
         ("grid_layout", s.grid_layout.as_str().to_string()),
         ("grid_sort", s.grid_sort.as_str().to_string()),
         ("cell_style", s.cell_style.as_str().to_string()),
+        (
+            "hover_preview",
+            if s.hover_preview { "1" } else { "0" }.to_string(),
+        ),
         ("album_sort", s.album_sort.as_str().to_string()),
         (
             "album_list",

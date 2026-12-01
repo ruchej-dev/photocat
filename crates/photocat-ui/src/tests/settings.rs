@@ -63,6 +63,13 @@ fn english_translates_the_settings_panes() {
             "missing “{want}” in the tags section: {tags:?}"
         );
     }
+    // M38.2: the preview on hover is a setting, off by default.
+    assert!(!app.settings.hover_preview);
+    let interface = settings_frame(&mut app, &ctx, SettingsTab::Interface);
+    assert!(
+        interface.iter().any(|t| t == "Preview on hover"),
+        "the interface section has no hover preview switch: {interface:?}"
+    );
     let storage = settings_frame(&mut app, &ctx, SettingsTab::Storage);
     for want in [
         "Index",

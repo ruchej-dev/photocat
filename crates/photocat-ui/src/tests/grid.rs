@@ -474,6 +474,8 @@ fn the_tile_draws_the_preview_over_the_whole_frame() {
             tile: 150.0,
             lang: i18n::Lang::En,
             budget: 4,
+            hover_preview: false,
+            notice: None,
         };
         super::draw_cell(
             ui,
@@ -1032,4 +1034,39 @@ fn grid_rows_are_built_by_proportions() {
         frame_aspect(&f) < 1.0,
         "a portrait must be narrower than it is tall"
     );
+}
+
+/// M38.2: a right click on a tile opens the file menu — the three words of the owner's request.
+/// The menu is drawn by the next frame, because a popup is an area of its own.
+#[test]
+fn a_right_click_on_a_tile_offers_the_three_file_words() {
+    let mut app = App::new(std::path::PathBuf::from(
+        "/tmp/photocat-test-file-menu.db",
+    ));
+    app.settings.grid_layout = db::GridLayout::Flat;
+    app.settings.lang = i18n::Lang::En;
+    app.items = (0..4)
+        .map(|i| file_row(i as i64 + 1, "image", &format!("f{i}.jpg")))
+        .collect();
+    let ctx = egui::Context::default();
+    let at = window_layout(&mut app, &ctx, egui::vec2(1240.0, 840.0))
+        .into_iter()
+        .find(|(text, _)| text == "f0.jpg")
+        .map(|(_, pos)| pos)
+        .expect("the first tile has no caption");
+    let click = |pressed| egui::Event::PointerButton {
+        pos: at,
+        button: egui::PointerButton::Secondary,
+        pressed,
+        modifiers: Default::default(),
+    };
+    let events = vec![egui::Event::PointerMoved(at), click(true), click(false)];
+    let _ = window_frame_with(&mut app, &ctx, events);
+    let texts = window_frame(&mut app, &ctx);
+    for want in ["Copy the path", "Copy the name", "Open in the file manager"] {
+        assert!(
+            texts.iter().any(|t| t == want),
+            "“{want}” is missing from the file menu: {texts:?}"
+        );
+    }
 }

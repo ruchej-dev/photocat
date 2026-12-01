@@ -92,6 +92,8 @@ struct ContentState {
     cell_click: Option<(i64, PickClick)>,
     keep_click: Option<i64>,
     restore_click: Option<i64>,
+    /// A word or a failure from a tile's context menu (M38.2).
+    cell_notice: Option<(bool, String)>,
     face_split: Option<i64>,
     face_open: Option<i64>,
     face_viewer: Option<i64>,
@@ -131,6 +133,8 @@ impl App {
             budget: 8,
             cell_style: self.grid_cell_style(),
             time_only: false,
+            hover_preview: self.settings.hover_preview,
+            notice: None,
             // The background a tile lies on: the corner cuts of the preview paint exactly it.
             // A duplicate group is a card, so its tiles lie on the card tone (M22.9).
             bg: if self.view == View::Dupes {
@@ -144,6 +148,7 @@ impl App {
         state.cell_click = cells.clicked;
         state.keep_click = cells.keep_clicked;
         state.restore_click = cells.restore_clicked;
+        state.cell_notice = cells.notice.take();
         state.face_split = state.face_cells.split_clicked;
         state.face_open = state.face_cells.open_clicked;
         state.face_viewer = state.face_cells.viewer_clicked;
@@ -247,6 +252,7 @@ impl App {
             cell_click: None,
             keep_click: None,
             restore_click: None,
+            cell_notice: None,
             face_split: None,
             face_open: None,
             face_viewer: None,

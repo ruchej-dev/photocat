@@ -4686,3 +4686,37 @@ generating release notes from `git log`; a bump that commits or pushes by itself
 
 **Files.** `packaging/version.sh` (new), `.pi/skills/enforce-architecture/scripts/check.sh`,
 `docs/PACKAGING.md`, `AGENTS.md`, `CHANGELOG.md`, `CHANGELOG.ru.md`, `plan/STATUS.md`.
+
+**M38.2 — the file menu, the hover preview, the full screen and one playback row ✅ (done 2026-12-02)**
+
+**Goal.** The owner's review of the grid and the viewer: the hover preview interferes, a file needs
+its path and its folder, the viewer needs the system full screen and one tidy control row.
+
+**Acceptance criteria.**
+1. A right click on a tile or a row opens "Copy the path", "Copy the name", "Open in the file
+   manager"; the last one selects the file on macOS (`open -R`) and Windows (`explorer
+   /select,`), on Linux through the FreeDesktop `org.freedesktop.FileManager1.ShowItems` (`gdbus`,
+   then `dbus-send`) or the default manager's own `--select` command (`nautilus`, `dolphin`,
+   `caja`, `thunar`); a manager without that verb (PCManFM hands the file to its default
+   application — a photo opens in an image viewer) gets its folder opened, and the file is never
+   passed to it (`core::open::in_file_manager`, started without waiting).
+2. The large preview and the path on hover are `settings.hover_preview`, **off by default**, with a
+   switch in "Settings → Interface"; a new DB has it false and the choice survives a restart.
+3. "Full screen" / "Leave full screen" in the viewer's tools row and F11 put the window into the
+   system full screen with every control still drawn; closing the viewer always gives the window
+   back; Esc, "Back to the grid" and "×" keep their meaning.
+4. The playback bar of a photo and a video is one order: ⏮ ▶/⏸ ■ ⏭, the volume next to the
+   transport, the seek bar or the 3/5/10 s interval, and "In the system viewer" for both; the stop
+   ■ is disabled while nothing runs, and the old right-hand stop and the separate "Slideshow" word
+   are gone.
+5. `docs/UI.md` (the cell rules, the interaction, the full-screen rows, the keyboard table and the
+   wording), `CHANGELOG.md` and `CHANGELOG.ru.md` name the change.
+
+**Not doing.** A file menu with "delete"/"move" (the archive is untouchable); a preview that
+appears on a delay instead of a switch (the owner asked for a switch); the system viewer replacing
+the built-in one (it is one press beside it).
+
+**Files.** `crates/photocat-core/src/open.rs`, `crates/photocat-data/src/db/settings/mod.rs`,
+`crates/photocat-ui/src/{frame.rs,screens/cards.rs,screens/grid.rs,screens/settings/mod.rs}`,
+`crates/photocat-ui/src/screens/viewer*.rs`, `crates/photocat-ui/src/{model.rs,icon/*.rs}`,
+`crates/photocat-core/src/i18n/terms/{grid,settings,inspector}.rs`, `docs/UI.md`.

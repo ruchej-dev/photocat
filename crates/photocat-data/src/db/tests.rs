@@ -488,6 +488,18 @@ fn the_old_tag_threshold_migrates_to_a_percentile() {
     assert!((back.tag_show - 0.31).abs() < 1e-6);
 }
 
+/// M38.2: the preview on hover is off for a new DB and survives a roundtrip.
+#[test]
+fn the_hover_preview_is_off_by_default_and_remembers_a_choice() {
+    let c = Connection::open_in_memory().unwrap();
+    init(&c).unwrap();
+    let mut s = load_settings(&c);
+    assert!(!s.hover_preview, "a new install shows no preview on hover");
+    s.hover_preview = true;
+    save_settings(&c, &s).unwrap();
+    assert!(load_settings(&c).hover_preview, "the choice is lost");
+}
+
 #[test]
 fn settings_survive_roundtrip() {
     let c = Connection::open_in_memory().unwrap();

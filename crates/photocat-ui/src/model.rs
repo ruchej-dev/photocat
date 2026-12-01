@@ -235,6 +235,9 @@ pub(crate) struct Viewer {
     pub(crate) show_text: bool,
     pub(crate) slideshow: bool,
     pub(crate) interval_s: u64,
+    /// The window is in the system full-screen mode while the viewer is open (M38.2): the frame
+    /// fills the screen and the header, the tools and the playback bar stay over it.
+    pub(crate) fullscreen: bool,
     pub(crate) last_advance: std::time::Instant,
 }
 

@@ -9,7 +9,7 @@ use crate::buttons::{keep_button, keep_width};
 use crate::frame::{Cells, TILE_GAP};
 use crate::icon::restore_icon;
 use crate::image::{paint_thumb, ThumbFit};
-use crate::screens::cards::draw_cell;
+use crate::screens::cards::{draw_cell, file_menu};
 use crate::text::mono_width;
 use crate::theme::{theme, RADIUS_CTRL};
 
@@ -246,7 +246,8 @@ pub(crate) fn draw_list(ui: &mut egui::Ui, ctx: &egui::Context, cs: &mut Cells, 
         if resp.double_clicked() && !restore {
             cs.open_clicked = Some(f.id);
         }
-        resp.on_hover_text(&f.path);
+        let resp = resp.on_hover_text(&f.path);
+        file_menu(&resp, cs, f);
     }
     ui.add_space(4.0);
 }

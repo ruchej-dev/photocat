@@ -17,6 +17,14 @@ maintainer needs. A release takes the `[Unreleased]` section, gives it a version
 
 ### Added
 
+- A right click on a tile or a row copies the path or the name and shows the file in the system
+  file manager — selected on macOS and Windows, and on Linux through the desktop's
+  `FileManager1.ShowItems` or a manager with a `--select` verb; a manager without one (PCManFM)
+  gets its folder opened, never the file in an image viewer; the large preview with the path on hover became a setting, off by default [M38.2].
+- The full-screen viewer has a system full-screen mode — a word in the tools row and F11 — with the
+  header, the tools and the controls still over the frame; a photo and a video share one playback
+  row: ⏮ ▶/⏸ ■ ⏭, the volume next to the transport, the seek bar or the slideshow interval, and
+  "In the system viewer" for both [M38.2].
 - Versioning has its own tool with an automatic next number: `packaging/version.sh release` picks
   minor when `[Unreleased]` has `Added` and patch otherwise, moves the number in `Cargo.toml` and
   `Cargo.lock`, turns `[Unreleased]` into `[X.Y.Z] — DATE` in both changelogs, commits those four

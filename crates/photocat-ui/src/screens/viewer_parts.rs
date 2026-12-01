@@ -65,7 +65,6 @@ pub(super) fn viewer_tools(
     ui: &mut egui::Ui,
     c: &ViewerCtx<'_>,
     view: &mut ViewerView,
-    act: &mut ViewerActions,
 ) {
         // The tools row: a word and a hint for every tool, no icon-only path (M22.7).
         ui.horizontal_wrapped(|ui| {
@@ -146,11 +145,22 @@ pub(super) fn viewer_tools(
             {
                 view.show_faces = !c.v.show_faces;
             }
-            if c.f.kind != "video"
-                && word_button(ui, Icon::OpenInNew, t(c.lang, "In the system viewer"))
-                    .clicked()
+            // The system full screen (M38.2): the frame fills the screen, the header, the tools
+            // and the playback bar stay over it.
+            if ui
+                .add(WordButton::picked(
+                    Icon::Fullscreen,
+                    if view.fullscreen {
+                        t(c.lang, "Leave full screen")
+                    } else {
+                        t(c.lang, "Full screen")
+                    },
+                    view.fullscreen,
+                ))
+                .on_hover_text(t(c.lang, "F11 — the system full screen; the controls stay"))
+                .clicked()
             {
-                act.open_video = true;
+                view.fullscreen = !view.fullscreen;
             }
             if ui
                 .add(WordButton::picked(
@@ -282,8 +292,9 @@ impl App {
     }
     }
 
-    /// The playback bar of the full screen (M27.6): paging, play and pause, seeking, the volume
-    /// and the slideshow interval.
+    /// The playback bar of the full screen (M27.6, tidied in M38.2): paging, play and pause, one
+    /// stop for a video and a slideshow alike in the control cluster, the volume next to the
+    /// controls, then the seek or the slideshow interval, and the way to the system application.
     pub(super) fn viewer_playback_bar(
         &self,
         ui: &mut egui::Ui,
@@ -291,150 +302,133 @@ impl App {
         view: &mut ViewerView,
         act: &mut ViewerActions,
     ) {
-    // The playback bar: paging, play and pause, seeking, the volume.
-    ui.horizontal_wrapped(|ui| {
-        if icon_button(ui, Icon::Prev, 32.0, t(c.lang, "previous file — ←"))
-            .clicked()
-        {
-            act.step = -1;
-        }
+        let video = c.f.kind == "video";
         let playing =
             c.video_active && self.video.as_ref().is_some_and(|p| p.is_playing());
-        if c.f.kind == "video" {
-            if c.video_active && self.video.is_none() {
-                ui.label(
-                    egui::RichText::new(t(c.lang, "ffplay in its own window"))
-                        .size(11.0)
-                        .color(dim(ui)),
-                );
-            } else if icon_button(
-                ui,
-                if playing { Icon::Pause } else { Icon::Play },
-                32.0,
-                if c.video_active {
-                    t(c.lang, "pause and resume — space")
-                } else {
-                    t(c.lang, "play the video — space")
-                },
-            )
-            .clicked()
-            {
-                if c.video_active {
-                    act.toggle_video = true;
-                } else {
-                    act.start_video = true;
-                }
+        ui.horizontal_wrapped(|ui| {
+            // The transport: ⏮ ▶/⏸ ■ ⏭ — one order for a photo and a video.
+            if icon_button(ui, Icon::Prev, 32.0, t(c.lang, "previous file — ←")).clicked() {
+                act.step = -1;
             }
-        } else if icon_button(
-            ui,
-            if c.v.slideshow { Icon::Pause } else { Icon::Play },
-            32.0,
-            t(c.lang, "slideshow — space"),
-        )
-        .clicked()
-        {
-            view.slideshow = !c.v.slideshow;
-        }
-        if icon_button(ui, Icon::Next, 32.0, t(c.lang, "next file — →")).clicked()
-        {
-            act.step = 1;
-        }
-        if c.f.kind == "video" {
-            if c.video_active && let Some(p) = self.video.as_ref() {
-                let dur = p.duration_s().max(0.001);
-                let mut pos = p.position_s().min(dur);
-                ui.label(
-                    num(
-                        ui,
-                        format!(
-                            "{} / {}",
-                            db::duration(pos),
-                            db::duration(dur)
-                        ),
-                        11.0,
-                    )
-                    .color(dim(ui)),
-                );
-                let w = (ui.available_width() - 220.0).max(160.0);
-                let resp = ui.add_sized(
-                    [w, 18.0],
-                    egui::Slider::new(&mut pos, 0.0..=dur)
-                        .show_value(false)
-                        .trailing_fill(true),
-                );
-                if resp.dragged() || resp.clicked() {
-                    act.seek_video = Some(pos);
-                }
-                icon_mark(ui, Icon::Volume, 18.0);
-                let mut vol = p.volume();
-                if ui
-                    .add_sized(
-                        [90.0, 18.0],
-                        egui::Slider::new(&mut vol, 0.0..=1.0)
-                            .show_value(false),
-                    )
-                    .changed()
-                {
-                    act.volume_video = Some(vol);
-                }
-                if !p.has_audio() {
+            if video {
+                if c.video_active && self.video.is_none() {
                     ui.label(
-                        egui::RichText::new(t(c.lang, "no device"))
+                        egui::RichText::new(t(c.lang, "ffplay in its own window"))
                             .size(11.0)
                             .color(dim(ui)),
                     );
-                }
-            }
-            if c.video_active
-                && ui
-                    .add(WordButton::picked(
-                        Icon::Stop,
-                        t(c.lang, "Stop the video"),
-                        true,
-                    ))
-                    .on_hover_text(t(
-                        c.lang,
-                        "stop and go back to the poster frame",
-                    ))
-                    .clicked()
-            {
-                act.stop_video = true;
-            }
-        } else {
-            if ui
-                .add(WordButton::picked(
-                    Icon::Slideshow,
-                    if c.v.slideshow {
-                        t(c.lang, "Stop the slideshow")
+                } else if icon_button(
+                    ui,
+                    if playing { Icon::Pause } else { Icon::Play },
+                    32.0,
+                    if c.video_active {
+                        t(c.lang, "pause and resume — space")
                     } else {
-                        t(c.lang, "Slideshow")
+                        t(c.lang, "play the video — space")
                     },
-                    c.v.slideshow,
-                ))
-                .on_hover_text(t(
-                    c.lang,
-                    "space — start/stop; walks the current list",
-                ))
+                )
                 .clicked()
+                {
+                    if c.video_active {
+                        act.toggle_video = true;
+                    } else {
+                        act.start_video = true;
+                    }
+                }
+            } else if icon_button(
+                ui,
+                if c.v.slideshow { Icon::Pause } else { Icon::Play },
+                32.0,
+                t(c.lang, "slideshow — space"),
+            )
+            .clicked()
             {
                 view.slideshow = !c.v.slideshow;
             }
-            ui.label(
-                egui::RichText::new(t(c.lang, "interval:")).size(11.0).color(dim(ui)),
-            );
-            for secs in [3u64, 5, 10] {
-                if ui
-                    .selectable_label(
-                        c.v.interval_s == secs,
-                        i18n::seconds(c.lang, secs),
-                    )
-                    .clicked()
-                {
-                    view.interval_s = secs;
+            // One stop for both: it stands in the cluster, not at the far right (M38.2).
+            let stoppable = if video { c.video_active } else { c.v.slideshow };
+            ui.add_enabled_ui(stoppable, |ui| {
+                let hint = if video {
+                    t(c.lang, "Stop the video")
+                } else {
+                    t(c.lang, "Stop the slideshow")
+                };
+                if icon_button(ui, Icon::Stop, 32.0, hint).clicked() {
+                    if video {
+                        act.stop_video = true;
+                    } else {
+                        view.slideshow = false;
+                    }
+                }
+            });
+            if icon_button(ui, Icon::Next, 32.0, t(c.lang, "next file — →")).clicked() {
+                act.step = 1;
+            }
+            if video {
+                if c.video_active && let Some(p) = self.video.as_ref() {
+                    // The volume is part of the transport, not a tail after the seek bar.
+                    icon_mark(ui, Icon::Volume, 18.0);
+                    let mut vol = p.volume();
+                    if ui
+                        .add_sized(
+                            [90.0, 18.0],
+                            egui::Slider::new(&mut vol, 0.0..=1.0).show_value(false),
+                        )
+                        .changed()
+                    {
+                        act.volume_video = Some(vol);
+                    }
+                    if !p.has_audio() {
+                        ui.label(
+                            egui::RichText::new(t(c.lang, "no device"))
+                                .size(11.0)
+                                .color(dim(ui)),
+                        );
+                    }
+                    let dur = p.duration_s().max(0.001);
+                    let mut pos = p.position_s().min(dur);
+                    ui.label(
+                        num(
+                            ui,
+                            format!("{} / {}", db::duration(pos), db::duration(dur)),
+                            11.0,
+                        )
+                        .color(dim(ui)),
+                    );
+                    let w = (ui.available_width() - 160.0).max(120.0);
+                    let resp = ui.add_sized(
+                        [w, 18.0],
+                        egui::Slider::new(&mut pos, 0.0..=dur)
+                            .show_value(false)
+                            .trailing_fill(true),
+                    );
+                    if resp.dragged() || resp.clicked() {
+                        act.seek_video = Some(pos);
+                    }
+                }
+            } else {
+                ui.label(
+                    egui::RichText::new(t(c.lang, "interval:"))
+                        .size(11.0)
+                        .color(dim(ui)),
+                );
+                for secs in [3u64, 5, 10] {
+                    if ui
+                        .selectable_label(c.v.interval_s == secs, i18n::seconds(c.lang, secs))
+                        .clicked()
+                    {
+                        view.interval_s = secs;
+                    }
                 }
             }
-        }
-    });
+            // The way out of the app for a photo and a video alike (M38.2).
+            if word_button(ui, Icon::OpenInNew, t(c.lang, "In the system viewer"))
+                .on_hover_text(t(c.lang, "the file leaves the app — the system application"))
+                .clicked()
+            {
+                act.open_system = true;
+            }
+        });
     }
 }
 

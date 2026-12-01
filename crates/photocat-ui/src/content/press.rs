@@ -190,6 +190,14 @@ impl App {
     /// A click on a tile, an empty place, the trash and the "keep" button of a duplicate group.
     fn apply_file_presses(&mut self, state: &ContentState) {
         let lang = self.settings.lang;
+        // A context menu on a tile (M38.2): the word it copied or the file manager it could not open.
+        if let Some((failed, message)) = state.cell_notice.as_ref() {
+            if *failed {
+                self.fail(message.clone());
+            } else {
+                self.status = message.clone();
+            }
+        }
         if let Some(id) = state.cell_open {
             self.open_viewer(id);
         } else if let Some((id, kind)) = state.cell_click {

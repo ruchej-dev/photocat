@@ -208,4 +208,10 @@ pub(crate) struct Cells<'a> {
     /// How many new textures to decode per frame: the rest on the next frame, otherwise fast
     /// scrolling runs into JPEG decoding on the UI thread.
     pub(crate) budget: usize,
+    /// Whether hovering a tile shows its large preview and the path (M38.2, `settings.hover_preview`).
+    /// Off by default: the preview covered the neighbours.
+    pub(crate) hover_preview: bool,
+    /// A word the tile's context menu put in the status line, or the failure of a press (M38.2):
+    /// `true` means the danger tone. `App` applies it after the frame, like every other press.
+    pub(crate) notice: Option<(bool, String)>,
 }

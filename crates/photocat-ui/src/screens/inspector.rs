@@ -295,6 +295,8 @@ impl App {
             bg: th.canvas,
             cell_style: db::CellStyle::Tiles,
             time_only: false,
+            hover_preview: false,
+            notice: None,
         };
         if paint_thumb(ui, &ctx, &mut cells, f, well) {
             round_preview(ui, well, RADIUS_CARD, th.canvas, true);

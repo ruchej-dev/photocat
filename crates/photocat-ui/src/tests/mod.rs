@@ -1127,6 +1127,7 @@ fn viewer_with(ids: Vec<i64>, idx: usize) -> Viewer {
         show_text: false,
         slideshow: false,
         interval_s: 3,
+        fullscreen: false,
         last_advance: std::time::Instant::now(),
     }
 }
@@ -1370,6 +1371,8 @@ fn list_frame_height(tile: f32) -> f32 {
         lang: i18n::Lang::Ru,
         budget: 4,
         time_only: false,
+        hover_preview: false,
+        notice: None,
     };
     let raw = egui::RawInput {
         screen_rect: Some(egui::Rect::from_min_size(
@@ -1461,6 +1464,8 @@ fn album_card_frame_height(tile: f32) -> f32 {
         lang: i18n::Lang::En,
         budget: 4,
         time_only: false,
+        hover_preview: false,
+        notice: None,
     };
     let raw = egui::RawInput {
         screen_rect: Some(egui::Rect::from_min_size(
@@ -1540,13 +1545,13 @@ fn all_icons() -> Vec<Icon> {
         ZoomIn,
         ZoomOut,
         FitScreen,
+        Fullscreen,
         OneToOne,
         Rotate,
         OpenInNew,
         Info,
         Warning,
         Location,
-        Slideshow,
         TextFields,
         Preview,
         CompareArrows,
