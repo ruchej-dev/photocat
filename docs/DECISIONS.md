@@ -1949,3 +1949,45 @@ marker keeps a single catalogue single-algorithm.
 
 **Not doing.** A native libjpeg-turbo in the Windows and macOS packages (a packaging task of its
 own); decoding a video cover frame differently; changing the 8×8 gradient hash for a cheaper one.
+
+## 0062. The medium is measured, not asked from the operating system (accepted)
+
+M32.3 planned to read the medium out of the OS — `/sys/block/<dev>/queue/rotational` and `/proc/mounts`
+on Linux, `GetDriveTypeW` and `IOCTL_STORAGE_QUERY_PROPERTY` on Windows, `statfs` and `diskutil` on
+macOS — and M32.4 planned a profile per class. Three arguments against it, one each:
+
+1. **It answers the wrong question.** What a pass needs is how fast *this* folder comes *now*: a USB
+   SSD is not a spinning disk, a network share may be cached to death, and on the second run the page
+   cache makes any disk fast. `rotational` is a hint about one link of the chain, and it does not
+   exist on Windows in a comparable form.
+2. **It cannot be tested here.** This machine has one SSD; the Windows and macOS branches would be
+   written blind, and AGENTS.md §7 asks for a measurement on real data before a change is called done.
+3. **It is a lot of code for a guess.** Four platform readers, a per-mount cache and a mount table,
+   against one `Read` loop of 16 MiB.
+
+**Decision.** The medium of an index run is one short measured read of the folder it is about to walk
+(`core::media::probe`): up to 16 MiB from up to eight files, stopping at two seconds, reading only —
+the archive invariant is untouched. The measurement becomes a class with two thresholds and the class
+decides the readers of the pass; the number and the readers are stored with the folder in
+`settings["media:<root>"]` for a week, printed by the pass report, the CLI line and `doctor`, and the
+`runs` row's `media` field carries the sentence.
+
+| Class | Metric | Readers of the budget's threads | Why |
+|---|---|---|---|
+| `Fast` | ≥ 500 MB/s | all of them | a page cache, an NVMe or a fast SSD loses nothing to parallel reads |
+| `Medium` | 100–500 MB/s | a quarter, at least two | a spinning disk or a fast link reads better with fewer seeks |
+| `Slow` | < 100 MB/s | two | more readers on a slow disk only add seeks and waits |
+
+**Why 16 MiB and 2 s.** Sixteen megabytes tell a page cache (microseconds) from a disk (a tenth of a
+second) with room to spare; two seconds is the longest a pass may wait on a share that is barely
+there, and a folder that cannot deliver the sample in that window is slow by definition. Measured on
+this machine: **778.6 MiB/s** and **655.6 MiB/s** in two runs (`Read` of 15.9 MB in 19 ms) → `Fast` → 12 readers, and the same reading
+served from `settings` by the next pass.
+
+**What it does not do.** It does not order the walk by path on a slow medium — that is the second
+lever of M32.4, and it waits for a spinning disk to measure it against. It does not name the *kind* of
+medium (“network”, “removable”): the plan's answer to “is this share alive” is the probe's answer,
+which is the one that matters, and a wrong label is worse than no label.
+
+**Forbids:** a pass that shells out to `df`/`diskutil`; a reader count guessed from a setting alone;
+writing anything while measuring a folder; caching a reading for longer than a week.

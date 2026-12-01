@@ -23,6 +23,8 @@ pub(super) struct Phases {
     pub(super) by_phase: Vec<PhaseStats>,
     /// The catalogue was re-read because its hashes came from another algorithm (M32.5).
     pub(super) rehash: bool,
+    /// How fast the folder read and how many readers that gave (M32.3).
+    pub(super) medium: Option<(photocat_core::media::Reading, usize)>,
 }
 
 /// What the pool sends the writer (M32.2): a row, or the end of a phase.
@@ -160,6 +162,7 @@ pub(super) fn write_batches(
         streamed: finish.streamed.load(Ordering::Relaxed),
         phases: phases.by_phase.clone(),
         rehashed: phases.rehash,
+        medium: phases.medium,
         bytes,
         seconds: finish.t0.elapsed().as_secs_f64(),
         cancelled,

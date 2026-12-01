@@ -5,6 +5,7 @@ pub mod atomic;
 pub mod derive;
 pub mod flags;
 pub mod i18n;
+pub mod media;
 pub mod path;
 pub mod sysinfo;
 pub mod tools;

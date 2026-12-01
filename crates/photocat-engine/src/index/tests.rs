@@ -342,6 +342,43 @@ fn a_catalogue_of_another_algorithm_is_read_again() {
     assert_eq!(third.skipped, 1, "and the rows are trusted again");
 }
 
+/// M32.3: the medium of the folder is measured once, stored with its moment, and the next pass reads
+/// the stored number instead of touching the disk again — and the report carries it either way.
+#[test]
+fn the_medium_is_measured_once() {
+    let dir = std::env::temp_dir().join(format!("photocat-index-medium-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("a temp folder");
+    let img = dir.join("photo.png");
+    if !img.exists() {
+        image::RgbImage::from_pixel(30, 20, image::Rgb([1, 2, 3]))
+            .save(&img)
+            .expect("the fixture");
+    }
+    let db_path = temp_db("medium");
+    let thumbs = std::env::temp_dir()
+        .join(format!("photocat-index-medium-thumbs-{}", std::process::id()));
+    let tools = photocat_core::tools::Tools::default();
+    let first = super::run_with(&dir, 1, &db_path, &thumbs, &tools, Lang::En, None)
+        .expect("the folder is indexed");
+    let (reading, readers) = first.medium.expect("a folder with a file can be measured");
+    assert!(reading.bytes > 0 && readers >= 1);
+    assert!(
+        first.to_string().contains("the medium reads"),
+        "the report says how fast the folder came: {first}"
+    );
+    assert!(
+        db::get_setting(&db::open(&db_path).expect("the database opens"), &format!("media:{path}", path = dir.canonicalize().expect("the folder").display())).is_some(),
+        "the reading is stored with its moment for the next pass"
+    );
+    let second = super::run_with(&dir, 1, &db_path, &thumbs, &tools, Lang::En, None)
+        .expect("the folder is indexed again");
+    let (again, _) = second.medium.expect("the stored reading answers");
+    assert_eq!(
+        again.bytes, reading.bytes,
+        "the second pass used the stored reading, not a new probe"
+    );
+}
+
 #[test]
 fn an_unchanged_file_is_skipped() {
     assert!(can_skip(Some(&e()), 10, 100, "image"));

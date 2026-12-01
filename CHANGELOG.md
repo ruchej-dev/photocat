@@ -165,6 +165,10 @@ maintainer needs. A release takes the `[Unreleased]` section, gives it a version
 - A photo is read once during indexing: the sha256, the decoded frame and the EXIF facts come from
   the same bytes instead of three reads of the same file, and a file too large to hold keeps the
   old streaming path and is counted in the report [M32.1].
+- An index run measures the folder it is about to walk — 16 MiB read, two seconds at most — and
+  takes as many readers as that medium can feed (all of the budget on a fast disk, a quarter on a
+  middling one, two on a slow one); the number and the readers are shown by the pass, in its history
+  and by `doctor`, and the reading is reused for a week [M32.3].
 - Indexing decodes a JPEG at a fraction of its pixels, which is all a 320 px preview, the dHash and
   the sharpness need: on the corpus the photos went from 45–47 s to 5.3–5.5 s and a whole index run
   from 52.6 s to 12.7 s, the duplicate groups re-measured to 99 / 231 against 101 / 234; the hashes

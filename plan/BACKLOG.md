@@ -3896,7 +3896,7 @@ log (the phases and the counters are enough to explain a run).
 
 ---
 
-## M32 — indexing: one read, photos first, and the medium decides (planned 2026-11-30; M32.1, M32.2 and M32.5 done 2026-12-01)
+## M32 — indexing: one read, photos first, and the medium decides (planned 2026-11-30; M32.1–M32.5 done 2026-12-01, M32.4 in part)
 
 **Goal.** An index run reads each file once, shows a usable grid in minutes instead of hours, and
 behaves differently on an SSD, an HDD, a network share and a removable disk — because the right
@@ -3958,35 +3958,44 @@ never writes into the owner's cache), two tests.
 `crates/photocat-data/src/db/progress.rs`, `crates/photocat-cli/src/report.rs`,
 `crates/photocat-ui/src/widgets.rs`, `crates/photocat-core/src/i18n/terms/reports.rs`.
 
-**M32.3 — the medium is detected and named.**
+**M32.3 — the medium is measured and named. ✅ (done 2026-12-01, not as planned: ADR 0062)**
 **Goal.** The app knows what it is reading from, and says so.
+**What was planned.** `Media { Hdd, Ssd, Network, Removable, Unknown }` per mount point from
+`/sys/block/<dev>/queue/rotational`, `/proc/mounts`, `GetDriveTypeW` + `IOCTL_STORAGE_QUERY_PROPERTY`,
+`statfs` + `diskutil`; a measured probe only as a cross-check.
+**Why it changed.** The OS answers the wrong question: what a pass needs is how fast *this* folder
+comes *now* — a USB SSD is not a spinning disk, a share may be cached, and the second run is served by
+the page cache whatever the disk is. The three platform readers would also be written blind (this
+machine has one SSD), and AGENTS.md §7 asks for a measurement before a change is called done. ADR 0062
+records the trade and what it forbids.
 **Acceptance criteria.**
-1. `Media { Hdd, Ssd, Network, Removable, Unknown }` per mount point: Linux `/sys/block/<dev>/queue/
-rotational`, `/sys/block/<dev>/removable`, the USB path of the device and `/proc/mounts`'s fs type
-(`cifs`, `nfs`, `nfs4`, `smbfs`, `sshfs`, `fuse.*`); Windows `GetDriveTypeW` (`DRIVE_REMOTE`,
-`DRIVE_REMOVABLE`) plus `IOCTL_STORAGE_QUERY_PROPERTY` (`StorageDeviceSeekPenaltyProperty`,
-`StorageDeviceProperty`/BusType); macOS `statfs`'s `f_fstypename` and `diskutil info`, else `Unknown`.
-2. A measured probe cross-checks the guess in under 1 s and only reads: 64 MB sequential plus 32
-random 4 KB reads; the ratio decides `Hdd` vs `Ssd`; the result is cached per mount point with its
-source (“the system” / “measured”) and a date.
-3. The folder block names the medium next to each root, and `doctor` prints it.
-**Files.** `crates/photocat-core/src/media.rs`, `crates/photocat-ui/src/shell/left_panel.rs`,
-`crates/photocat-cli/src/doctor.rs`.
+1. ✅ One short measured read of the folder (`core::media::probe`): 16 MiB at most, eight files at most,
+   2 s at most, reading only — the archive invariant holds and the probe's own test checks that the
+   file it read is unchanged.
+2. ✅ The class and the readers: `Fast` ≥ 500 MB/s — the budget's threads, `Medium` 100–500 — a
+   quarter (≥ 2), `Slow` < 100 — two; a folder that cannot be measured falls back to the budget.
+3. ✅ Named where the owner looks: the CLI line and the status bar end with “the medium reads
+   778.6 MiB/s · 12 threads”, the `runs` row's `media` field carries the same sentence, and `doctor`
+   prints it per catalogue folder from the stored reading.
+4. ✅ Measured on the corpus: 778.6 MiB/s (15.9 MB in 19.4 ms) → 12 readers; the next pass reused the
+   stored number without probing; `index` 15.5 s and 0.5 s on the unchanged second run.
+**Done.** `crates/photocat-core/src/media.rs` (`Reading`, `Medium`, `probe`, the bounded walk),
+`db::{media_reading, set_media_reading}` (`settings["media:<root>"]`, a week), `index::run_with`
+(the probe, the readers, `Stats::medium`, the row's `media`), `doctor`. Tests: `the_medium_decides_the_readers`,
+`a_probe_reads_a_sample_and_writes_nothing`, `the_medium_is_measured_once`.
+**Files.** `crates/photocat-core/src/media.rs`, `crates/photocat-data/src/db/settings.rs`,
+`crates/photocat-engine/src/index/{mod,writer,tests}.rs`, `crates/photocat-cli/src/doctor.rs`.
 
-**M32.4 — the profile of a medium.**
+**M32.4 — the profile of a medium. ✅ half done 2026-12-01**
 **Goal.** One table decides the readers, the order and the batching for a medium.
-**Acceptance criteria.**
-1. `Profile { readers, batch_bytes, order, read_once, ffmpeg_jobs }`: HDD 1–2 readers, a batch of 8–16
-files in path order; SSD/NVMe readers from the budget, per file, any order; network 2–4 readers with
-larger batches to hide the round trip; removable 2 readers; `Unknown` 4 readers, today's behaviour.
-2. The readers are threads with a bounded queue (`std::sync::mpsc::sync_channel`, no new
-dependency) whose capacity × batch is inside the memory budget; a full queue stalls the reader
-instead of the memory.
-3. A total is set before the walk for the phases of M32.2, and the progress shows files/s and an ETA.
-4. A network share that disappears mid-pass stops the phase with the reason and keeps what was
-done; a removable disk that is unplugged does the same.
-5. `--threads N` (CLI) and the settings override the profile's readers.
-**Files.** `crates/photocat-engine/src/index/{run,plan}.rs`, `crates/photocat-core/src/media.rs`.
+**What is done.** The readers: `Medium::readers(budget)` — all of the budget's threads on a fast
+medium, a quarter on a middling one, two on a slow one (ADR 0062); the class comes from the measured
+reading, not from a constant, and it is stored with the folder.
+**What waits.** The order of the walk on a slow medium (path order instead of readdir order, against
+seek thrashing) and a batch size that follows the medium are **not** written: this machine has no
+spinning disk and no share to measure them on, and an unmeasured tuning is a guess the constitution
+does not allow (AGENTS.md §7). The lever that matters — how many files are read at once — is in.
+**Files.** `crates/photocat-core/src/media.rs`, `crates/photocat-engine/src/index/mod.rs`.
 
 **M32.5 — a cheap decode for the preview and the dHash. ✅ (done 2026-12-01)**
 **Goal.** A 24 MP (or 108 MP) JPEG is not decoded at full size to produce a 320 px preview.

@@ -321,6 +321,13 @@ walkdir → Vec<PathBuf> → photos, videos ──► phase 1: photos (rayon, jo
    between the phases: the writer commits what it holds and answers (`Msg::Flush`)
 ```
 
+- **The medium is measured, and the readers follow it (M32.3, ADR 0062).** Before the pool is built,
+  `core::media::probe` reads up to 16 MiB of the folder (eight files at most, two seconds at most,
+  reading only) and answers bytes a second; the class it gives (`Fast` ≥ 500 MB/s, `Medium` 100–500,
+  `Slow` < 100) decides the readers: all of the budget's threads, a quarter (at least two), or two.
+  The reading is stored per folder in `settings["media:<root>"]` for a week, so a slow share is not
+  paid for on every run; it is printed by the report line, the `runs` row's `media` and `doctor`.
+  Nothing is asked from the operating system, so one code path serves every platform.
 - **The preview, the dHash and the sharpness come from a scaled decode (M32.5, ADR 0061).** On
   Linux a JPEG is decoded at the DCT scale that still covers the preview (`derive::fast_frame_bytes`,
   one `dct_factor` shared with the viewer), and the frame it gives is what the preview, the dHash and
@@ -1159,6 +1166,8 @@ not with a different labelled set.
 | 2026-12-01 | the corpus, 2 230 files / 21.2 GiB (1 972 photos, 258 videos), a fresh DB per run over the warm preview cache, release build (M32.2) | `index --jobs 16` with the pass split into a photo phase and a video phase, the writer flushing between them; a second connection reads the catalogue every 50 ms | three runs: **52.8 / 54.2 / 62.7 s** (inside the M32.1 range, so the split costs nothing); the report says **Фото: 1 972 файла (3.8 ГиБ) за 45.3–46.6 с · Видео: 258 файлов (17.4 ГиБ) за 7.3–8.5 с**; the first video row appears **46.5 s and 47.9 s** into its run, and at that moment the catalogue already holds **all 1 972 photos and no others** — the grid is complete while the videos are still ahead |
 
 | 2026-12-01 | the corpus, 2 230 files / 21.2 GiB (1 972 photos, 258 videos), a fresh DB per run, release build (M32.5) | `index --jobs 16` with the preview, the dHash and the sharpness computed from a DCT-scaled frame (Linux: libjpeg-turbo at the 1/8…1/2 scale); four runs with the previews already cached, then one with a fresh `PHOTOCAT_CACHE`; `dupes --max-dist 6` on the new catalogue | **12.1 / 12.7 / 13.0 / 13.5 s** against the **52.6 s** of M32.1 (4.1×), the photo phase **5.3–5.5 s** against 45.3–46.6 s (8.5×), the video phase unchanged at 6.5–7.8 s; a cold preview cache **22.9 s** (1 972 previews written in the 5.6 s photo phase, 258 `ffmpeg` runs in 17.1 s), previews 33 MB, one error (the known broken JPEG). The 12 032×9 024 JPEG reports its own pixels while its frame is 1 504×1 128. The hashes changed as ADR 0061 says: **99 groups / 231 files / 213.1 MiB** against **101 / 234 / 210.3 MiB**, seven groups with another composition |
+
+| 2026-12-01 | the corpus root on this machine (an SSD), release build (M32.3) | `core::media::probe` — one `Read` loop over eight files at most, 16 MiB at most, 2 s at most; then the same reading from `settings` by the next pass | **778.6 MiB/s** (15.9 MB in 19.4 ms, and 655.6 MiB/s on a second run of the same probe) → `Fast` → **12 readers**, the budget's threads; the second pass read the stored number and probed nothing; `doctor` prints `…/Фотографии с телефона: the medium reads 778.6 MiB/s · 12 threads`; the probe file's size and mtime are unchanged after it |
 
 Rule: numbers without a corpus and a date do not enter the table.
 

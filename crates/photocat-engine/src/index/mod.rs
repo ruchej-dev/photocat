@@ -119,6 +119,8 @@ pub struct Stats {
     pub streamed: usize,
     /// The catalogue was re-read because its hashes came from another algorithm (M32.5).
     pub rehashed: bool,
+    /// How fast the folder read and how many readers that gave (M32.3); `None` — not measured.
+    pub medium: Option<(photocat_core::media::Reading, usize)>,
     /// What each phase of the pass did, in the order it ran (M32.2).
     pub phases: Vec<PhaseStats>,
     pub bytes: i64,
@@ -167,6 +169,11 @@ impl std::fmt::Display for Stats {
                     format!("{:.1}", ph.seconds),
                 ],
             ))?;
+        }
+        if let Some((reading, readers)) = &self.medium {
+            // The number the readers were chosen by, so “slow” has a measurement behind it.
+            f.write_str(" · ")?;
+            f.write_str(&media_sentence(self.lang, reading, *readers))?;
         }
         if self.rehashed {
             // The one line that explains why a run that used to take a second took minutes: every
@@ -294,21 +301,50 @@ pub fn run_with(
     }
 
     let budget = Budget::for_machine(Some(jobs));
+    // The medium is measured, not asked from the OS (M32.3, ADR 0062): one short read of this
+    // folder says how fast it comes, and the readers follow — a page cache or an SSD reads with the
+    // budget's threads, a spinning disk with a quarter of them, a slow link with two. A reading
+    // younger than a week answers without touching the disk; a stored one is refreshed by the pass
+    // that measured it.
+    let root_text = root.display().to_string();
+    let reading = match db::open(db_path).ok().and_then(|c| db::media_reading(&c, &root_text)) {
+        Some(r) => r,
+        None => {
+            let r = photocat_core::media::probe(&root);
+            if let (Some(r), Ok(conn)) = (r, db::open(db_path)) {
+                let _ = db::set_media_reading(&conn, &root_text, &r);
+            }
+            r.unwrap_or(photocat_core::media::Reading {
+                bytes: 0,
+                seconds: 1.0,
+            })
+        }
+    };
+    let readers = if reading.bytes == 0 {
+        // Nothing to measure: the pass falls back to the budget, exactly as before M32.3.
+        budget.threads()
+    } else {
+        reading.medium().readers(budget.threads())
+    };
     let pool = rayon::ThreadPoolBuilder::new()
-        .num_threads(budget.threads())
+        .num_threads(readers)
         .build()?;
     // From here on nothing returns early: the writer owns the mark and `clear_mark` takes it away
     // whatever the writer answered.
     mark.save(&db::open(db_path)?)?;
     // The row of this pass (M31.1): `interrupted` until the writer commits the last batch and the
     // result together.
-    let root_text = root.display().to_string();
+    let media_text = if reading.bytes == 0 {
+        "photo+video".to_string()
+    } else {
+        format!("photo+video · {}", media_sentence(lang, &reading, readers))
+    };
     let run = db::runs::Run::start(
         db_path,
         db::runs::Start {
             kind: "index",
             root: Some(&root_text),
-            media: Some("photo+video"),
+            media: Some(&media_text),
             threads: budget.threads(),
             lang,
         },
@@ -456,6 +492,7 @@ pub fn run_with(
         p.spend = budget.spend();
         p.by_phase = by_phase;
         p.rehash = rehash;
+        p.medium = (reading.bytes > 0).then_some((reading, readers));
     }
     let _ = ready_tx.send(());
     let stats = writer
@@ -474,6 +511,27 @@ pub fn run_with(
         p.finish();
     }
     Ok(stats)
+}
+
+/// A rate for the owner: "2.3 GiB/s", in the language of the report.
+fn media_rate(lang: Lang, bytes_per_second: f64) -> String {
+    i18n::fill(
+        lang,
+        "{}/s",
+        &[db::human_in(lang, bytes_per_second.max(0.0) as i64)],
+    )
+}
+
+/// The one sentence about the measured medium (M32.3), shared by the run's row and by the report.
+pub fn media_sentence(lang: Lang, reading: &photocat_core::media::Reading, readers: usize) -> String {
+    i18n::fill(
+        lang,
+        "the medium reads {} · {}",
+        &[
+            media_rate(lang, reading.bps()),
+            i18n::count(lang, readers, "thread"),
+        ],
+    )
 }
 
 /// The rows of a phase reach the catalogue before the next phase starts (M32.2): the writer

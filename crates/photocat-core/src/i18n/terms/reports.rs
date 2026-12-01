@@ -115,6 +115,8 @@ pub const TERMS: &[(&str, &str)] = &[
         " · the hashes changed: every file was read again",
         " · хеши изменились: все файлы прочитаны заново",
     ),
+    ("the medium reads {} · {}", "носитель читает {} · {}"),
+    ("{}/s", "{}/с"),
     ("Photos 1/2", "Фото 1/2"),
     ("Videos 2/2", "Видео 2/2"),
     (" · {}: {} ({}) in {} s", " · {}: {} ({}) за {} с"),

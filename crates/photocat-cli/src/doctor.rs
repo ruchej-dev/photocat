@@ -3,6 +3,7 @@
 use photocat_data::db;
 use photocat_core::i18n;
 use photocat_core::derive;
+use photocat_engine::index;
 use photocat_ml::embed;
 use photocat_ml::faces;
 use photocat_core::flags::flag_str;
@@ -47,6 +48,26 @@ pub fn run(args: &[String]) -> Result<()> {
             ]
         )
     );
+
+    // The medium of each folder, as the last pass measured it (M32.3, ADR 0062): the number the
+    // readers follow. `doctor` prints what is stored instead of reading 16 MiB of every folder.
+    for root in &settings.roots {
+        if let Some(reading) = db::media_reading(&conn, root) {
+            let readers =
+                photocat_core::media::Medium::of(reading.bps()).readers(budget.threads());
+            println!(
+                "{}",
+                i18n::fill(
+                    lang,
+                    "{}: {}",
+                    &[
+                        root.clone(),
+                        index::media_sentence(lang, &reading, readers),
+                    ]
+                )
+            );
+        }
+    }
 
     programs(lang, &settings);
 
