@@ -86,7 +86,7 @@ fn a_switched_off_folder_hides_its_files_and_keeps_its_rows() {
         let conn = db::open(&db_path).expect("a temporary DB");
         let mut a = file_row(0, "image", "a.jpg");
         a.path = format!("{root_a}/a.jpg");
-        a.thumb = Some("aa/aaaaaaaaaaaaaaaaaaaaaaaa.jpg".into());
+        a.sha256 = "aa".repeat(32);
         let mut b1 = file_row(0, "image", "b1.jpg");
         b1.path = format!("{root_b}/b1.jpg");
         let mut b2 = file_row(0, "image", "b2.jpg");
@@ -166,13 +166,12 @@ fn a_switched_off_folder_hides_its_files_and_keeps_its_rows() {
             .query_row("SELECT COUNT(*) FROM files", [], |r| r.get(0))
             .expect("a count");
         assert_eq!(files, 4, "a switched-off folder lost its rows");
-        let thumb: Option<String> = conn
-            .query_row("SELECT thumb FROM files WHERE id=?1", [id_a], |r| r.get(0))
-            .expect("the preview path");
+        let rows = db::load_all(&conn).expect("the rows are read");
+        let hidden = rows.iter().find(|r| r.id == id_a).expect("a hidden row");
         assert_eq!(
-            thumb.as_deref(),
-            Some("aa/aaaaaaaaaaaaaaaaaaaaaaaa.jpg"),
-            "the preview of a hidden file was dropped"
+            hidden.thumb,
+            Some(photocat_core::derive::Profile::default().rel(&hidden.sha256[..24])),
+            "the derived preview of a hidden file was dropped"
         );
         let tags: i64 = conn
             .query_row(
@@ -338,7 +337,7 @@ fn the_folder_list_indexes_the_first_catalog_with_no_model() {
     assert_eq!(rows, 1, "the row is in the index with no model at all");
     assert_eq!(app.items.len(), 1, "the window shows what it indexed");
     assert!(
-        app.items[0].thumb.is_none(),
+        app.has_no_preview(&app.items[0]),
         "the broken JPEG stays without a preview"
     );
     assert!(

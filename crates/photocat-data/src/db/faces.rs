@@ -74,9 +74,13 @@ pub struct FaceCluster {
     pub photos: i64,
 }
 
-/// sha256 of the files already scanned for faces: file_id → sha256 at the time of the pass.
+/// sha256 of the files already scanned for faces: file_id → the file's current sha256. Since
+/// schema 15 the row names no hash of its own (M33.5): the trigger removes it with a change.
 pub fn face_scan_shas(conn: &Connection) -> Result<HashMap<i64, String>> {
-    let mut st = conn.prepare("SELECT file_id, sha256 FROM face_scans")?;
+    let mut st = conn.prepare(
+        "SELECT s.file_id, COALESCE(lower(hex(f.sha256)),'') FROM face_scans s
+         JOIN files f ON f.id = s.file_id",
+    )?;
     let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
     let mut out = HashMap::new();
     for r in rows {
@@ -90,7 +94,7 @@ pub fn face_scan_shas(conn: &Connection) -> Result<HashMap<i64, String>> {
 pub fn save_faces_for_file(
     conn: &Connection,
     file_id: i64,
-    sha256: &str,
+    _sha256: &str,
     faces: &[FaceRow],
 ) -> Result<()> {
     conn.execute(
@@ -100,13 +104,12 @@ pub fn save_faces_for_file(
     conn.execute("DELETE FROM faces WHERE file_id=?1", params![file_id])?;
     {
         let mut st = conn.prepare(
-            "INSERT INTO faces(file_id,sha256,x,y,w,h,score,quality,thumb,embedding,dtype,created_at)
-             VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)",
+            "INSERT INTO faces(file_id,x,y,w,h,score,quality,thumb,embedding,dtype,created_at)
+             VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)",
         )?;
         for f in faces {
             st.execute(params![
                 file_id,
-                sha256,
                 f.x,
                 f.y,
                 f.w,
@@ -121,10 +124,10 @@ pub fn save_faces_for_file(
         }
     }
     conn.execute(
-        "INSERT INTO face_scans(file_id,sha256,faces,created_at) VALUES(?1,?2,?3,?4)
+        "INSERT INTO face_scans(file_id,faces,created_at) VALUES(?1,?2,?3)
          ON CONFLICT(file_id) DO UPDATE SET
-            sha256=excluded.sha256, faces=excluded.faces, created_at=excluded.created_at",
-        params![file_id, sha256, faces.len() as i64, now()],
+            faces=excluded.faces, created_at=excluded.created_at",
+        params![file_id, faces.len() as i64, now()],
     )?;
     Ok(())
 }
@@ -498,12 +501,14 @@ pub fn delete_empty_face_clusters(conn: &Connection) -> Result<usize> {
 
 /// The plan of the face pass: `(photos in all, not scanned yet)`.
 pub fn face_scan_plan(conn: &Connection) -> Result<(usize, usize)> {
-    let images: i64 = conn.query_row("SELECT COUNT(*) FROM files WHERE kind='image'", [], |r| {
+    let images: i64 = conn.query_row("SELECT COUNT(*) FROM files WHERE kind=1", [], |r| {
         r.get(0)
     })?;
+    // Since schema 15 a scan row carries no hash of its own (M33.5): the trigger removes it when
+    // the content changes, so "not scanned" is simply "no row".
     let todo: i64 = conn.query_row(
         "SELECT COUNT(*) FROM files f LEFT JOIN face_scans s ON s.file_id=f.id
-         WHERE f.kind='image' AND COALESCE(s.sha256,'') != COALESCE(f.sha256,'')",
+         WHERE f.kind=1 AND s.file_id IS NULL",
         [],
         |r| r.get(0),
     )?;

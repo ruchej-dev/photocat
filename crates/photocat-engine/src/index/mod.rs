@@ -565,11 +565,12 @@ pub struct Existing {
     pub kind: String,
 }
 
-/// Whether the preview the row names is really there and not empty.
+/// Whether the preview this row derives is really there and not empty.
 ///
-/// The row is written after the rename (M29.5), so a name in `files.thumb` means a complete file —
-/// unless the bytes themselves were lost with the power or the cache was emptied by hand. Such a
-/// file is processed again instead of showing a hole that no pass would ever fill.
+/// Since schema 15 the path is not stored (M33.5): it is `<profile>/<2>/<sha[..24]>.jpg`, so the
+/// row names a preview only in the sense that one could exist. A file written after its rename
+/// (M29.5) is complete — unless the bytes were lost with the power or the cache was emptied by
+/// hand; such a file is processed again instead of showing a hole that no pass would ever fill.
 ///
 /// The preview must also belong to the profile this pass writes (M33.1): a changed size or quality
 /// is a new set of previews beside the old one, so every file is rendered once into the new folder

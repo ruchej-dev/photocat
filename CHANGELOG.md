@@ -45,6 +45,10 @@ maintainer needs. A release takes the `[Unreleased]` section, gives it a version
 
 ### Changed
 
+- A file row stores the hash as 32 bytes instead of a 64-character string, the kind and the date
+  source as one-byte codes and the camera as a dictionary id, and the preview path is derived from
+  the hash and the profile: the four derived tables keep no copy of the hash and the corpus database
+  after "Compact" is 8.7 MB instead of 9.1 MB [M33.5].
 - A tag row is four numbers instead of two strings: the tags and their sources live in two
   dictionaries, so the corpus database is 9.1 MB after "Compact" instead of 14.4 MB (a tag row
   206 → 22 bytes) and the tags, the filter and the search see exactly the same thing [M33.4].

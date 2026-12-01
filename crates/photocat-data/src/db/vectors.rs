@@ -12,6 +12,9 @@
 //! the form it was written in (`dtype`), so a database of schema 12 is still read as f32 until the
 //! migration rewrites it once — a value is decoded by what its own row says, not by a constant.
 
+use anyhow::Result;
+use rusqlite::{params, Connection};
+
 /// The `dtype` of every row this build writes.
 pub const DTYPE_F16: &str = "f16";
 /// The `dtype` of a schema 12 database; the migration of schema 13 rewrites those rows once.
@@ -116,4 +119,48 @@ pub fn f16_to_f32(h: u16) -> f32 {
         sign | ((exp + 112) << 23) | (mant << 13)
     };
     f32::from_bits(bits)
+}
+
+/// Rewrite the vector BLOBs of a schema 12 database as f16 (M33.2). Both tables in one
+/// transaction: an upgrade either lands whole or leaves the store exactly as it was.
+pub(super) fn shrink_vectors(c: &Connection) -> Result<()> {
+    let tx = c.unchecked_transaction()?;
+    for (table, column) in [("embeddings", "vec"), ("faces", "embedding")] {
+        shrink_vector_column(&tx, table, column)?;
+    }
+    tx.commit()?;
+    Ok(())
+}
+
+/// One table's vectors, rowid by rowid, a thousand rows at a time inside the caller's transaction.
+/// The new BLOB and its `dtype` are one UPDATE, so a row never claims f16 while holding f32.
+fn shrink_vector_column(c: &Connection, table: &str, column: &str) -> Result<()> {
+    let select = format!(
+        "SELECT rowid, {column}, dtype FROM {table}
+         WHERE rowid > ?1 AND dtype <> '{DTYPE_F16}' ORDER BY rowid LIMIT 1000"
+    );
+    let update = format!("UPDATE {table} SET {column}=?1, dtype=?2 WHERE rowid=?3");
+    let mut last = 0i64;
+    loop {
+        let batch: Vec<(i64, Vec<u8>)> = {
+            let mut st = c.prepare(&select)?;
+            let rows = st.query_map([last], |r| {
+                let blob: Vec<u8> = r.get(1)?;
+                let dtype: String = r.get(2)?;
+                Ok((r.get(0)?, f16_blob(&decode(&blob, &dtype))))
+            })?;
+            rows.collect::<rusqlite::Result<Vec<_>>>()?
+        };
+        let Some(&(last_id, _)) = batch.last() else {
+            break;
+        };
+        {
+            let mut st = c.prepare(&update)?;
+            for (id, blob) in &batch {
+                st.execute(params![blob, DTYPE_F16, id])?;
+            }
+        }
+        last = last_id;
+    }
+    Ok(())
 }

@@ -4,10 +4,10 @@
 //! (M27.3): a table is found by its subject, the way it is created is found in this file.
 
 use anyhow::{Context, Result};
-use rusqlite::{params, Connection, OpenFlags};
+use rusqlite::{Connection, OpenFlags};
 use std::path::{Path, PathBuf};
 
-use super::vectors::{decode, f16_blob, DTYPE_F16, DTYPE_F32};
+use super::vectors::DTYPE_F32;
 
 pub fn cache_dir() -> PathBuf {
     // A portable copy names its cache itself (the Windows release's launcher does): the database,
@@ -45,7 +45,7 @@ pub fn open(db: &Path) -> Result<Connection> {
 /// The schema version. It changes together with the DDL below: old DBs catch up once.
 /// While the version matches, `open` writes nothing — the DB can be read in parallel
 /// with a long pass (indexing, OCR) without hitting a lock.
-pub(super) const SCHEMA_VERSION: i64 = 14;
+pub(super) const SCHEMA_VERSION: i64 = 15;
 
 pub(super) fn init(c: &Connection) -> Result<()> {
     // `busy_timeout` has to outlast an index batch (M29.1): the writer gives the write lock back at
@@ -74,24 +74,28 @@ fn create_tables(c: &Connection) -> Result<()> {
             path       TEXT NOT NULL UNIQUE,
             size       INTEGER NOT NULL,
             mtime      INTEGER,
-            sha256     TEXT,
-            kind       TEXT NOT NULL,
+            sha256     BLOB,
+            kind       INTEGER NOT NULL,
             width      INTEGER,
             height     INTEGER,
             taken_at   TEXT,
-            taken_src  TEXT,
+            taken_src  INTEGER,
             lat        REAL,
             lon        REAL,
-            camera     TEXT,
+            camera     INTEGER,
             dhash      INTEGER,
             sharpness  REAL,
-            thumb      TEXT,
             decision   TEXT,
             indexed_at INTEGER NOT NULL
          );
          CREATE INDEX IF NOT EXISTS idx_sha   ON files(sha256);
          CREATE INDEX IF NOT EXISTS idx_taken ON files(taken_at);
          CREATE INDEX IF NOT EXISTS idx_dhash ON files(dhash);
+         -- The camera is a dictionary id (M33.5): a phone writes the same string on every row.
+         CREATE TABLE IF NOT EXISTS cameras(
+            id   INTEGER PRIMARY KEY,
+            name TEXT NOT NULL UNIQUE
+         );
          CREATE TABLE IF NOT EXISTS tag_names(
             id  INTEGER PRIMARY KEY,
             tag TEXT NOT NULL UNIQUE
@@ -141,7 +145,6 @@ fn create_tables(c: &Connection) -> Result<()> {
          CREATE TABLE IF NOT EXISTS embeddings(
             file_id INTEGER NOT NULL,
             model   TEXT NOT NULL,
-            sha256  TEXT NOT NULL,
             dim     INTEGER NOT NULL,
             dtype   TEXT NOT NULL DEFAULT 'f16',
             vec     BLOB NOT NULL,
@@ -150,7 +153,6 @@ fn create_tables(c: &Connection) -> Result<()> {
          CREATE INDEX IF NOT EXISTS idx_emb_model ON embeddings(model);
          CREATE TABLE IF NOT EXISTS ocr(
             file_id    INTEGER PRIMARY KEY,
-            sha256     TEXT NOT NULL,
             lang       TEXT NOT NULL,
             text       TEXT NOT NULL,
             chars      INTEGER NOT NULL,
@@ -171,30 +173,9 @@ fn create_tables(c: &Connection) -> Result<()> {
             VALUES('delete', old.file_id, old.text);
             INSERT INTO ocr_fts(rowid, text) VALUES (new.file_id, new.text);
          END;
-         CREATE TRIGGER IF NOT EXISTS invalidate_ocr_after_sha_change
-         AFTER UPDATE OF sha256 ON files
-         WHEN old.sha256 IS NOT new.sha256
-         BEGIN
-            DELETE FROM ocr WHERE file_id = new.id;
-         END;
-         CREATE TRIGGER IF NOT EXISTS clear_hidden_tags_after_sha_change
-         AFTER UPDATE OF sha256 ON files
-         WHEN old.sha256 IS NOT new.sha256
-         BEGIN
-            DELETE FROM tag_hidden WHERE file_id = new.id;
-         END;
-         CREATE TRIGGER IF NOT EXISTS invalidate_clip_after_sha_change
-         AFTER UPDATE OF sha256 ON files
-         WHEN old.sha256 IS NOT new.sha256
-         BEGIN
-            DELETE FROM embeddings WHERE file_id = new.id;
-            DELETE FROM tags WHERE file_id = new.id
-               AND (source = 'clip' OR source LIKE 'clip:%');
-         END;
          CREATE TABLE IF NOT EXISTS faces(
             id         INTEGER PRIMARY KEY,
             file_id    INTEGER NOT NULL,
-            sha256     TEXT NOT NULL,
             x          INTEGER NOT NULL,
             y          INTEGER NOT NULL,
             w          INTEGER NOT NULL,
@@ -225,18 +206,9 @@ fn create_tables(c: &Connection) -> Result<()> {
          CREATE INDEX IF NOT EXISTS idx_face_matches_cluster ON face_matches(cluster_id);
          CREATE TABLE IF NOT EXISTS face_scans(
             file_id    INTEGER PRIMARY KEY,
-            sha256     TEXT NOT NULL,
             faces      INTEGER NOT NULL,
             created_at INTEGER NOT NULL
          );
-         CREATE TRIGGER IF NOT EXISTS invalidate_faces_after_sha_change
-         AFTER UPDATE OF sha256 ON files
-         WHEN old.sha256 IS NOT new.sha256
-         BEGIN
-            DELETE FROM face_matches WHERE face_id IN (SELECT id FROM faces WHERE file_id = new.id);
-            DELETE FROM faces WHERE file_id = new.id;
-            DELETE FROM face_scans WHERE file_id = new.id;
-         END;
          CREATE TABLE IF NOT EXISTS albums(
             id         INTEGER PRIMARY KEY,
             parent_id  INTEGER NOT NULL DEFAULT 0,
@@ -259,6 +231,49 @@ fn create_tables(c: &Connection) -> Result<()> {
          CREATE INDEX IF NOT EXISTS album_files_file ON album_files(file_id);",
     )?;
     create_runs(c)?;
+    create_file_triggers(c)?;
+    Ok(())
+}
+
+/// The four triggers that drop a file's derived rows when its content changes (M33.5). They read
+/// `files.sha256` only: the derived tables stopped copying the hash, so a row that still exists is
+/// current by construction. A rebuild of `files` drops them with the old table, so both
+/// `create_tables` and the schema-15 migration create them from this one place.
+fn create_file_triggers(c: &Connection) -> Result<()> {
+    c.execute_batch(
+        "DROP TRIGGER IF EXISTS invalidate_ocr_after_sha_change;
+         DROP TRIGGER IF EXISTS clear_hidden_tags_after_sha_change;
+         DROP TRIGGER IF EXISTS invalidate_clip_after_sha_change;
+         DROP TRIGGER IF EXISTS invalidate_faces_after_sha_change;
+         CREATE TRIGGER invalidate_ocr_after_sha_change
+         AFTER UPDATE OF sha256 ON files
+         WHEN old.sha256 IS NOT new.sha256
+         BEGIN
+            DELETE FROM ocr WHERE file_id = new.id;
+         END;
+         CREATE TRIGGER clear_hidden_tags_after_sha_change
+         AFTER UPDATE OF sha256 ON files
+         WHEN old.sha256 IS NOT new.sha256
+         BEGIN
+            DELETE FROM tag_hidden WHERE file_id = new.id;
+         END;
+         CREATE TRIGGER invalidate_clip_after_sha_change
+         AFTER UPDATE OF sha256 ON files
+         WHEN old.sha256 IS NOT new.sha256
+         BEGIN
+            DELETE FROM embeddings WHERE file_id = new.id;
+            DELETE FROM tags WHERE file_id = new.id AND source_id IN
+               (SELECT id FROM tag_sources WHERE source = 'clip' OR source LIKE 'clip:%');
+         END;
+         CREATE TRIGGER invalidate_faces_after_sha_change
+         AFTER UPDATE OF sha256 ON files
+         WHEN old.sha256 IS NOT new.sha256
+         BEGIN
+            DELETE FROM face_matches WHERE face_id IN (SELECT id FROM faces WHERE file_id = new.id);
+            DELETE FROM faces WHERE file_id = new.id;
+            DELETE FROM face_scans WHERE file_id = new.id;
+         END;",
+    )?;
     Ok(())
 }
 
@@ -348,24 +363,6 @@ fn migrate(c: &Connection, version: i64) -> Result<()> {
     if version < 14 {
         tag_ids(c)?;
     }
-    c.execute_batch(
-        "DROP TRIGGER IF EXISTS invalidate_clip_after_sha_change;
-         CREATE TRIGGER invalidate_clip_after_sha_change
-         AFTER UPDATE OF sha256 ON files
-         WHEN old.sha256 IS NOT new.sha256
-         BEGIN
-            DELETE FROM embeddings WHERE file_id = new.id;
-            DELETE FROM tags WHERE file_id = new.id AND source_id IN
-               (SELECT id FROM tag_sources WHERE source = 'clip' OR source LIKE 'clip:%');
-         END;",
-    )?;
-    // Schema 8: image previews follow the EXIF orientation (M22). Old previews of
-    // phone portraits lie on their side, so the preview path is cleared: the next
-    // `index` sees `thumb IS NULL` and recomputes the frame. Files, tags and albums are
-    // untouched, nothing on disk changes.
-    if version < 8 {
-        c.execute("UPDATE files SET thumb = NULL WHERE kind = 'image'", [])?;
-    }
     // Schema 11: a path has one spelling (M36.1). `canonicalize` on Windows answers with a
     // verbatim path (`\\?\C:\Users\…`), and 0.1.0 stored it: those rows could not be compared
     // with the folder the owner picked (`C:\Users\…`), so the folder switch and the per-catalog
@@ -384,25 +381,99 @@ fn migrate(c: &Connection, version: i64) -> Result<()> {
             [],
         )?;
     }
-    // The trigger of an older version does not know `face_matches`: it is replaced here, because
-    // `CREATE TRIGGER IF NOT EXISTS` would keep the old body (as with the CLIP trigger above).
-    c.execute_batch(
-        "DROP TRIGGER IF EXISTS invalidate_faces_after_sha_change;
-         CREATE TRIGGER invalidate_faces_after_sha_change
-         AFTER UPDATE OF sha256 ON files
-         WHEN old.sha256 IS NOT new.sha256
-         BEGIN
-            DELETE FROM face_matches WHERE face_id IN (SELECT id FROM faces WHERE file_id = new.id);
-            DELETE FROM faces WHERE file_id = new.id;
-            DELETE FROM face_scans WHERE file_id = new.id;
-         END;",
-    )?;
     // Schema 13: the vectors are stored as f16 (M33.2) — a 512-number vector is 1 KiB instead of
     // 2, and the archive gives back ~47 MB. One transaction in batches of a thousand rows: the
     // 380 MiB store of the owner's archive never stands in memory, and a process killed in the
     // middle rolls the whole step back, so no row is half-converted.
     if version < 13 {
-        shrink_vectors(c)?;
+        super::vectors::shrink_vectors(c)?;
+    }
+    // Schema 15: a file row stops repeating what can be derived (M33.5), and the four derived
+    // tables stop copying the hash the trigger already guards. The rebuild keeps every id, so
+    // tags, faces, text, albums and the owner's decisions point at the same files.
+    if version < 15 {
+        rebuild_files(c)?;
+        drop_duplicate_shas(c)?;
+    }
+    // The rebuild of `files` drops its triggers with the old table; the derived tables no longer
+    // carry a hash of their own, so all four are created once here, from the current body.
+    create_file_triggers(c)?;
+    Ok(())
+}
+
+/// Schema 15: a file row stops repeating words (M33.5). The hash becomes 32 bytes of BLOB, the
+/// kind and the source of the date become one-byte codes, the camera moves into `cameras`, and the
+/// preview path is derived from the hash and the profile, so the column goes.
+///
+/// The table is rebuilt in one transaction with its ids kept: every derived row still points at
+/// the same file. A process killed in the middle leaves the old table exactly as it was.
+fn rebuild_files(c: &Connection) -> Result<()> {
+    if !has_column(c, "files", "thumb")? {
+        return Ok(()); // made by `create_tables`: already the new shape
+    }
+    let tx = c.unchecked_transaction()?;
+    tx.execute_batch(
+        "CREATE TABLE IF NOT EXISTS cameras(
+            id   INTEGER PRIMARY KEY,
+            name TEXT NOT NULL UNIQUE
+         );
+         INSERT OR IGNORE INTO cameras(name)
+            SELECT DISTINCT camera FROM files WHERE camera IS NOT NULL AND camera <> '';
+         CREATE TABLE files_v15(
+            id         INTEGER PRIMARY KEY,
+            path       TEXT NOT NULL UNIQUE,
+            size       INTEGER NOT NULL,
+            mtime      INTEGER,
+            sha256     BLOB,
+            kind       INTEGER NOT NULL,
+            width      INTEGER,
+            height     INTEGER,
+            taken_at   TEXT,
+            taken_src  INTEGER,
+            lat        REAL,
+            lon        REAL,
+            camera     INTEGER,
+            dhash      INTEGER,
+            sharpness  REAL,
+            duration_s REAL,
+            decision   TEXT,
+            indexed_at INTEGER NOT NULL,
+            trashed_at INTEGER
+         );
+         INSERT INTO files_v15(id,path,size,mtime,sha256,kind,width,height,taken_at,taken_src,
+                lat,lon,camera,dhash,sharpness,duration_s,decision,indexed_at,trashed_at)
+            SELECT id,path,size,mtime,
+                   CASE WHEN sha256 IS NULL OR length(sha256) <> 64 THEN NULL ELSE unhex(sha256) END,
+                   CASE kind WHEN 'image' THEN 1 WHEN 'video' THEN 2 ELSE 0 END,
+                   width,height,taken_at,
+                   CASE taken_src WHEN 'exif' THEN 1 WHEN 'filename' THEN 2 WHEN 'mtime' THEN 3
+                                  ELSE 0 END,
+                   lat,lon,
+                   (SELECT id FROM cameras c WHERE c.name = files.camera),
+                   dhash,sharpness,duration_s,decision,indexed_at,trashed_at
+              FROM files;
+         DROP TABLE files;
+         ALTER TABLE files_v15 RENAME TO files;
+         CREATE INDEX idx_sha   ON files(sha256);
+         CREATE INDEX idx_taken ON files(taken_at);
+         CREATE INDEX idx_dhash ON files(dhash);",
+    )?;
+    tx.commit()?;
+    Ok(())
+}
+
+/// Schema 15: the four derived tables stop copying the file's hash (M33.5). The trigger removes a
+/// row when the hash changes, so a row that exists is current and needs no hash of its own.
+fn drop_duplicate_shas(c: &Connection) -> Result<()> {
+    for (table, column) in [
+        ("embeddings", "sha256"),
+        ("ocr", "sha256"),
+        ("faces", "sha256"),
+        ("face_scans", "sha256"),
+    ] {
+        if has_column(c, table, column)? {
+            c.execute_batch(&format!("ALTER TABLE {table} DROP COLUMN {column}"))?;
+        }
     }
     Ok(())
 }
@@ -563,51 +634,6 @@ fn normalize_paths(c: &Connection) -> Result<()> {
         if clean != path {
             c.execute("UPDATE files SET path=?2 WHERE id=?1", rusqlite::params![id, clean])?;
         }
-    }
-    Ok(())
-}
-
-/// Rewrite the vector BLOBs of schema 12 as f16 (M33.2). Both tables in one transaction: an
-/// upgrade either lands whole or leaves the store exactly as it was, and the owner can stop it by
-/// ending the process.
-fn shrink_vectors(c: &Connection) -> Result<()> {
-    let tx = c.unchecked_transaction()?;
-    for (table, column) in [("embeddings", "vec"), ("faces", "embedding")] {
-        shrink_vector_column(&tx, table, column)?;
-    }
-    tx.commit()?;
-    Ok(())
-}
-
-/// One table's vectors, rowid by rowid, a thousand rows at a time inside the caller's transaction.
-/// The new BLOB and its `dtype` are one UPDATE, so a row never claims f16 while holding f32.
-fn shrink_vector_column(c: &Connection, table: &str, column: &str) -> Result<()> {
-    let select = format!(
-        "SELECT rowid, {column}, dtype FROM {table}
-         WHERE rowid > ?1 AND dtype <> '{DTYPE_F16}' ORDER BY rowid LIMIT 1000"
-    );
-    let update = format!("UPDATE {table} SET {column}=?1, dtype=?2 WHERE rowid=?3");
-    let mut last = 0i64;
-    loop {
-        let batch: Vec<(i64, Vec<u8>)> = {
-            let mut st = c.prepare(&select)?;
-            let rows = st.query_map([last], |r| {
-                let blob: Vec<u8> = r.get(1)?;
-                let dtype: String = r.get(2)?;
-                Ok((r.get(0)?, f16_blob(&decode(&blob, &dtype))))
-            })?;
-            rows.collect::<rusqlite::Result<Vec<_>>>()?
-        };
-        let Some(&(last_id, _)) = batch.last() else {
-            break;
-        };
-        {
-            let mut st = c.prepare(&update)?;
-            for (id, blob) in &batch {
-                st.execute(params![blob, DTYPE_F16, id])?;
-            }
-        }
-        last = last_id;
     }
     Ok(())
 }

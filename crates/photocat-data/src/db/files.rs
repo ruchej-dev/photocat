@@ -5,6 +5,7 @@ use rusqlite::{Connection, params};
 use std::collections::HashMap;
 use std::path::Path;
 
+use photocat_core::derive::Profile;
 use photocat_core::i18n::{self, Lang};
 
 use super::albums::resequence_album_files;
@@ -125,6 +126,7 @@ pub struct FileRow {
     pub path: String,
     pub size: i64,
     pub mtime: i64,
+/// The digest as hex characters; the DB stores it as a 32-byte BLOB (M33.5).
     pub sha256: String,
     pub kind: String,
     pub width: i64,
@@ -138,6 +140,8 @@ pub struct FileRow {
     pub sharpness: Option<f64>,
 /// The video duration in seconds; `NULL` for photos and for files without ffprobe.
     pub duration_s: Option<f64>,
+/// The preview path relative to `<cache>/photocat/thumbs`, derived from `sha256` and the profile
+/// and never stored (M33.5); `None` means there is no hash to name a preview with.
     pub thumb: Option<String>,
 /// The owner's decision on a duplicate: `keep` | `drop` | `NULL` (undecided).
     pub decision: Option<String>,
@@ -147,39 +151,109 @@ pub struct FileRow {
 }
 
 pub fn insert(conn: &Connection, r: &FileRow) -> Result<()> {
+    // The camera is a dictionary id (M33.5): the row of a phone would repeat one string.
+    let camera = camera_id(conn, r.camera.as_deref())?;
     conn.execute(
-        "INSERT INTO files(path,size,mtime,sha256,kind,width,height,taken_at,taken_src,lat,lon,camera,dhash,sharpness,duration_s,thumb,decision,indexed_at)
-         VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18)
+        "INSERT INTO files(path,size,mtime,sha256,kind,width,height,taken_at,taken_src,lat,lon,camera,dhash,sharpness,duration_s,decision,indexed_at)
+         VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17)
          ON CONFLICT(path) DO UPDATE SET
             size=excluded.size, sha256=excluded.sha256, kind=excluded.kind,
             width=excluded.width, height=excluded.height, taken_at=excluded.taken_at,
             taken_src=excluded.taken_src, lat=excluded.lat, lon=excluded.lon,
             camera=excluded.camera, dhash=excluded.dhash, sharpness=excluded.sharpness,
-            duration_s=excluded.duration_s,
-            thumb=excluded.thumb, indexed_at=excluded.indexed_at,
+            duration_s=excluded.duration_s, indexed_at=excluded.indexed_at,
             decision=CASE WHEN files.sha256 IS excluded.sha256 THEN files.decision ELSE NULL END",
         params![
             r.path,
             r.size,
             r.mtime,
-            r.sha256,
-            r.kind,
+            sha_blob(&r.sha256),
+            kind_code(&r.kind),
             r.width,
             r.height,
             r.taken_at,
-            r.taken_src,
+            taken_code(&r.taken_src),
             r.lat,
             r.lon,
-            r.camera,
+            camera,
             r.dhash,
             r.sharpness,
             r.duration_s,
-            r.thumb,
             r.decision,
             now(),
         ],
     )?;
     Ok(())
+}
+
+/// A file kind as one byte (M33.5): the word is not repeated on every row.
+fn kind_code(kind: &str) -> i64 {
+    match kind {
+        "image" => 1,
+        "video" => 2,
+        _ => 0,
+    }
+}
+
+fn kind_name(code: i64) -> String {
+    match code {
+        1 => "image",
+        2 => "video",
+        _ => "other",
+    }
+    .to_string()
+}
+
+/// The source of the shooting date as one byte (M33.5).
+fn taken_code(src: &str) -> i64 {
+    match src {
+        "exif" => 1,
+        "filename" => 2,
+        "mtime" => 3,
+        _ => 0,
+    }
+}
+
+fn taken_name(code: i64) -> String {
+    match code {
+        1 => "exif",
+        2 => "filename",
+        3 => "mtime",
+        _ => "",
+    }
+    .to_string()
+}
+
+/// The 32 bytes of the digest as a BLOB (M33.5). An empty or malformed string is "no hash".
+fn sha_blob(sha: &str) -> Option<Vec<u8>> {
+    let (pairs, rest) = sha.as_bytes().as_chunks::<2>();
+    if pairs.is_empty() || !rest.is_empty() {
+        return None;
+    }
+    let mut out = Vec::with_capacity(pairs.len());
+    for pair in pairs {
+        let hi = (pair[0] as char).to_digit(16)?;
+        let lo = (pair[1] as char).to_digit(16)?;
+        out.push((hi as u8) << 4 | lo as u8);
+    }
+    Some(out)
+}
+
+/// The preview path is derived, not stored (M33.5): the hash and the profile name it, so a
+/// changed profile is a new folder and every file is rendered once into it.
+pub(super) fn preview_rel(sha: &str, profile: Profile) -> Option<String> {
+    (sha.len() >= 24).then(|| profile.rel(&sha[..24]))
+}
+
+/// The dictionary id of a camera name, written on first sight (M33.5).
+fn camera_id(conn: &Connection, camera: Option<&str>) -> Result<Option<i64>> {
+    let Some(name) = camera.filter(|c| !c.is_empty()) else {
+        return Ok(None);
+    };
+    conn.execute("INSERT OR IGNORE INTO cameras(name) VALUES(?1)", [name])?;
+    Ok(conn
+        .query_row("SELECT id FROM cameras WHERE name=?1", [name], |r| r.get(0))
+        .ok())
 }
 
 /// Mark one file of a group "keep", the rest "spare". Originals are untouched: DB rows only.
@@ -209,49 +283,53 @@ pub fn now() -> i64 {
 }
 
 pub fn load_all(conn: &Connection) -> Result<Vec<FileRow>> {
-    load_where(conn, "trashed_at IS NULL")
+    load_where(conn, "f.trashed_at IS NULL")
 }
 
 /// The files of the app trash: still on disk, but hidden from the usual views.
 pub fn load_trashed(conn: &Connection) -> Result<Vec<FileRow>> {
-    load_where(conn, "trashed_at IS NOT NULL")
+    load_where(conn, "f.trashed_at IS NOT NULL")
 }
 
-const FILE_COLUMNS: &str = "id,path,size,sha256,kind,COALESCE(width,0),COALESCE(height,0),
-                taken_at,COALESCE(taken_src,''),lat,lon,camera,dhash,sharpness,duration_s,thumb,decision,trashed_at,
-                COALESCE(mtime,0)";
+const FILE_COLUMNS: &str = "f.id,f.path,f.size,COALESCE(lower(hex(f.sha256)),''),f.kind,
+                COALESCE(f.width,0),COALESCE(f.height,0),f.taken_at,COALESCE(f.taken_src,0),
+                f.lat,f.lon,c.name,f.dhash,f.sharpness,f.duration_s,f.decision,f.trashed_at,
+                COALESCE(f.mtime,0)";
 
-pub(super) fn file_from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<FileRow> {
+pub(super) fn file_from_row(r: &rusqlite::Row<'_>, profile: Profile) -> rusqlite::Result<FileRow> {
+    let sha256: String = r.get(3)?;
     Ok(FileRow {
         id: r.get(0)?,
         path: r.get(1)?,
         size: r.get(2)?,
-        mtime: r.get(18)?,
-        sha256: r.get::<_, Option<String>>(3)?.unwrap_or_default(),
-        kind: r.get(4)?,
+        mtime: r.get(17)?,
+        thumb: preview_rel(&sha256, profile),
+        sha256,
+        kind: kind_name(r.get(4)?),
         width: r.get(5)?,
         height: r.get(6)?,
         taken_at: r.get(7)?,
-        taken_src: r.get(8)?,
+        taken_src: taken_name(r.get(8)?),
         lat: r.get(9)?,
         lon: r.get(10)?,
         camera: r.get(11)?,
         dhash: r.get(12)?,
         sharpness: r.get(13)?,
         duration_s: r.get(14)?,
-        thumb: r.get(15)?,
-        decision: r.get(16)?,
-        trashed_at: r.get(17)?,
+        decision: r.get(15)?,
+        trashed_at: r.get(16)?,
     })
 }
 
 fn load_where(conn: &Connection, filter: &str) -> Result<Vec<FileRow>> {
+    let profile = load_settings(conn).preview_profile();
     let sql = format!(
-        "SELECT {FILE_COLUMNS} FROM files WHERE {filter}
-         ORDER BY COALESCE(taken_at,'9999') , path"
+        "SELECT {FILE_COLUMNS} FROM files f LEFT JOIN cameras c ON c.id = f.camera
+         WHERE {filter}
+         ORDER BY COALESCE(f.taken_at,'9999') , f.path"
     );
     let mut st = conn.prepare(&sql)?;
-    let rows = st.query_map([], file_from_row)?;
+    let rows = st.query_map([], |r| file_from_row(r, profile))?;
     let mut out = Vec::new();
     for r in rows {
         out.push(r?);
@@ -376,7 +454,7 @@ pub fn stats_text(lang: Lang, db_path: &Path) -> Result<String> {
     )?;
     let rows = st.query_map([], |r| {
         Ok((
-            r.get::<_, String>(0)?,
+            r.get::<_, i64>(0)?,
             r.get::<_, i64>(1)?,
             r.get::<_, i64>(2)?,
         ))
@@ -394,7 +472,7 @@ pub fn stats_text(lang: Lang, db_path: &Path) -> Result<String> {
         let (k, n, b) = r?;
         total_n += n;
         total_b += b;
-        let _ = writeln!(out, "{:<10} {:>10} {:>12}", k, n, human_in(lang, b));
+        let _ = writeln!(out, "{:<10} {:>10} {:>12}", kind_name(k), n, human_in(lang, b));
     }
     let no_date: i64 = conn.query_row(
         "SELECT COUNT(*) FROM files WHERE taken_at IS NULL",
@@ -510,7 +588,7 @@ pub fn stats_text(lang: Lang, db_path: &Path) -> Result<String> {
     );
     let (vid_n, vid_dur): (i64, f64) = conn.query_row(
         "SELECT COUNT(*), COALESCE(SUM(duration_s),0) FROM files
-         WHERE kind='video' AND duration_s IS NOT NULL",
+         WHERE kind=2 AND duration_s IS NOT NULL",
         [],
         |r| Ok((r.get(0)?, r.get(1)?)),
     )?;

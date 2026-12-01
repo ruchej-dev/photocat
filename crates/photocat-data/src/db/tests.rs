@@ -253,6 +253,67 @@ fn schema_upgrade_keeps_old_db() {
     assert_eq!(loaded[0].duration_s, None);
 }
 
+/// M33.5: the file row carries the hash as 32 bytes, and a changed hash still drops every derived
+/// row. Since schema 15 the four derived tables name no hash of their own: the trigger reads
+/// `files.sha256`, so a row that survived is current by construction.
+#[test]
+fn a_changed_hash_drops_every_derived_row_of_schema_15() {
+    let c = Connection::open_in_memory().unwrap();
+    init(&c).unwrap();
+    let first = "aa".repeat(32);
+    insert(&c, &row("/a.jpg", &first, 1.0)).unwrap();
+    let id = id_of(&c, "/a.jpg");
+    let (kind, length): (String, i64) = c
+        .query_row(
+            "SELECT typeof(sha256), length(sha256) FROM files WHERE id=?1",
+            [id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!((kind.as_str(), length), ("blob", 32), "the hash is 32 bytes");
+    replace_tags(&c, id, "clip:m", &[("beach".into(), 0.5)]).unwrap();
+    save_embedding(&c, id, "m", &first, &[1.0, 0.0]).unwrap();
+    save_ocr(&c, id, &first, "eng", "receipt").unwrap();
+    save_faces_for_file(
+        &c,
+        id,
+        &first,
+        &[FaceRow {
+            id: 0,
+            x: 0,
+            y: 0,
+            w: 10,
+            h: 10,
+            score: 0.9,
+            quality: 0.8,
+            thumb: None,
+            embedding: vec![1.0, 0.0],
+            cluster_id: None,
+            manual: false,
+        }],
+    )
+    .unwrap();
+    c.execute(
+        "INSERT INTO tag_hidden(file_id,tag,hidden_at) VALUES(?1,'beach',0)",
+        [id],
+    )
+    .unwrap();
+    assert!(!embedding_shas(&c, "m").unwrap().is_empty());
+    assert!(load_ocr(&c, id).unwrap().is_some());
+    assert!(!load_faces(&c).unwrap().is_empty());
+    assert!(!face_scan_shas(&c).unwrap().is_empty());
+    assert!(!load_hidden_counts(&c).unwrap().is_empty());
+
+    let second = "bb".repeat(32);
+    insert(&c, &row("/a.jpg", &second, 1.0)).unwrap();
+    assert!(load_tags(&c, "clip:m").unwrap().is_empty(), "the CLIP tags stay");
+    assert!(embedding_shas(&c, "m").unwrap().is_empty(), "the vector stays");
+    assert_eq!(load_ocr(&c, id).unwrap(), None, "the text stays");
+    assert!(load_faces(&c).unwrap().is_empty(), "the faces stay");
+    assert!(face_scan_shas(&c).unwrap().is_empty(), "the scan mark stays");
+    assert!(load_hidden_counts(&c).unwrap().is_empty(), "the hidden tag stays");
+}
+
 /// Schema 7: tags of different models live side by side, and a sha256 change drops every CLIP tag.
 #[test]
 fn migration_7_does_not_mix_the_tags_of_two_models() {
@@ -956,10 +1017,15 @@ fn the_album_tree_follows_the_order_and_counts_files() {
 fn an_album_carries_up_to_four_previews_in_its_order() {
     let c = Connection::open_in_memory().unwrap();
     init(&c).unwrap();
+    // A preview path is derived from the hash and the current profile (M33.5), so the test names
+    // real 32-byte digests and asks the same derivation for its answer.
+    let sha = |i: u8| format!("{i:02x}").repeat(32);
+    let rel = |i: u8| {
+        photocat_core::derive::Profile::default().rel(&format!("{i:02x}").repeat(12))
+    };
     let mut ids = Vec::new();
-    for i in 0..6 {
-        let mut r = row(&format!("/{i}.jpg"), &format!("sha{i}"), 1.0);
-        r.thumb = Some(format!("thumbs/{i}.jpg"));
+    for i in 0..6u8 {
+        let r = row(&format!("/{i}.jpg"), &sha(i), 1.0);
         insert(&c, &r).unwrap();
         ids.push(id_of(&c, &format!("/{i}.jpg")));
     }
@@ -973,19 +1039,13 @@ fn an_album_carries_up_to_four_previews_in_its_order() {
             .find(|n| n.id == album)
             .unwrap()
     };
-    assert_eq!(
-        node(&c).covers,
-        ["thumbs/3.jpg", "thumbs/5.jpg", "thumbs/1.jpg", "thumbs/4.jpg"]
-    );
-    // A trashed file and a file without a preview drop out; the next ones fill the mosaic.
+    assert_eq!(node(&c).covers, [rel(3), rel(5), rel(1), rel(4)]);
+    // A trashed file and a file without a hash drop out; the next ones fill the mosaic.
     c.execute("UPDATE files SET trashed_at=1 WHERE id=?1", [ids[3]])
         .unwrap();
-    c.execute("UPDATE files SET thumb=NULL WHERE id=?1", [ids[5]])
+    c.execute("UPDATE files SET sha256=NULL WHERE id=?1", [ids[5]])
         .unwrap();
-    assert_eq!(
-        node(&c).covers,
-        ["thumbs/1.jpg", "thumbs/4.jpg", "thumbs/0.jpg", "thumbs/2.jpg"]
-    );
+    assert_eq!(node(&c).covers, [rel(1), rel(4), rel(0), rel(2)]);
 }
 
 #[test]
@@ -1303,30 +1363,43 @@ fn the_tag_dictionary_is_stored_in_the_db_per_model() {
 #[test]
 fn an_old_db_gains_albums_and_keeps_its_files() {
     let c = Connection::open_in_memory().unwrap();
-    c.execute_batch(
+    let sha_a = "a".repeat(64);
+    let sha_b = "b".repeat(64);
+    c.execute_batch(&format!(
         "CREATE TABLE files(
             id INTEGER PRIMARY KEY, path TEXT NOT NULL UNIQUE, size INTEGER NOT NULL,
             mtime INTEGER, sha256 TEXT, kind TEXT NOT NULL, width INTEGER, height INTEGER,
             taken_at TEXT, taken_src TEXT, lat REAL, lon REAL, camera TEXT, dhash INTEGER,
             thumb TEXT, indexed_at INTEGER NOT NULL);
-         INSERT INTO files(path,size,kind,thumb,indexed_at)
-            VALUES('/old.jpg',10,'image','aa/old.jpg',0);
-         INSERT INTO files(path,size,kind,thumb,indexed_at)
-            VALUES('/old.mp4',20,'video','bb/old.jpg',0);
-         PRAGMA user_version=4;",
-    )
+         INSERT INTO files(path,size,sha256,kind,taken_src,camera,thumb,indexed_at)
+            VALUES('/old.jpg',10,'{sha_a}','image','exif','Phone','aa/old.jpg',0);
+         INSERT INTO files(path,size,sha256,kind,taken_src,thumb,indexed_at)
+            VALUES('/old.mp4',20,'{sha_b}','video',NULL,'bb/old.jpg',0);
+         PRAGMA user_version=4;"
+    ))
     .unwrap();
     init(&c).unwrap();
     let version: i64 = c.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
     assert_eq!(version, SCHEMA_VERSION);
     assert_eq!(load_all(&c).unwrap().len(), 2);
-    // Schema 8 (M22): image previews are recomputed with the EXIF rotation, so the path
-    // is cleared; a video cover stays, no rows are lost.
+    // Schema 15 (M33.5): the hash is 32 bytes and the preview is derived from it and the profile,
+    // the source of the date is a code and the camera is a dictionary id. No rows are lost.
     let rows = load_all(&c).unwrap();
     let image = rows.iter().find(|r| r.kind == "image").unwrap();
-    assert!(image.thumb.is_none(), "the image preview must be recomputed");
+    assert_eq!(image.sha256, sha_a);
+    assert_eq!(
+        image.thumb.as_deref(),
+        Some(photocat_core::derive::Profile::default().rel(&sha_a[..24]).as_str())
+    );
+    assert_eq!(image.taken_src, "exif");
+    assert_eq!(image.camera.as_deref(), Some("Phone"));
     let video = rows.iter().find(|r| r.kind == "video").unwrap();
-    assert_eq!(video.thumb.as_deref(), Some("bb/old.jpg"));
+    assert_eq!(video.sha256, sha_b);
+    assert_eq!(video.taken_src, "");
+    let camera: i64 = c
+        .query_row("SELECT COUNT(*) FROM cameras WHERE name='Phone'", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(camera, 1, "the camera is one dictionary row");
     let album = create_album(&c, 0, "Старое", "").unwrap();
     add_to_album(&c, album, &[id_of(&c, "/old.jpg")]).unwrap();
     assert_eq!(album_items(&c, album).unwrap().len(), 1);
@@ -1582,9 +1655,9 @@ fn forgetting_a_catalog_removes_only_its_analysis() {
             )
             .unwrap();
             c.execute(
-                "INSERT INTO faces(file_id,sha256,x,y,w,h,score,quality,thumb,embedding,created_at)
-                 VALUES(?1,?2,0,0,0,0,0.9,0.5,NULL,x'0000',0)",
-                params![id, sha],
+                "INSERT INTO faces(file_id,x,y,w,h,score,quality,thumb,embedding,created_at)
+                 VALUES(?1,0,0,0,0,0.9,0.5,NULL,x'0000',0)",
+                params![id],
             )
             .unwrap();
         }

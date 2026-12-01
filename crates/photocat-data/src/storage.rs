@@ -105,14 +105,14 @@ impl PreviewEstimate {
 pub fn preview_estimate(db_path: &Path, profile: Profile, sample: usize) -> Result<PreviewEstimate> {
     let conn = db::open(db_path)?;
     let files: i64 = conn.query_row(
-        "SELECT COUNT(*) FROM files WHERE trashed_at IS NULL AND kind IN ('image','video') AND thumb IS NOT NULL",
+        "SELECT COUNT(*) FROM files WHERE trashed_at IS NULL AND kind IN (1,2) AND sha256 IS NOT NULL",
         [],
         |r| r.get(0),
     )?;
     // Spread over the catalogue instead of the first twenty rows: neighbouring ids are often one
     // series of a phone, and a series is not the archive.
     let mut st = conn.prepare(
-        "SELECT path FROM files WHERE trashed_at IS NULL AND kind = 'image' AND thumb IS NOT NULL
+        "SELECT path FROM files WHERE trashed_at IS NULL AND kind = 1 AND sha256 IS NOT NULL
          ORDER BY (id * 1103515245 + 12345) % 9973 LIMIT ?1",
     )?;
     let paths: Vec<String> = st
@@ -164,25 +164,18 @@ pub fn clear_thumbs(db_path: &Path) -> Result<Cleared> {
     Ok(cleared)
 }
 
-/// One profile of the preview cache (M33.1): `thumbs/320-q75/` and the rows that name it. The other
-/// profiles stay, and their rows keep the previews they point at.
-pub fn clear_thumbs_profile(db_path: &Path, profile: Profile) -> Result<Cleared> {
+/// One profile of the preview cache (M33.1): `thumbs/320-q75/`. The other profiles stay. Since
+/// schema 15 the path is derived from the hash and the current profile (M33.5), so there is no row
+/// to clear: the missing file is what tells the grid and the next index that the preview is gone.
+pub fn clear_thumbs_profile(_db_path: &Path, profile: Profile) -> Result<Cleared> {
     let name = profile.name();
-    let cleared = clear_cache_dir(&db::cache_dir().join("thumbs").join(&name))?;
-    let conn = db::open(db_path)?;
-    conn.execute(
-        "UPDATE files SET thumb = NULL WHERE substr(thumb, 1, ?1) = ?2",
-        rusqlite::params![name.len() as i64 + 1, format!("{name}/")],
-    )?;
-    Ok(cleared)
+    clear_cache_dir(&db::cache_dir().join("thumbs").join(&name))
 }
 
-/// Null the `thumb` column: `index::can_skip` asks it, so a cleared preview comes back with the
-/// next pass. Split from the folder removal, which touches the owner's cache and is not called in
-/// tests (M25.4).
-pub fn forget_thumbs(db_path: &Path) -> Result<()> {
-    let conn = db::open(db_path)?;
-    conn.execute("UPDATE files SET thumb = NULL", [])?;
+/// The preview path is derived since schema 15 (M33.5): a cleared preview is a file that is not
+/// there, which `index::preview_ok` and the window's missing-preview pass both see. The function
+/// stays for the callers that used to null the column; it has nothing to write.
+pub fn forget_thumbs(_db_path: &Path) -> Result<()> {
     Ok(())
 }
 

@@ -91,9 +91,13 @@ pub fn remove_user_tag(db: &Path, file_id: i64, tag: &str) -> Result<()> {
     Ok(())
 }
 
-/// sha256 of the vectors already computed: file_id → the file's sha256 at the time of the run.
+/// sha256 of the vectors already computed: file_id → the file's current sha256. Since schema 15
+/// the derived tables name no hash of their own (M33.5): a row the trigger kept is current.
 pub fn embedding_shas(conn: &Connection, model: &str) -> Result<HashMap<i64, String>> {
-    let mut st = conn.prepare("SELECT file_id, sha256 FROM embeddings WHERE model=?1")?;
+    let mut st = conn.prepare(
+        "SELECT e.file_id, COALESCE(lower(hex(f.sha256)),'') FROM embeddings e
+         JOIN files f ON f.id = e.file_id WHERE e.model=?1",
+    )?;
     let rows = st.query_map([model], |r| Ok((r.get(0)?, r.get(1)?)))?;
     let mut out = HashMap::new();
     for r in rows {
@@ -138,23 +142,15 @@ pub fn save_embedding(
     conn: &Connection,
     file_id: i64,
     model: &str,
-    sha256: &str,
+    _sha256: &str,
     vec: &[f32],
 ) -> Result<()> {
     let blob = f16_blob(vec);
     conn.execute(
-        "INSERT INTO embeddings(file_id,model,sha256,dim,dtype,vec) VALUES(?1,?2,?3,?4,?5,?6)
+        "INSERT INTO embeddings(file_id,model,dim,dtype,vec) VALUES(?1,?2,?3,?4,?5)
          ON CONFLICT(file_id,model) DO UPDATE SET
-            sha256=excluded.sha256, dim=excluded.dim,
-            dtype=excluded.dtype, vec=excluded.vec",
-        params![
-            file_id,
-            model,
-            sha256,
-            vec.len() as i64,
-            DTYPE_F16,
-            blob
-        ],
+            dim=excluded.dim, dtype=excluded.dtype, vec=excluded.vec",
+        params![file_id, model, vec.len() as i64, DTYPE_F16, blob],
     )?;
     Ok(())
 }
@@ -240,21 +236,22 @@ pub struct TaggedFile {
 }
 
 pub fn tagged_files(conn: &Connection, source: &str) -> Result<Vec<TaggedFile>> {
+    let profile = super::settings::load_settings(conn).preview_profile();
     let mut st = conn.prepare(
-        "SELECT f.id, f.path, f.sha256, f.thumb
+        "SELECT f.id, f.path, COALESCE(lower(hex(f.sha256)),'')
          FROM files f
-         WHERE f.kind='image' AND f.thumb IS NOT NULL AND f.trashed_at IS NULL
-           AND f.sha256 IS NOT NULL AND f.sha256 <> ''
+         WHERE f.kind=1 AND f.trashed_at IS NULL AND f.sha256 IS NOT NULL
            AND EXISTS(SELECT 1 FROM tags t WHERE t.file_id=f.id
                       AND t.source_id=(SELECT id FROM tag_sources WHERE source=?1))
          ORDER BY f.sha256",
     )?;
     let rows = st.query_map([source], |r| {
+        let sha256: String = r.get(2)?;
         Ok(TaggedFile {
             id: r.get(0)?,
             path: r.get(1)?,
-            sha256: r.get(2)?,
-            thumb: r.get(3)?,
+            thumb: super::files::preview_rel(&sha256, profile),
+            sha256,
         })
     })?;
     let mut out = Vec::new();
@@ -264,9 +261,12 @@ pub fn tagged_files(conn: &Connection, source: &str) -> Result<Vec<TaggedFile>> 
     Ok(out)
 }
 
-/// sha256 of the text already recognized for a file: file_id → the file's sha256 at the time of the OCR.
+/// sha256 of the text already recognized for a file: file_id → the file's current sha256.
 pub fn ocr_shas(conn: &Connection) -> Result<HashMap<i64, String>> {
-    let mut st = conn.prepare("SELECT file_id, sha256 FROM ocr")?;
+    let mut st = conn.prepare(
+        "SELECT o.file_id, COALESCE(lower(hex(f.sha256)),'') FROM ocr o
+         JOIN files f ON f.id = o.file_id",
+    )?;
     let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
     let mut out = HashMap::new();
     for r in rows {
@@ -280,24 +280,17 @@ pub fn ocr_shas(conn: &Connection) -> Result<HashMap<i64, String>> {
 pub fn save_ocr(
     conn: &Connection,
     file_id: i64,
-    sha256: &str,
+    _sha256: &str,
     lang: &str,
     text: &str,
 ) -> Result<()> {
     conn.execute(
-        "INSERT INTO ocr(file_id,sha256,lang,text,chars,created_at)
-         VALUES(?1,?2,?3,?4,?5,?6)
+        "INSERT INTO ocr(file_id,lang,text,chars,created_at)
+         VALUES(?1,?2,?3,?4,?5)
          ON CONFLICT(file_id) DO UPDATE SET
-            sha256=excluded.sha256, lang=excluded.lang, text=excluded.text,
+            lang=excluded.lang, text=excluded.text,
             chars=excluded.chars, created_at=excluded.created_at",
-        params![
-            file_id,
-            sha256,
-            lang,
-            text,
-            text.chars().count() as i64,
-            now()
-        ],
+        params![file_id, lang, text, text.chars().count() as i64, now()],
     )?;
     Ok(())
 }

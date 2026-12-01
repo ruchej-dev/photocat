@@ -2078,3 +2078,53 @@ and the table is a dozen rows.
 
 **Forbids:** a label or a source in a `tags` row; deleting an unused `tag_names` row (its id may still
 be referenced by a row of another source); a secondary index on `tags` without a query that needs it.
+
+---
+
+## 0065. A file row stops repeating what can be derived (accepted)
+
+M33.5 measured the row: `files` cost **366 B per file** on the corpus, and four of the derived tables
+carried a copy of the same 64-character hash only because a trigger used to compare it. Two of the
+four indexes repeated the hash at 64 bytes a row.
+
+**Decision.** A `files` row holds numbers and bytes instead of words:
+
+- `sha256` is a **BLOB of 32 bytes** — the digest, not its hex spelling. The Rust side still speaks
+  hex (`FileRow.sha256`), and the DB boundary is `files::sha_blob` / `lower(hex(f.sha256))`.
+- `kind` and `taken_src` are **one-byte codes** (`files::kind_code`/`kind_name`,
+  `taken_code`/`taken_name`; `0` is "other"/"not set"). A `FileRow` still carries the string, so no
+  screen or pass changed.
+- `camera` is an id into **`cameras(id, name UNIQUE)`**. The id is written on first sight and never
+  reused or deleted, the same rule as the tag dictionaries of ADR 0064.
+- **The preview path is derived, not stored.** It is
+  `<cache>/photocat/thumbs/<side>-q<quality>/<2 chars>/<sha256[..24]>.jpg` from the settings profile
+  (M33.1). A changed profile is a different folder, and the next pass renders every file once — the
+  behaviour M33.1 already established. This is what the `thumb` column was carrying, so it goes.
+- The duplicated hash leaves `embeddings`, `ocr`, `faces` and `face_scans`. The four
+  `invalidate_*_after_sha_change` triggers read `files.sha256`; since a trigger removes a derived row
+  when the hash changes, a row that exists is current and needs no hash of its own. That is also why
+  `embedding_shas`/`ocr_shas`/`face_scan_shas` now join `files`.
+
+**The preview is now an existence check, not a stored claim.** Until schema 15 a row in `files.thumb`
+meant "the file was written after its rename" (M29.5). The path is deterministic now, so
+`index::preview_ok` and the window's missing-preview pass ask the disk; clearing the cache removes
+files and leaves paths with nothing behind them, which the next pass reads as "render it again". A
+pass that reads previews checks that the file is there before it decodes it.
+
+**Measured on the corpus DB (2 237 files).** `files` **819 200 → 487 424 B** (**366.2 → 217.9 B a
+row** as found; after a `VACUUM` at both ends 708 608 → 487 424, 316.8 → 217.9). The four indexes
+282 624 + **188 416 → 94 208** + 65 536 + 45 056 → 40 960. `ocr` 167 936 → 135 168 B, `face_scans`
+163 840 → 32 768 B; `faces` and `embeddings` keep their pages (a row is still 4 to a page). The file
+after `VACUUM` 9 109 504 → 8 658 944 B. The migration runs on `open` in one transaction and keeps
+every id; it cost **45 ms** here. A fresh index of the corpus (2 230 files, empty cache) took 26.1 s,
+the next pass 0.5 s with 2 229 skipped.
+
+**Not doing.** Storing a profile code per row to keep previews of an old profile visible: the path is
+a function of the sha and one global setting, and an extra column buys back what this milestone
+removes. Not doing: a `kinds` dictionary — three codes are cheaper than a join. Not doing: moving
+`sha256` to a separate table — the row is already the key.
+
+**Forbids:** a hex string in `files.sha256`; a word in `files.kind`, `files.taken_src` or
+`files.camera`; a hash column in a derived table; a stored preview path (the only exception is
+`faces.thumb`, a crop whose key is not the file's own preview); reading a preview without asking the
+disk whether it is there.

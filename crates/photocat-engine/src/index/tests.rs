@@ -319,10 +319,10 @@ fn the_phases_are_photos_then_videos() {
     assert_eq!(stats.phases[1].files, 1, "the video belongs to the second");
     let conn = db::open(&db_path).expect("the database opens");
     let photos: i64 = conn
-        .query_row("SELECT COUNT(*) FROM files WHERE kind='image'", [], |r| r.get(0))
+        .query_row("SELECT COUNT(*) FROM files WHERE kind=1", [], |r| r.get(0))
         .expect("the photos are counted");
     let videos: i64 = conn
-        .query_row("SELECT COUNT(*) FROM files WHERE kind='video'", [], |r| r.get(0))
+        .query_row("SELECT COUNT(*) FROM files WHERE kind=2", [], |r| r.get(0))
         .expect("the videos are counted");
     assert_eq!((photos, videos), (3, 1), "both phases reach the catalogue");
     let report = stats.to_string();

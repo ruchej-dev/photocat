@@ -4,8 +4,8 @@ use anyhow::{Context, Result};
 use rusqlite::{Connection, OptionalExtension, params};
 use std::collections::HashMap;
 
-use super::files::{FileRow, file_from_row, now};
-use super::settings::AlbumSort;
+use super::files::{FileRow, file_from_row, now, preview_rel};
+use super::settings::{AlbumSort, load_settings};
 
 /// An album tree node (M19). An album is DB rows only: no file on disk is created,
 /// changed or moved.
@@ -448,19 +448,23 @@ pub fn albums_tree(conn: &Connection) -> Result<Vec<AlbumNode>> {
     // The previews of every album in one pass, at most `ALBUM_COVERS` per album and in the album
     // order. A file without a preview is skipped, not replaced by a placeholder.
     let mut covers: HashMap<i64, Vec<String>> = HashMap::new();
+    let profile = load_settings(conn).preview_profile();
     let mut cover_st = conn.prepare(
-        "SELECT af.album_id, f.thumb FROM album_files af JOIN files f ON f.id=af.file_id
-         WHERE f.trashed_at IS NULL AND f.thumb IS NOT NULL
+        "SELECT af.album_id, lower(hex(f.sha256)) FROM album_files af JOIN files f ON f.id=af.file_id
+         WHERE f.trashed_at IS NULL AND f.sha256 IS NOT NULL
          ORDER BY af.album_id, af.position, f.id",
     )?;
     let cover_rows = cover_st.query_map([], |r| {
         Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))
     })?;
     for row in cover_rows {
-        let (album, thumb) = row?;
+        let (album, sha) = row?;
+        let Some(rel) = preview_rel(&sha, profile) else {
+            continue;
+        };
         let list = covers.entry(album).or_default();
         if list.len() < ALBUM_COVERS {
-            list.push(thumb);
+            list.push(rel);
         }
     }
     let mut by_parent: HashMap<i64, Vec<AlbumNode>> = HashMap::new();
@@ -497,14 +501,16 @@ pub fn albums_tree(conn: &Connection) -> Result<Vec<AlbumNode>> {
 /// The files of an album in its order. Includes the app trash rows: the interface
 /// hides them in the grid and counts them separately, while the data stays.
 pub fn album_items(conn: &Connection, album_id: i64) -> Result<Vec<FileRow>> {
-    let sql = "SELECT f.id, f.path, f.size, f.sha256, f.kind, COALESCE(f.width,0),
-                COALESCE(f.height,0), f.taken_at, COALESCE(f.taken_src,''), f.lat, f.lon,
-                f.camera, f.dhash, f.sharpness, f.duration_s, f.thumb, f.decision,
+    let profile = load_settings(conn).preview_profile();
+    let sql = "SELECT f.id, f.path, f.size, COALESCE(lower(hex(f.sha256)),''), f.kind, COALESCE(f.width,0),
+                COALESCE(f.height,0), f.taken_at, COALESCE(f.taken_src,0), f.lat, f.lon,
+                c.name, f.dhash, f.sharpness, f.duration_s, f.decision,
                 f.trashed_at, COALESCE(f.mtime,0)
          FROM album_files af JOIN files f ON f.id=af.file_id
+         LEFT JOIN cameras c ON c.id=f.camera
          WHERE af.album_id=?1 ORDER BY af.position, f.id";
     let mut st = conn.prepare(sql)?;
-    let rows = st.query_map([album_id], file_from_row)?;
+    let rows = st.query_map([album_id], |r| file_from_row(r, profile))?;
     let mut out = Vec::new();
     for row in rows {
         out.push(row?);

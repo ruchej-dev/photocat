@@ -384,9 +384,10 @@ walkdir → Vec<PathBuf> → photos, videos ──► phase 1: photos (rayon, jo
   run leaves whole files and at most one `.part`. The next pass sweeps the leftovers
   (`atomic::sweep_parts`: the thumbs folder at the start of an index run, the faces folder at the
   start of a face pass, the target at the start of an export), and a `.part` is never read as a
-  preview. `files.thumb` is written only after the rename; `index::preview_ok` also checks that
-  the named preview exists and is not empty, so a preview whose bytes were lost with the power is
-  rebuilt instead of leaving a hole no pass would fill. The cache paths are not fsynced: an
+  preview. Since schema 15 the preview path is derived from the hash and the current profile
+  (M33.5) and is not a column; `index::preview_ok` checks that the derived file exists and is not
+  empty, so a preview whose bytes were lost with the power is rebuilt instead of leaving a hole no
+  pass would fill. The cache paths are not fsynced: an
   `fsync` per preview cost **8–14 %** of an indexing run on the corpus (62.8 / 65.7 s without,
   71.2 / 71.6 s with) and a re-created preview is cheap; a copy of an original is flushed, because
   it is not derived data. The rename and the part removal are the only such operations outside
@@ -427,9 +428,9 @@ walkdir → Vec<PathBuf> → photos, videos ──► phase 1: photos (rayon, jo
   skipped. A video without a cover or a duration is processed again: that is an old index. On the
   corpus of 2230 files an old DB is caught up by 259 files (258 videos + 1 broken JPEG) in 10.2 s;
   a repeat takes 0.024 s. `Stats.skipped` and the line "unchanged N" show this in the GUI and the
-  CLI. Clearing the cache ("Settings → Storage → Clear the previews") also nulls `files.thumb`
-  (`storage::clear_thumbs` → `forget_thumbs`), so the rule reads "no preview" and the next pass
-  rebuilds it instead of skipping the file forever (M25.4).
+  CLI. Clearing the cache ("Settings → Storage → Clear the previews") removes the files and
+  leaves derived paths with nothing behind them (`storage::clear_thumbs`), so the rule reads "no
+  preview" and the next pass rebuilds it instead of skipping the file forever (M25.4, M33.5).
 - `Progress` is atomics + a `Mutex<String>`; the GUI and the console read it without blocking the
   workers.
 - An error in one file does not sink the run: the `errors` counter grows and the file is skipped.
@@ -471,9 +472,12 @@ folder list gives every root three boxes.
 ## DB schema
 
 ```sql
-files(id, path UNIQUE, size, mtime, sha256, kind, width, height,
+files(id, path UNIQUE, size, mtime, sha256 BLOB(32), kind, width, height,
       taken_at, taken_src, lat, lon, camera, dhash, sharpness, duration_s,
-      thumb, decision, trashed_at, indexed_at)
+      decision, trashed_at, indexed_at)
+                                       -- kind/taken_src are one-byte codes, camera a `cameras` id
+                                       -- and the preview path is derived (M33.5, schema 15)
+cameras(id, name UNIQUE)               -- the camera of a row as a dictionary id (M33.5)
 tags(file_id, tag_id, source_id, score) -- PK(source_id,file_id,tag_id), WITHOUT ROWID (M33.4):
                                        -- whatever goes out is a number; no secondary index
 tag_names(id, tag UNIQUE)              -- the labels: a word is one integer forever (M33.4)
@@ -482,21 +486,21 @@ tag_defs(model, tag_id, label, prompts, enabled, position, min_pct)
                                        -- the model's tag dictionary: label and prompts (M15.4)
 tag_hidden(file_id, tag, hidden_at)    -- the owner removed a tag from a photo
 user_tags(file_id, tag, created_at)    -- the owner's own tags, by hand
-embeddings(file_id, model, sha256, dim, dtype, vec, PRIMARY KEY(file_id, model))
+embeddings(file_id, model, dim, dtype, vec, PRIMARY KEY(file_id, model))
                                        -- dtype f16 since schema 13 (M33.2); f32 in a schema 12 row
 settings(key, value)                   -- model, path, limit, thresholds (dupes, tags, faces),
                                        -- threads, OCR languages, program paths, roots, roots_off,
                                        -- root_passes (the disabled passes of a catalog, M26.9),
                                        -- tile_size, verify_*: the check reminder (M10),
                                        -- index_run: the mark of a run in progress (M29.6)
-ocr(file_id, sha256, lang, text, chars, created_at)   -- text from a photo; PRIMARY KEY(file_id)
+ocr(file_id, lang, text, chars, created_at)           -- text from a photo; PRIMARY KEY(file_id)
 ocr_fts(text)                          -- FTS5, content='ocr', content_rowid='file_id'
-faces(id, file_id, sha256, x, y, w, h, score, quality, thumb,
+faces(id, file_id, x, y, w, h, score, quality, thumb,
       embedding, dtype, cluster_id, manual, match_score, created_at)
 face_clusters(id, label, created_at)
 face_matches(face_id, cluster_id, score, created_at) -- a proposal waiting in the quarantine
                                                      -- (M26.17, schema 10); PRIMARY KEY(face_id)
-face_scans(file_id, sha256, faces, created_at)       -- the photo has already been scanned
+face_scans(file_id, faces, created_at)               -- the photo has already been scanned
 albums(id, parent_id, position, name, name_key, note, created_at, updated_at)
 album_files(album_id, file_id, position, added_at, PRIMARY KEY(album_id, file_id))
 runs(id, kind, root, media, threads, total, done, skipped, errors, bytes, seconds,
@@ -542,8 +546,10 @@ runs(id, kind, root, media, threads, total, done, skipped, errors, bytes, second
 - `user_tags`: the owner's own tags. They are not mixed with CLIP: the filter checks both sources
   and the card shows them in a separate block. A change of `sha256` does not wipe own tags — that is
   a human decision.
-- `thumb`: a path relative to `~/.cache/photocat/thumbs/`, the key is `sha256[..24]` (identical
-  files share one preview). The preview is built **with the EXIF orientation applied** (`load_oriented`),
+- the preview path is **derived** (M33.5): `<profile>/<2 chars>/<sha256[..24]>.jpg` under
+  `~/.cache/photocat/thumbs/`, where `<profile>` is `<side>-q<quality>` from `settings` (M33.1).
+  Identical files share one preview and a changed profile is a new folder. The preview is built
+  **with the EXIF orientation applied** (`load_oriented`),
   so `width`/`height` in the row are the dimensions the owner sees, not the raw pixel order. The cached
   file is rewritten when its own dimensions do not match the expected ones — that is the only way an
   old sideways preview is cured without re-hashing the whole archive; the file is overwritten in the
@@ -566,9 +572,9 @@ runs(id, kind, root, media, threads, total, done, skipped, errors, bytes, second
   `replace_face_matches` on every step (the step is deterministic), by the owner's answers, when a
   face or a file goes away and when a group loses its last face; a proposal to a group that is gone
   does not survive `delete_empty_face_clusters`.
-- `ocr.text`: text from a photo produced by `tesseract`. One row per file, `sha256` is the content
-  at the moment of recognition; the trigger `invalidate_ocr_after_sha_change` wipes the text if the
-  file was replaced. `ocr_fts` is FTS5 (`tokenize='unicode61'`), kept in sync by triggers on `ocr`.
+- `ocr.text`: text from a photo produced by `tesseract`. One row per file; since schema 15 the row
+  carries no copy of the hash (M33.5) and `invalidate_ocr_after_sha_change` wipes the text from
+  `files.sha256` if the file was replaced. `ocr_fts` is FTS5 (`tokenize='unicode61'`), kept in sync by triggers on `ocr`.
 - `albums` / `album_files`: the album tree and the order of files in it (M19). `parent_id = 0` is the
   root (not `NULL`: `NULL` is not compared in `UNIQUE`). A name is unique **among siblings**
   case-insensitively (`parent_id, name_key`), so "2023/Dacha" and "2024/Dacha" are different
@@ -590,8 +596,8 @@ runs(id, kind, root, media, threads, total, done, skipped, errors, bytes, second
   1 KiB, 768 — 1.5 KiB per photo); `dtype` names the form of the row it stands on, so a schema 12
   database is still read as f32 until the migration rewrites it once (`db::vectors`,
   `db::SCHEMA_VERSION` 13). The conversion is ours (`db::f32_to_f16`) because `f16` is unstable on
-  stable Rust. `dim` is a property of `ModelEntry`, not a constant; `sha256` is the file content at
-  the moment of the computation. If `files.sha256` changes, the trigger
+  stable Rust. `dim` is a property of `ModelEntry`, not a constant. Since schema 15 the row keeps
+  no copy of the file's hash (M33.5): if `files.sha256` changes, the trigger
   `invalidate_clip_after_sha_change` deletes the vectors and CLIP tags of that file; other tags are
   untouched.
 - **A tag row is four numbers (M33.4, schema 14).** `tags` holds `(file_id, tag_id, source_id,
@@ -1319,3 +1325,6 @@ What exactly is present on the machine is printed by `photocat doctor`; packages
 the OS package manager (Arch: `tesseract` + `tesseract-data-rus` + `tesseract-data-eng`,
 Windows/macOS — their own ffmpeg and tesseract builds) — and the app names that command for the
 system it runs on instead of asking the owner to look it up (M26.2).
+| 2026-12-01 | the corpus DB of 2 237 files, schema 14 → 15, release build (M33.5) | `dbstat` per object and page before and after the rebuild of `files`, then a `VACUUM` of each copy | the table **819 200 → 487 424 B**: **366.2 → 217.9 B a row** (as found; after a `VACUUM` at both ends **708 608 → 487 424 B**, 316.8 → 217.9). The four indexes: `sqlite_autoindex_files_1` (the path) 282 624 → 282 624, `idx_sha` **188 416 → 94 208** (a 32-byte BLOB against 64 hex characters), `idx_taken` 65 536 → 65 536, `idx_dhash` 45 056 → 40 960. The dropped hash copies: `ocr` 167 936 → 135 168 B, `face_scans` 163 840 → 32 768 B (`faces` and `embeddings` keep their pages: a row is still 4 to a page, though 64 B smaller). The file after `VACUUM` at both ends **9 109 504 → 8 658 944 B** (−450 560, −4.9 %) |
+| 2026-12-01 | the same corpus DB, release build (M33.5) | a copy of the schema-14 file opened by `photocat stats --db` (the migration runs on `open`), then `stats`, `dupes`, `organize`, `faces --list`, `ocr --dry-run` and `search` on the migrated copy | the migration and a full `stats` **45 ms**; 2 237 files keep their ids, every `sha256` is a 32-byte BLOB, 7 `cameras` rows, `taken_src` codes read back as `exif`/`filename`/`mtime`. `dupes --max-dist 6` 101 groups / 236 files / 211.9 MiB, `organize` dry run the same plan, `faces --list` the same named groups, `ocr --dry-run` 361 candidates, `search "торт"` the same files at **9 ms** |
+| 2026-12-01 | the corpus, 2 230 files / 21.2 GiB, a fresh DB and an empty preview cache, release build (M33.5) | `index --jobs 16` into a temporary DB and a temporary cache, then a repeated pass | the first pass **26.1 s** (photos 5.8 s, videos 20.0 s), 1 known error, all 2 230 hashes 32 bytes, `cameras` 7 rows; the next pass **0.5 s**, 2 229 unchanged and the one broken JPEG read again — the derived preview path matches what the pass wrote |

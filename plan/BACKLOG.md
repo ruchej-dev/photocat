@@ -4127,18 +4127,25 @@ today (48 ms per query on the corpus).
 `docs/ARCHITECTURE.md` § Measurements. The ML crates did not change: they go through
 `db::load_tags`/`db::replace_tags`, whose signatures stay.
 
-**M33.5 — a `files` row stops repeating what can be derived.**
+**M33.5 — a `files` row stops repeating what can be derived. ✅ (done 2026-12-01)**
 **Goal.** 366 B per file is more than the file is worth.
 **Acceptance criteria.**
-1. `sha256` is a BLOB(32); `thumb` is derived from the sha and the preview profile, not stored;
+1. ✅ `sha256` is a BLOB(32); `thumb` is derived from the sha and the preview profile, not stored;
 `kind` and `taken_src` are one-byte codes; `camera` is a dictionary id; the duplicated `sha256`
 columns of `embeddings`, `ocr`, `faces` and `face_scans` are dropped (the triggers use
 `files.sha256`).
-2. The triggers that invalidate tags, text and faces after a sha change still fire (a test changes a
-file's content and asserts the derived rows are gone).
-3. Measured: `files` per row and the four indexes, before and after; `stats`, the grid, the card, the
-search and the CLI all work on a migrated copy of the real database.
-**Files.** `crates/photocat-data/src/db/{schema,files,faces,tags}.rs`, `crates/photocat-engine/src/**`.
+2. ✅ The triggers that invalidate tags, text and faces after a sha change still fire (`db::tests::
+a_changed_hash_drops_every_derived_row_of_schema_15` changes a file's content and asserts the
+derived rows are gone; the older per-subject tests still pass).
+3. ✅ Measured: `files` 366.2 → 217.9 B a row (819 200 → 487 424 B) and the four indexes 282 624 +
+188 416 + 65 536 + 45 056 → 282 624 + 94 208 + 65 536 + 40 960; `ocr` 167 936 → 135 168 B,
+`face_scans` 163 840 → 32 768 B; the file after a `VACUUM` 9 109 504 → 8 658 944 B; the migration
+45 ms. On a migrated copy of the real DB `stats`, `dupes`, `organize`, `faces --list`,
+`ocr --dry-run` and `search` answer as before, and a fresh index of the corpus took 26.1 s (the next
+pass 0.5 s, 2 229 skipped). ADR 0065.
+**Files.** `crates/photocat-data/src/db/{schema,files,faces,tags,vectors}.rs`,
+`crates/photocat-engine/src/**`, `crates/photocat-ml/src/embed/tags.rs`,
+`crates/photocat-data/src/storage.rs`.
 
 **M33.6 — a page size that fits the rows, and a vacuum after the migration.**
 **Goal.** The file is not bigger than the rows inside it.

@@ -377,6 +377,12 @@ pub fn embed_missing(
         },
     )?;
     let rows = db::load_all(&conn)?;
+    // A preview path is derived since schema 15 (M33.5), so the file on disk decides whether this
+    // pass can read it. A cache cleared or moved by a profile change leaves a path with nothing
+    // behind it; such a file waits for the next index instead of failing the batch.
+    let thumbs_dir = db::cache_dir().join("thumbs");
+    let has_preview =
+        |r: &FileRow| r.thumb.as_deref().is_some_and(|rel| thumbs_dir.join(rel).is_file());
     // A switched-off folder takes no part in the pass (M26.1), and so does a catalog whose tags
     // are off (M26.9): the owner switches it back on to let the pass catch up. Nothing derived is
     // deleted by the switch — the existing vectors and tags stay.
@@ -386,7 +392,7 @@ pub fn embed_missing(
         .collect();
     let pass_skipped = all_rows
         .iter()
-        .filter(|r| r.thumb.is_some() && !settings.pass_allows(&r.path, db::Pass::Tags))
+        .filter(|r| has_preview(r) && !settings.pass_allows(&r.path, db::Pass::Tags))
         .count();
     let rows: Vec<&FileRow> = all_rows
         .iter()
@@ -410,10 +416,10 @@ pub fn embed_missing(
     let todo: Vec<&FileRow> = rows
         .iter()
         .copied()
-        .filter(|r| r.thumb.is_some())
+        .filter(|r| has_preview(r))
         .filter(|r| done.get(&r.id) != Some(&r.sha256))
         .collect();
-    let total = rows.iter().filter(|r| r.thumb.is_some()).count();
+    let total = rows.iter().filter(|r| has_preview(r)).count();
     let skipped = total.saturating_sub(todo.len());
     if let Some(p) = &progress {
         p.set_total(todo.len());
@@ -451,7 +457,6 @@ pub fn embed_missing(
             &[model.tag_count().to_string()],
         ));
     }
-    let thumbs_dir = db::cache_dir().join("thumbs");
     let mut computed = 0usize;
     let mut errors = 0usize;
     let batch = batch.clamp(1, 64);

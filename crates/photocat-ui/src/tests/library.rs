@@ -348,56 +348,77 @@ fn the_weight_percentile_counts_the_share_of_the_weakest() {
     assert_eq!(score_percentile(&[], 0.2), None);
 }
 
-/// M25.4: clearing the previews nulls the `thumb` column, and the index sees a file without a
-/// preview as one that must be read again — otherwise a cleared cache would never heal.
+/// M33.5: the preview path is derived from the hash and the profile, so it is the file on disk
+/// that says whether a preview exists. A cleared cache is a path with no file behind it — the next
+/// pass reads the photo again instead of skipping it.
 #[test]
-fn a_cleared_preview_makes_the_file_processed_again() {
-    let db_path = std::env::temp_dir().join("photocat-test-cleared-thumbs.db");
+fn a_preview_on_disk_decides_whether_the_file_is_skipped() {
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let dir = std::env::temp_dir().join(format!("photocat-test-preview-{stamp}"));
+    let db_path = dir.join("db.sqlite");
+    let thumbs = dir.join("thumbs");
+    std::fs::create_dir_all(&thumbs).expect("the test thumbs folder is made");
     let conn = photocat_data::db::open(&db_path).expect("the test DB opens");
-    conn.execute("DELETE FROM files", [])
-        .expect("the test DB starts empty");
-    let row = photocat_data::db::FileRow {
+    let row = |path: &str, sha: &str| photocat_data::db::FileRow {
         id: 0,
-        path: "/tmp/a.jpg".into(),
+        path: path.into(),
         size: 10,
         mtime: 100,
-        sha256: "abc".into(),
+        sha256: sha.into(),
         kind: "image".into(),
         width: 1,
         height: 1,
         taken_at: None,
-        taken_src: "file".into(),
+        taken_src: "mtime".into(),
         lat: None,
         lon: None,
         camera: None,
         dhash: None,
         sharpness: None,
         duration_s: None,
-        thumb: Some("ab/x.jpg".into()),
+        thumb: None,
         decision: None,
         trashed_at: None,
     };
-    photocat_data::db::insert(&conn, &row).expect("the row is inserted");
-    let existing = || {
+    let sha_a = "ab".repeat(32);
+    let sha_b = "cd".repeat(32);
+    photocat_data::db::insert(&conn, &row("/tmp/a.jpg", &sha_a)).expect("the row is inserted");
+    photocat_data::db::insert(&conn, &row("/tmp/b.jpg", &sha_b)).expect("the row is inserted");
+    let profile = photocat_core::derive::Profile::default();
+    let rel_a = profile.rel(&sha_a[..24]);
+    let preview = thumbs.join(&rel_a);
+    std::fs::create_dir_all(preview.parent().expect("a preview folder"))
+        .expect("the preview folder is made");
+    std::fs::write(&preview, b"jpeg").expect("the preview is written");
+    let existing = |path: &str| {
         let rows = photocat_data::db::load_all(&conn).expect("the rows are read");
-        let r = &rows[0];
+        let r = rows.iter().find(|r| r.path == path).expect("the row");
         photocat_engine::index::Existing {
             size: r.size,
             mtime: r.mtime,
             sha_ok: !r.sha256.is_empty(),
-            thumb: r.thumb.is_some(),
+            thumb: r.thumb.as_deref().is_some_and(|rel| thumbs.join(rel).exists()),
             duration: r.duration_s.is_some(),
             kind: r.kind.clone(),
         }
     };
-    assert!(
-        photocat_engine::index::can_skip(Some(&existing()), 10, 100, "image"),
-        "an unchanged file with a preview is skipped"
+    assert_eq!(
+        photocat_data::db::load_all(&conn).expect("the rows are read")[0]
+            .thumb
+            .as_deref(),
+        Some(rel_a.as_str()),
+        "the hash and the profile name the preview"
     );
-    photocat_data::storage::forget_thumbs(&db_path).expect("the preview paths are cleared");
     assert!(
-        !photocat_engine::index::can_skip(Some(&existing()), 10, 100, "image"),
-        "a file without a preview is read again"
+        photocat_engine::index::can_skip(Some(&existing("/tmp/a.jpg")), 10, 100, "image"),
+        "an unchanged file with a preview on disk is skipped"
+    );
+    assert!(
+        !photocat_engine::index::can_skip(Some(&existing("/tmp/b.jpg")), 10, 100, "image"),
+        "a file whose preview is not on disk is read again"
     );
 }
 
