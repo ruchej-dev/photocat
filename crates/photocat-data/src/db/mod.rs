@@ -15,6 +15,7 @@ pub mod runs;
 mod schema;
 mod settings;
 mod tags;
+mod vectors;
 
 #[cfg(test)]
 mod tests;
@@ -29,3 +30,4 @@ pub use run_mark::*;
 pub use schema::*;
 pub use settings::*;
 pub use tags::*;
+pub use vectors::*;

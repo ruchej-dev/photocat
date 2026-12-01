@@ -1583,7 +1583,7 @@ fn forgetting_a_catalog_removes_only_its_analysis() {
             .unwrap();
             c.execute(
                 "INSERT INTO faces(file_id,sha256,x,y,w,h,score,quality,thumb,embedding,created_at)
-                 VALUES(?1,?2,0,0,0,0,0.9,0.5,NULL,x'00000000',0)",
+                 VALUES(?1,?2,0,0,0,0,0.9,0.5,NULL,x'0000',0)",
                 params![id, sha],
             )
             .unwrap();
@@ -1616,4 +1616,183 @@ fn forgetting_a_catalog_removes_only_its_analysis() {
     assert_eq!(count("SELECT COUNT(*) FROM user_tags WHERE file_id=?1", b), 1);
     assert_eq!(count("SELECT COUNT(*) FROM files WHERE id=?1", b), 1);
     assert_eq!(forget_catalog_derived(&c, "/archive/b").unwrap(), Forgotten { files: 1, ..Forgotten::default() });
+}
+
+/// M33.2: the stored form is f16, and every f16 number keeps its exact value on the way back —
+/// all 65 536 patterns, the subnormals and both zeros included. An f16 NaN cannot keep its payload
+/// (any payload becomes the canonical one), so it is the only value left out.
+#[test]
+fn every_f16_number_reads_back_exactly() {
+    for h in 0..=u16::MAX {
+        let x = f16_to_f32(h);
+        if x.is_nan() {
+            continue;
+        }
+        assert_eq!(f32_to_f16(x), h, "the f16 number {h:#06x} ({x}) changed");
+    }
+}
+
+/// M33.2: a normalized 512-dim CLIP vector loses at most 6e-5 a component in f16, so its cosine
+/// stays above 0.9999 — nowhere near the 0.01 a confident tag leads the second by.
+#[test]
+fn a_vector_keeps_its_direction_in_f16() {
+    // A deterministic pseudo-random unit vector of the shape an embedding has.
+    let mut seed = 0x2545_f491u32;
+    let raw: Vec<f32> = (0..512)
+        .map(|_| {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            (seed as f32 / u32::MAX as f32) - 0.5
+        })
+        .collect();
+    let norm = raw.iter().map(|v| v * v).sum::<f32>().sqrt();
+    let v: Vec<f32> = raw.iter().map(|x| x / norm).collect();
+    let back = f16_from_blob(&f16_blob(&v));
+    assert_eq!(back.len(), v.len());
+    let worst = v
+        .iter()
+        .zip(&back)
+        .map(|(a, b)| (a - b).abs())
+        .fold(0.0f32, f32::max);
+    assert!(worst < 6e-5, "the worst component moved by {worst}");
+    let dot: f32 = v.iter().zip(&back).map(|(a, b)| a * b).sum();
+    let na: f32 = v.iter().map(|x| x * x).sum();
+    let nb: f32 = back.iter().map(|x| x * x).sum();
+    let cosine = dot / (na * nb).sqrt();
+    assert!(cosine > 0.9999, "the cosine fell to {cosine}");
+}
+
+/// M33.2: a 512-number vector takes a kilobyte of the database, not two, and `dim`/`dtype` say
+/// what the row holds.
+#[test]
+fn a_stored_embedding_takes_half_the_bytes() {
+    let c = Connection::open_in_memory().unwrap();
+    init(&c).unwrap();
+    insert(&c, &row("/a.jpg", "aa", 1.0)).unwrap();
+    let id = id_of(&c, "/a.jpg");
+    let v: Vec<f32> = (0..512).map(|i| i as f32 / 512.0 - 0.5).collect();
+    save_embedding(&c, id, "m", "aa", &v).unwrap();
+    let (bytes, dim, dtype): (i64, i64, String) = c
+        .query_row(
+            "SELECT length(vec), dim, dtype FROM embeddings WHERE file_id=?1 AND model='m'",
+            [id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .unwrap();
+    assert_eq!(bytes, 512 * 2, "the vector is not f16");
+    assert_eq!(dim, 512);
+    assert_eq!(dtype, DTYPE_F16);
+    let (_, back) = load_embeddings(&c, "m").unwrap().pop().unwrap();
+    assert_eq!(back.len(), v.len());
+    for (a, b) in v.iter().zip(&back) {
+        assert!((a - b).abs() < 6e-5, "{a} became {b}");
+    }
+}
+
+/// M33.2: a face vector takes a kilobyte too, and reads back as the same direction.
+#[test]
+fn a_stored_face_takes_half_the_bytes() {
+    let c = Connection::open_in_memory().unwrap();
+    init(&c).unwrap();
+    insert(&c, &row("/a.jpg", "aa", 1.0)).unwrap();
+    let id = id_of(&c, "/a.jpg");
+    let embedding: Vec<f32> = (0..512).map(|i| (i as f32 - 256.0) / 512.0).collect();
+    let face = FaceRow {
+        id: 0,
+        x: 0,
+        y: 0,
+        w: 10,
+        h: 10,
+        score: 0.9,
+        quality: 0.8,
+        thumb: None,
+        embedding: embedding.clone(),
+        cluster_id: None,
+        manual: false,
+    };
+    save_faces_for_file(&c, id, "aa", &[face]).unwrap();
+    let (bytes, dtype): (i64, String) = c
+        .query_row("SELECT length(embedding), dtype FROM faces", [], |r| {
+            Ok((r.get(0)?, r.get(1)?))
+        })
+        .unwrap();
+    assert_eq!(bytes, 512 * 2, "the face vector is not f16");
+    assert_eq!(dtype, DTYPE_F16);
+    let back = load_faces(&c).unwrap().remove(0).embedding;
+    assert_eq!(back.len(), embedding.len());
+    for (a, b) in embedding.iter().zip(&back) {
+        assert!((a - b).abs() < 6e-5, "{a} became {b}");
+    }
+}
+
+/// M33.2: a schema-12 database keeps its vectors as f32. Schema 13 adds a `dtype` column whose
+/// default is the old form and rewrites every row once, inside one transaction.
+#[test]
+fn schema_13_rewrites_an_f32_store_once() {
+    let c = Connection::open_in_memory().unwrap();
+    let mut blob = Vec::new();
+    for x in [0.5f32, -0.25, 0.125, 1.0] {
+        blob.extend_from_slice(&x.to_le_bytes());
+    }
+    c.execute_batch(
+        "CREATE TABLE files(
+            id INTEGER PRIMARY KEY, path TEXT NOT NULL UNIQUE, size INTEGER NOT NULL,
+            mtime INTEGER, sha256 TEXT, kind TEXT NOT NULL, width INTEGER, height INTEGER,
+            taken_at TEXT, taken_src TEXT, lat REAL, lon REAL, camera TEXT, dhash INTEGER,
+            thumb TEXT, indexed_at INTEGER NOT NULL);
+         CREATE TABLE embeddings(
+            file_id INTEGER NOT NULL, model TEXT NOT NULL, sha256 TEXT NOT NULL,
+            dim INTEGER NOT NULL, vec BLOB NOT NULL, PRIMARY KEY(file_id, model));
+         CREATE TABLE faces(
+            id INTEGER PRIMARY KEY, file_id INTEGER NOT NULL, sha256 TEXT NOT NULL,
+            x INTEGER NOT NULL, y INTEGER NOT NULL, w INTEGER NOT NULL, h INTEGER NOT NULL,
+            score REAL NOT NULL, quality REAL NOT NULL, thumb TEXT, embedding BLOB NOT NULL,
+            cluster_id INTEGER, manual INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL);
+         INSERT INTO files(id,path,size,sha256,kind,indexed_at)
+            VALUES(1,'/a.jpg',10,'aa','image',0);
+         INSERT INTO faces(file_id,sha256,x,y,w,h,score,quality,thumb,embedding,created_at)
+            VALUES(1,'aa',0,0,10,10,0.9,0.8,NULL,x'0000803f000000400000003f000080be',0);
+         PRAGMA user_version=12;",
+    )
+    .unwrap();
+    c.execute(
+        "INSERT INTO embeddings(file_id,model,sha256,dim,vec) VALUES(1,'m','aa',4,?1)",
+        params![blob],
+    )
+    .unwrap();
+    init(&c).unwrap();
+    let version: i64 = c.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
+    assert_eq!(version, SCHEMA_VERSION);
+    let (bytes, dim, dtype): (i64, i64, String) = c
+        .query_row("SELECT length(vec), dim, dtype FROM embeddings", [], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+        })
+        .unwrap();
+    assert_eq!((bytes, dim), (8, 4), "the vector was not halved");
+    assert_eq!(dtype, DTYPE_F16);
+    let (_, vec) = load_embeddings(&c, "m").unwrap().remove(0);
+    let want = [0.5f32, -0.25, 0.125, 1.0];
+    for (a, b) in want.iter().zip(&vec) {
+        assert!((a - b).abs() < 1e-6, "{a} became {b}");
+    }
+    let (bytes, dtype): (i64, String) = c
+        .query_row("SELECT length(embedding), dtype FROM faces", [], |r| {
+            Ok((r.get(0)?, r.get(1)?))
+        })
+        .unwrap();
+    assert_eq!((bytes, dtype.as_str()), (8, DTYPE_F16));
+    let face = load_faces(&c).unwrap().remove(0).embedding;
+    let want = [1.0f32, 2.0, 0.5, -0.25];
+    for (a, b) in want.iter().zip(&face) {
+        assert!((a - b).abs() < 1e-6, "the face vector moved: {a} became {b}");
+    }
+    // The step runs once: a second open sees the version and writes nothing.
+    init(&c).unwrap();
+    let (bytes, dtype): (i64, String) = c
+        .query_row("SELECT length(vec), dtype FROM embeddings", [], |r| {
+            Ok((r.get(0)?, r.get(1)?))
+        })
+        .unwrap();
+    assert_eq!((bytes, dtype.as_str()), (8, DTYPE_F16));
 }

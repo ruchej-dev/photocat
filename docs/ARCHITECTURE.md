@@ -479,7 +479,8 @@ tag_defs(model, tag_id, label, prompts, enabled, position, min_pct)
                                        -- the model's tag dictionary: label and prompts (M15.4)
 tag_hidden(file_id, tag, hidden_at)    -- the owner removed a tag from a photo
 user_tags(file_id, tag, created_at)    -- the owner's own tags, by hand
-embeddings(file_id, model, sha256, dim, vec, PRIMARY KEY(file_id, model))
+embeddings(file_id, model, sha256, dim, dtype, vec, PRIMARY KEY(file_id, model))
+                                       -- dtype f16 since schema 13 (M33.2); f32 in a schema 12 row
 settings(key, value)                   -- model, path, limit, thresholds (dupes, tags, faces),
                                        -- threads, OCR languages, program paths, roots, roots_off,
                                        -- root_passes (the disabled passes of a catalog, M26.9),
@@ -488,7 +489,7 @@ settings(key, value)                   -- model, path, limit, thresholds (dupes,
 ocr(file_id, sha256, lang, text, chars, created_at)   -- text from a photo; PRIMARY KEY(file_id)
 ocr_fts(text)                          -- FTS5, content='ocr', content_rowid='file_id'
 faces(id, file_id, sha256, x, y, w, h, score, quality, thumb,
-      embedding, cluster_id, manual, match_score, created_at)
+      embedding, dtype, cluster_id, manual, match_score, created_at)
 face_clusters(id, label, created_at)
 face_matches(face_id, cluster_id, score, created_at) -- a proposal waiting in the quarantine
                                                      -- (M26.17, schema 10); PRIMARY KEY(face_id)
@@ -582,9 +583,12 @@ runs(id, kind, root, media, threads, total, done, skipped, errors, bytes, second
   the subtree (`album_files` → `albums`) in one transaction, and deleting `files` rows (index
   reset, "remove the folder") clears `album_files` and compacts `position`. The files on disk do not
   change: an album is rows.
-- `embeddings.vec`: f32 little-endian, `dim` numbers from the model (512 — 2 KiB, 768 — 3 KiB per
-  photo); `dim` is a property of `ModelEntry`, not a constant; `sha256` is the file content at the
-  moment of the computation. If `files.sha256` changes, the trigger
+- `embeddings.vec`: f16 little-endian since schema 13 (M33.2), `dim` numbers from the model (512 —
+  1 KiB, 768 — 1.5 KiB per photo); `dtype` names the form of the row it stands on, so a schema 12
+  database is still read as f32 until the migration rewrites it once (`db::vectors`,
+  `db::SCHEMA_VERSION` 13). The conversion is ours (`db::f32_to_f16`) because `f16` is unstable on
+  stable Rust. `dim` is a property of `ModelEntry`, not a constant; `sha256` is the file content at
+  the moment of the computation. If `files.sha256` changes, the trigger
   `invalidate_clip_after_sha_change` deletes the vectors and CLIP tags of that file; other tags are
   untouched.
 - **The file does not shrink by itself (M26.8).** Rows that leave the database — a catalog removed
@@ -638,6 +642,12 @@ the data is preserved. The schema has a `PRAGMA user_version` (`db::SCHEMA_VERSI
 version matches, `open` performs no write at all. That matters not for beauty — otherwise every
 `open` (opening a file, `stats`, a search) would try to take a write lock and wait for a long run:
 before this fix, reads during OCR hung for 5 s and failed with "database is locked".
+
+A step that rewrites data, not only the DDL, is one transaction: an upgrade either lands whole or
+leaves the database exactly as it was, and a process killed in the middle rolls it back. Such a step
+reads and writes in batches, so a file of hundreds of megabytes never stands in memory — schema 13
+(the f16 vectors, M33.2) goes rowid by rowid a thousand rows at a time and takes 30–37 ms for the
+corpus's 4 731 vectors.
 
 ## Video
 
@@ -1175,6 +1185,8 @@ not with a different labelled set.
 | 2026-12-01 | the corpus, 2 230 files / 21.2 GiB (1 972 photos, 258 videos), release build (M33.1) | `storage::preview_estimate` — 20 photos of the catalogue decoded at each profile with the encoder the pass writes with, then a real `index --jobs 16` into a fresh cache at two of them | a preview costs **320-q75 11 735 B** → 26.2 MB for the 2 234 files of the catalogue → **514 MiB** for the owner's 45 941 files; **320-q70 10 773 B** (−8.2 %) → 472 MiB; **256-q75 8 133 B** (−30.7 %) → 356 MiB; **480-q75 22 752 B** (+94 %) → 997 MiB. What the pass really wrote: `thumbs/320-q75/` **27 099 956 B / 2 229 files = 12 158 B** each and `thumbs/256-q70/` **17 162 275 B / 2 229 = 7 700 B** — the estimate is within 2–4 % of the disk. The estimate itself costs 0.31–0.39 s for 20 photos |
 | 2026-12-01 | the corpus, 2 230 files / 21.2 GiB, a fresh DB, an empty preview cache, release build (M33.1) | `index --jobs 16` with the default profile, then again after the profile was changed to 256 px / quality 70 | a cold **320-q75** pass **32.7 s** (photos 6.6 s, videos 25.9 s with 258 `ffmpeg` cover frames); the same catalogue on 256-q70 **28.2 s**, **0 unchanged** — every file is rendered into the new folder while `thumbs/320-q75/` stays byte-for-byte; the pass that already has its profile skips **2 229 files in 0.5 s** (the one broken JPEG is read again) |
 | 2026-12-01 | 20 corpus photos, 320 px on the long side, PIL 13 with libwebp against the JPEG the pass writes (M33.1) | `JPEG q75` / `WebP lossless` / `WebP q75` of the same frame | **11 190 B** / **68 752 B** (6.1× — 3.0 GiB against 490 MiB for 45 941 files) / **7 666 B** (−31 %). Lossless WebP is refused for its size (`image` 0.25 encodes no other), lossy needs libwebp, a C dependency the owner refused (ADR 0007, amendment) |
+| 2026-12-01 | the corpus DB of 2 237 files, 2 233 CLIP vectors and 2 498 face vectors, 30 793 728 B (M33.2) | the payload of `embeddings.vec` and `faces.embedding` before and after the f16 migration, then a `VACUUM` of the same copy (the statement behind “Compact”) | a row **2 048 B → 1 024 B** both tables: `embeddings` **4 573 184 → 2 286 592 B**, `faces` **5 115 904 → 2 557 952 B** (−4.85 MB of payload). The file after its `VACUUM` **27 299 840 → 14 356 480 B** (−12 943 360 B, **−47.4 %**): the payload halves by 4.8 MB, so **8.1 MB of the win is the page packing** — one 2 KiB BLOB in a 4 KiB page became two rows of 1 KiB in the same page. Projected at the measured 1 024 B a row, the owner's 45 941 files hold ~49.6 MB of vectors instead of ~99.2 MB |
+| 2026-12-01 | the same corpus DB, release build (M33.2) | a copy of the schema-12 file opened by `photocat stats --db` (the migration runs on `open`) three times, then a second open of the migrated file | the rewrite of 4 731 vectors takes **30 / 35 / 37 ms**; the next open writes nothing and costs **5–8 ms**. `eval --labels a-phone` gives the same numbers before and after the migration — top-1 **85.4 %**, top-3 **97.6 %**, confident tag **79.7 %** (69 photos), “furniture” 13 of 13 at the 70 % percentile (threshold 0.235) — and `faces --list` is identical line for line (637 group lines, the same sizes). `search "торт" --repeat 6` finds the same three files with the same cosines to three decimals at **8 ms** a query either way; `embed --retag` over the migrated store rewrites the same **31 262** `(file, tag, source)` rows, every score within **5.3e-5** of the f32 value |
 
 Rule: numbers without a corpus and a date do not enter the table.
 

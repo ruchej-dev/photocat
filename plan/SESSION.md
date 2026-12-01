@@ -158,4 +158,38 @@ estimate is within 2–4 %. A profile change re-rendered 2 230 files in **28.2 s
 videos 22.1 s) with the old folder untouched; a repeated pass with the same profile skipped 2 229
 files in **0.5 s**; a cold 320-q75 pass 32.7 s. Lossless WebP 68 752 B against JPEG's 11 190 B.
 
-**Left.** M33.2 (vectors as f16) is next in the milestone: the database, not the preview cache.
+**Left.** M33.2 was next in the milestone and is done below; the milestone moves to the tag rows.
+
+## M33.2 — the vectors are stored as f16 (done 2026-12-01)
+
+**Goal.** The database, not the preview cache this time. A 512-number vector took 2 048 B in
+`embeddings.vec` and in `faces.embedding`; M33 put the target at ≤150 MiB for 45 941 files, and the
+plan named the real defect itself: a 2 KiB BLOB in a 4 KiB page is half a page of air.
+
+**What was done.**
+
+1. `db/vectors.rs` is new: `f16_blob`, `decode(blob, dtype)`, `f32_from_blob`, `f16_from_blob` and
+   the conversion — `f32_to_f16` rounds to nearest and ties to even, `f16_to_f32` is exact. It is
+   ours because `f16` is still unstable on stable Rust (issue #116909) and a crate for forty lines
+   would be a dependency with an ADR of its own (ADR 0063).
+2. Schema 13: `embeddings` and `faces` gain a `dtype` column; a fresh database defaults it to `f16`,
+   an old one gets it as `f32` (`ensure_column`), and the migration rewrites those rows once.
+   `shrink_vectors` runs both tables in one transaction, a thousand rows at a time in rowid order —
+   the BLOB and its `dtype` in the same `UPDATE`, so a row never claims a form it does not hold.
+3. `db::load_embeddings` and `db::load_faces` decode by the row's own `dtype`; `db::save_embedding`
+   and `db::save_faces_for_file` write `f16`. The ML crates did not change a line: search, k-means,
+   retag, the face clusters, the matches and `eval` all read through those two functions.
+4. Four tests in `db/tests.rs`: all 65 536 f16 bit patterns read back exactly, a normalized
+   512-dim vector keeps its direction, an embedding and a face row take a kilobyte, and a schema-12
+   store is rewritten once with its values intact.
+
+**Measured (corpus, release).** A row 2 048 → 1 024 B: `embeddings` 4 573 184 → 2 286 592 B,
+`faces` 5 115 904 → 2 557 952 B. The file after a `VACUUM` 27 299 840 → 14 356 480 B (−47.4 %);
+of the 12.9 MB, 4.8 MB is the payload and 8.1 MB the page packing. The migration 30 / 35 / 37 ms for
+4 731 vectors, the next open 5–8 ms with no write. The gate: `eval --labels a-phone` identical
+(top-1 85.4 %, top-3 97.6 %, confident 79.7 %, furniture 13/13 at the 70 % percentile), `faces
+--list` identical line for line, `search "торт"` the same three files at the same 8 ms.
+
+**Left.** M33.3 (the vectors leave the database) is the milestone's next lever, and M33.4/M33.5 are
+the ones the 8.1 MB of page packing points at: a tag row and a `files` row are still small numbers in
+fat clothing.

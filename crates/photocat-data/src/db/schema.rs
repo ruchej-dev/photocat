@@ -4,8 +4,10 @@
 //! (M27.3): a table is found by its subject, the way it is created is found in this file.
 
 use anyhow::{Context, Result};
-use rusqlite::{Connection, OpenFlags};
+use rusqlite::{params, Connection, OpenFlags};
 use std::path::{Path, PathBuf};
+
+use super::vectors::{decode, f16_blob, DTYPE_F16, DTYPE_F32};
 
 pub fn cache_dir() -> PathBuf {
     // A portable copy names its cache itself (the Windows release's launcher does): the database,
@@ -43,7 +45,7 @@ pub fn open(db: &Path) -> Result<Connection> {
 /// The schema version. It changes together with the DDL below: old DBs catch up once.
 /// While the version matches, `open` writes nothing — the DB can be read in parallel
 /// with a long pass (indexing, OCR) without hitting a lock.
-pub(super) const SCHEMA_VERSION: i64 = 12;
+pub(super) const SCHEMA_VERSION: i64 = 13;
 
 pub(super) fn init(c: &Connection) -> Result<()> {
     // `busy_timeout` has to outlast an index batch (M29.1): the writer gives the write lock back at
@@ -132,6 +134,7 @@ fn create_tables(c: &Connection) -> Result<()> {
             model   TEXT NOT NULL,
             sha256  TEXT NOT NULL,
             dim     INTEGER NOT NULL,
+            dtype   TEXT NOT NULL DEFAULT 'f16',
             vec     BLOB NOT NULL,
             PRIMARY KEY(file_id, model)
          );
@@ -191,6 +194,7 @@ fn create_tables(c: &Connection) -> Result<()> {
             quality    REAL NOT NULL,
             thumb      TEXT,
             embedding  BLOB NOT NULL,
+            dtype      TEXT NOT NULL DEFAULT 'f16',
             cluster_id INTEGER,
             manual     INTEGER NOT NULL DEFAULT 0,
             match_score REAL,
@@ -289,6 +293,12 @@ fn migrate(c: &Connection, version: i64) -> Result<()> {
     // (M26.11). `NULL` means the face was not matched by the step — it is clustered or the owner
     // put it there by hand.
     ensure_column(c, "faces", "match_score", "REAL")?;
+    // Schema 13: a vector lies as f16 (M33.2). The column is added with the old form as its
+    // default — a row of a schema-12 database really does hold f32 — and the step below rewrites
+    // those rows once.
+    let old_form = format!("TEXT NOT NULL DEFAULT '{DTYPE_F32}'");
+    ensure_column(c, "embeddings", "dtype", &old_form)?;
+    ensure_column(c, "faces", "dtype", &old_form)?;
     // Schema 7: tags of different models do not mix — the key is (file_id, tag, source).
     // The old table is rebuilt in place and the data is kept; the trigger that resets
     // tags on a sha256 change is recreated, otherwise it would point at the old table
@@ -362,6 +372,13 @@ fn migrate(c: &Connection, version: i64) -> Result<()> {
             DELETE FROM face_scans WHERE file_id = new.id;
          END;",
     )?;
+    // Schema 13: the vectors are stored as f16 (M33.2) — a 512-number vector is 1 KiB instead of
+    // 2, and the archive gives back ~47 MB. One transaction in batches of a thousand rows: the
+    // 380 MiB store of the owner's archive never stands in memory, and a process killed in the
+    // middle rolls the whole step back, so no row is half-converted.
+    if version < 13 {
+        shrink_vectors(c)?;
+    }
     // Tags of older versions had no model in the source; they move to the current model id.
     c.execute(
         "UPDATE tags SET source='clip:clip-vit-b32-multilingual' WHERE source='clip'",
@@ -525,6 +542,51 @@ fn normalize_paths(c: &Connection) -> Result<()> {
         if clean != path {
             c.execute("UPDATE files SET path=?2 WHERE id=?1", rusqlite::params![id, clean])?;
         }
+    }
+    Ok(())
+}
+
+/// Rewrite the vector BLOBs of schema 12 as f16 (M33.2). Both tables in one transaction: an
+/// upgrade either lands whole or leaves the store exactly as it was, and the owner can stop it by
+/// ending the process.
+fn shrink_vectors(c: &Connection) -> Result<()> {
+    let tx = c.unchecked_transaction()?;
+    for (table, column) in [("embeddings", "vec"), ("faces", "embedding")] {
+        shrink_vector_column(&tx, table, column)?;
+    }
+    tx.commit()?;
+    Ok(())
+}
+
+/// One table's vectors, rowid by rowid, a thousand rows at a time inside the caller's transaction.
+/// The new BLOB and its `dtype` are one UPDATE, so a row never claims f16 while holding f32.
+fn shrink_vector_column(c: &Connection, table: &str, column: &str) -> Result<()> {
+    let select = format!(
+        "SELECT rowid, {column}, dtype FROM {table}
+         WHERE rowid > ?1 AND dtype <> '{DTYPE_F16}' ORDER BY rowid LIMIT 1000"
+    );
+    let update = format!("UPDATE {table} SET {column}=?1, dtype=?2 WHERE rowid=?3");
+    let mut last = 0i64;
+    loop {
+        let batch: Vec<(i64, Vec<u8>)> = {
+            let mut st = c.prepare(&select)?;
+            let rows = st.query_map([last], |r| {
+                let blob: Vec<u8> = r.get(1)?;
+                let dtype: String = r.get(2)?;
+                Ok((r.get(0)?, f16_blob(&decode(&blob, &dtype))))
+            })?;
+            rows.collect::<rusqlite::Result<Vec<_>>>()?
+        };
+        let Some(&(last_id, _)) = batch.last() else {
+            break;
+        };
+        {
+            let mut st = c.prepare(&update)?;
+            for (id, blob) in &batch {
+                st.execute(params![blob, DTYPE_F16, id])?;
+            }
+        }
+        last = last_id;
     }
     Ok(())
 }

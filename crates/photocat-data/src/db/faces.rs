@@ -5,8 +5,10 @@ use rusqlite::{Connection, OptionalExtension, params};
 use std::collections::HashMap;
 
 use super::files::now;
+use super::vectors::{decode, f16_blob, DTYPE_F16};
 
-/// One detected face: the box, the embedding and the cluster. The vector is f32 in a BLOB.
+/// One detected face: the box, the embedding and the cluster. The vector lies as f16 in a BLOB
+/// since schema 13 (M33.2).
 #[derive(Debug, Clone)]
 pub struct FaceRow {
     pub id: i64,
@@ -72,22 +74,6 @@ pub struct FaceCluster {
     pub photos: i64,
 }
 
-fn f32_blob(v: &[f32]) -> Vec<u8> {
-    let mut blob = Vec::with_capacity(v.len() * 4);
-    for x in v {
-        blob.extend_from_slice(&x.to_le_bytes());
-    }
-    blob
-}
-
-fn f32_from_blob(blob: &[u8]) -> Vec<f32> {
-    blob.as_chunks::<4>()
-        .0
-        .iter()
-        .map(|b| f32::from_le_bytes(*b))
-        .collect()
-}
-
 /// sha256 of the files already scanned for faces: file_id → sha256 at the time of the pass.
 pub fn face_scan_shas(conn: &Connection) -> Result<HashMap<i64, String>> {
     let mut st = conn.prepare("SELECT file_id, sha256 FROM face_scans")?;
@@ -114,8 +100,8 @@ pub fn save_faces_for_file(
     conn.execute("DELETE FROM faces WHERE file_id=?1", params![file_id])?;
     {
         let mut st = conn.prepare(
-            "INSERT INTO faces(file_id,sha256,x,y,w,h,score,quality,thumb,embedding,created_at)
-             VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)",
+            "INSERT INTO faces(file_id,sha256,x,y,w,h,score,quality,thumb,embedding,dtype,created_at)
+             VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)",
         )?;
         for f in faces {
             st.execute(params![
@@ -128,7 +114,8 @@ pub fn save_faces_for_file(
                 f.score,
                 f.quality,
                 f.thumb,
-                f32_blob(&f.embedding),
+                f16_blob(&f.embedding),
+                DTYPE_F16,
                 now(),
             ])?;
         }
@@ -145,10 +132,11 @@ pub fn save_faces_for_file(
 /// Every face with its embedding — for clustering.
 pub fn load_faces(conn: &Connection) -> Result<Vec<FaceRow>> {
     let mut st = conn.prepare(
-        "SELECT id,x,y,w,h,score,quality,thumb,embedding,cluster_id,manual
+        "SELECT id,x,y,w,h,score,quality,thumb,embedding,dtype,cluster_id,manual
          FROM faces ORDER BY id",
     )?;
     let rows = st.query_map([], |r| {
+        let blob = r.get::<_, Vec<u8>>(8)?;
         Ok(FaceRow {
             id: r.get(0)?,
             x: r.get(1)?,
@@ -158,9 +146,9 @@ pub fn load_faces(conn: &Connection) -> Result<Vec<FaceRow>> {
             score: r.get(5)?,
             quality: r.get(6)?,
             thumb: r.get(7)?,
-            embedding: f32_from_blob(&r.get::<_, Vec<u8>>(8)?),
-            cluster_id: r.get(9)?,
-            manual: r.get::<_, i64>(10)? != 0,
+            embedding: decode(&blob, &r.get::<_, String>(9)?),
+            cluster_id: r.get(10)?,
+            manual: r.get::<_, i64>(11)? != 0,
         })
     })?;
     let mut out = Vec::new();

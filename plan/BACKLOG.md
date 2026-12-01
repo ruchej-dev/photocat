@@ -4066,18 +4066,31 @@ folder untouched; lossless WebP 6.1× JPEG, so JPEG stays (ADR 0007, amendment).
 `crates/photocat-engine/src/index/{mod,photo}.rs`,
 `crates/photocat-ui/src/screens/settings/storage.rs`, `docs/DECISIONS.md` (ADR 0007, amendment).
 
-**M33.2 — the vectors are stored as f16.**
+**M33.2 — the vectors are stored as f16. ✅ (done 2026-12-01)**
 **Goal.** A 512-float vector takes 1 KB, not 2.
 **Acceptance criteria.**
-1. Schema 12: `embeddings.vec` and `faces.embedding` hold f16; `dim` stays; a `dtype` column (or a
-model-scoped stamp) allows an old f32 store to be read once and rewritten.
-2. The migration runs in one transaction, and the owner can interrupt it; search, retag, clusters,
-the quarantine and `eval` read either form.
-3. **Gate:** the labelled eval of M15.7 gives the same top-1/top-3 and confident-tag accuracy on the
-corpus (`eval --labels`) before and after; a difference over 0.1 % blocks the change.
-4. Measured: `embeddings` and `faces` bytes per row and the whole file, before and after.
-**Files.** `crates/photocat-data/src/db/{schema,faces,tags}.rs`,
-`crates/photocat-ml/src/{embed,faces}/**`, `crates/photocat-engine/src/eval.rs`.
+1. ✅ Schema 13 (12 is the `runs` table of M31.1): `embeddings.vec` and `faces.embedding` hold f16,
+   `dim` stays, and a `dtype` column lets an old f32 store be read and rewritten once; `db::vectors`
+   owns the conversion (`f32_to_f16`/`f16_to_f32`, round to nearest even) — `f16` is still unstable
+   on stable Rust, so the forty lines are ours and no crate is added (ADR 0063).
+2. ✅ The migration runs in one transaction, tiled by rowid a thousand rows at a time, so a process
+   killed in the middle rolls the whole step back and nothing half-converted stays; search, retag,
+   clusters, the quarantine and `eval` decode a row by its own `dtype`, so an f32 store is readable
+   until the step rewrites it.
+3. ✅ **Gate passed:** `eval --labels a-phone` gives top-1 **85.4 %**, top-3 **97.6 %** and the
+   confident tag **79.7 %** on the corpus before and after — the same numbers, 0.0 % apart (the gate
+   allowed 0.1 %); `faces --list` is identical line for line and `search "торт"` finds the same three
+   files with the same cosines at the same 8 ms a query, and `embed --retag` writes the same 31 262
+   `(file, tag, source)` rows with every weight within 5.3e-5 of its f32 value.
+4. ✅ Measured: a vector row **2 048 → 1 024 B** in both tables (`embeddings` 4 573 184 → 2 286 592 B,
+   `faces` 5 115 904 → 2 557 952 B); the corpus DB after `VACUUM` **27 299 840 → 14 356 480 B**
+   (−47.4 %), because 8.1 MB of the win is two 1 KiB rows sharing a 4 KiB page; the migration takes
+   30–37 ms for 4 731 vectors and the next `open` writes nothing. See ADR 0063 and
+   `docs/ARCHITECTURE.md` § Measurements.
+**Files.** `crates/photocat-data/src/db/{schema,faces,tags,vectors}.rs` (the vectors module is new),
+`crates/photocat-ml/src/embed/{search,kmeans,tags}.rs` and `crates/photocat-ml/src/faces/{clusters,matches}.rs`
+(no line changed — they read through `db::load_embeddings`/`db::load_faces`), `docs/DECISIONS.md`
+(ADR 0063), `docs/ARCHITECTURE.md` § Measurements.
 
 **M33.3 — the vectors leave the database (only if M33.2 is not enough).**
 **Goal.** No page layout waste and no BLOB copies: the vectors are one packed, memory-mapped file.

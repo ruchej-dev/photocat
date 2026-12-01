@@ -45,6 +45,10 @@ maintainer needs. A release takes the `[Unreleased]` section, gives it a version
 
 ### Changed
 
+- The vectors of CLIP and of faces are stored as f16 instead of f32: half the bytes a vector, and
+  after "Compact" the corpus database is 47 % smaller (14.4 MB instead of 27.3 MB), because two
+  vectors now share the page one used to fill; the tags, the search and the face groups do not move
+  [M33.2].
 - A preview lives in a profile of the cache — `thumbs/320-q75/…` — named by the size and the
   quality, so a change starts a new set of previews beside the old one instead of rewriting them;
   the next index renders it, and the old folder stays until it is cleared [M33.1].

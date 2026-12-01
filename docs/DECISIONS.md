@@ -2009,3 +2009,36 @@ which is the one that matters, and a wrong label is worse than no label.
 
 **Forbids:** a pass that shells out to `df`/`diskutil`; a reader count guessed from a setting alone;
 writing anything while measuring a folder; caching a reading for longer than a week.
+
+## 0063. A stored vector is f16, and the conversion is ours (accepted)
+
+M33.2 measured the archive's vectors: `embeddings.vec` and `faces.embedding` held f32 little-endian,
+2 048 B for a 512-number CLIP vector — and a **2 KiB BLOB in a 4 KiB page** is half a page of air,
+which is why the plan put the biggest saving not on the numbers but on the page packing across it.
+
+**Decision.** A stored vector is **f16 little-endian**: 1 024 B a row, two rows to a page. The
+`dtype` column of the row names the form, so a schema 12 database is still read as f32; schema 13
+rewrites those rows once, in one transaction, a thousand rows at a time. The conversion is written in
+`db::vectors` — `f32_to_f16` rounds to nearest, ties to even, and `f16_to_f32` is exact — because the
+`f16` type is still unstable on stable Rust (issue #116909) and a crate for forty lines would be a
+dependency with a decision of its own (AGENTS.md §6).
+
+**Why the precision does not cost a passenger.** A normalized CLIP or ArcFace component is around
+0.04–0.08, where an f16 number keeps 3e-5; the app decides with hundredths (a tag leads the second by
+0.01 to be confident, a face joins a group at a cosine of 0.45 and a proposal needs a lead over the
+next person). Measured on the corpus, before
+and after the migration: `eval --labels a-phone` gives the same top-1 **85.4 %**, top-3 **97.6 %** and
+confident-tag **79.7 %**; `faces --list` is identical line for line; `search "торт"` returns the same
+files with the same cosines to three decimals, at the same **8 ms** a query; `embed --retag` writes
+the same 31 262 `(file, tag, source)` rows, every weight within 5.3e-5 of its f32 value — a tenth of
+the 0.01 lead a confident tag needs.
+
+**Measured on the corpus DB (2 237 files, 2 233 CLIP + 2 498 face vectors, 30 793 728 B).** The
+payload 4 573 184 → 2 286 592 B for `embeddings` and 5 115 904 → 2 557 952 B for `faces`; the file
+after the `VACUUM` behind “Compact” **27 299 840 → 14 356 480 B** (−47.4 %), of which 4.8 MB is the
+payload and **8.1 MB is the page packing**. The migration costs 30–37 ms; the following `open` writes
+nothing.
+
+**Forbids:** casting a vector with a bit shift (“truncate the low 16 bits” — it is not a number then);
+mixing two forms in one store without the `dtype` column; reading a BLOB by a constant instead of by
+the row's `dtype`; a dependency for the conversion while `f16` is a standard type in waiting.

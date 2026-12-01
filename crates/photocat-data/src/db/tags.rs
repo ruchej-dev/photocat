@@ -7,6 +7,7 @@ use std::path::Path;
 
 use super::files::now;
 use super::schema::open;
+use super::vectors::{decode, f16_blob, DTYPE_F16};
 
 /// A tag in the dictionary: the label, the prompts and the order. It lives in the DB per
 /// model (M15.4), because labels are the owner's configuration, not a constant in the code.
@@ -102,22 +103,21 @@ pub fn embedding_shas(conn: &Connection, model: &str) -> Result<HashMap<i64, Str
     Ok(out)
 }
 
-/// Every vector of a model: `(file_id, f32)` for cosine search and clustering.
+/// Every vector of a model: `(file_id, f32)` for cosine search and clustering. The row says in
+/// which form its BLOB lies (M33.2): every row of this build is f16, a schema 12 row is f32.
 pub fn load_embeddings(conn: &Connection, model: &str) -> Result<Vec<(i64, Vec<f32>)>> {
-    let mut st = conn.prepare("SELECT file_id, vec FROM embeddings WHERE model=?1")?;
+    let mut st = conn.prepare("SELECT file_id, vec, dtype FROM embeddings WHERE model=?1")?;
     let rows = st.query_map([model], |r| {
-        Ok((r.get::<_, i64>(0)?, r.get::<_, Vec<u8>>(1)?))
+        Ok((
+            r.get::<_, i64>(0)?,
+            r.get::<_, Vec<u8>>(1)?,
+            r.get::<_, String>(2)?,
+        ))
     })?;
     let mut out = Vec::new();
     for r in rows {
-        let (id, blob) = r?;
-        let vec: Vec<f32> = blob
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .map(|b| f32::from_le_bytes(*b))
-            .collect();
-        out.push((id, vec));
+        let (id, blob, dtype) = r?;
+        out.push((id, decode(&blob, &dtype)));
     }
     Ok(out)
 }
@@ -141,15 +141,20 @@ pub fn save_embedding(
     sha256: &str,
     vec: &[f32],
 ) -> Result<()> {
-    let mut blob = Vec::with_capacity(vec.len() * 4);
-    for v in vec {
-        blob.extend_from_slice(&v.to_le_bytes());
-    }
+    let blob = f16_blob(vec);
     conn.execute(
-        "INSERT INTO embeddings(file_id,model,sha256,dim,vec) VALUES(?1,?2,?3,?4,?5)
+        "INSERT INTO embeddings(file_id,model,sha256,dim,dtype,vec) VALUES(?1,?2,?3,?4,?5,?6)
          ON CONFLICT(file_id,model) DO UPDATE SET
-            sha256=excluded.sha256, dim=excluded.dim, vec=excluded.vec",
-        params![file_id, model, sha256, vec.len() as i64, blob],
+            sha256=excluded.sha256, dim=excluded.dim,
+            dtype=excluded.dtype, vec=excluded.vec",
+        params![
+            file_id,
+            model,
+            sha256,
+            vec.len() as i64,
+            DTYPE_F16,
+            blob
+        ],
     )?;
     Ok(())
 }
