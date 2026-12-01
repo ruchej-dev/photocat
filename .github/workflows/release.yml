@@ -413,11 +413,36 @@ jobs:
           sha256sum * > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
+      # The notes of a release are the section of `CHANGELOG.md` that the version tool wrote for it
+      # (`## [0.2.0] — 2026-12-01`), not GitHub's list of pull requests: this repository commits to
+      # `main` without them, so the generated notes said nothing but the compare link — the first
+      # 0.2.0 release went out with an empty body while its changelog told the whole story (M38.1).
+      # The body is written outside `dist`, or it would be uploaded as an asset.
+      - name: Notes from the changelog
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          BODY="$RUNNER_TEMP/body.md"
+          {
+            printf '## photocat %s\n\n' "$VERSION"
+            awk -v want="$VERSION" '
+              !inside && index($0, "## [" want "]") == 1 { inside = 1; next }
+              inside && /^## / { exit }
+              inside { print }
+            ' CHANGELOG.md
+            printf '\n**Full changelog**: https://github.com/%s/blob/main/CHANGELOG.md\n' "$GITHUB_REPOSITORY"
+          } > "$BODY"
+          if [ "$(wc -l < "$BODY")" -lt 5 ]; then
+            echo "CHANGELOG.md has no section for $VERSION: the version tool writes one with the tag" >&2
+            exit 1
+          fi
+          echo "the notes of $VERSION: $(wc -l < "$BODY") lines of CHANGELOG.md"
+          echo "BODY_PATH=$BODY" >> "$GITHUB_ENV"
+
       - name: Publish
         uses: softprops/action-gh-release@v2
         with:
           files: |
             dist/*
-          generate_release_notes: true
+          body_path: ${{ env.BODY_PATH }}
           draft: false
           prerelease: ${{ contains(github.ref, '-alpha') || contains(github.ref, '-beta') || contains(github.ref, '-rc') }}

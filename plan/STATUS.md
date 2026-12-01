@@ -3,7 +3,24 @@
 > From M21 on this file is written in English; the older entries were translated from the Russian
 > original in M21.8 and the numbers were kept. See `plan/I18N.md`.
 
-STATE: done:M39.2 (the owner's review of M38.2: the system full screen of the viewer is honest now
+STATE: released:0.2.0 (2026-12-01 — `packaging/version.sh release --push` took 0.1.0 to 0.2.0 by
+`auto` (the `[Unreleased]` section had `Added`), moved `Cargo.toml` and the eight workspace crates of
+`Cargo.lock`, opened `## [0.2.0] — 2026-12-01` in both changelogs above a new empty `[Unreleased]`,
+committed "Release 0.2.0" and tagged `v0.2.0`; the release carries the work of M28–M39 — the
+documentation pictures drawn by the window, the file menu, the honest full screen, the versioning
+tool, the model check, the version and the release check, the read-once index, the DCT-scaled
+decode, the preview profiles, the f16 vectors, the 8 KiB page layout, the AVI/TS/MJPEG player and
+the runs table. The tag had to be moved once: the first matrix run failed on Windows, and the cause
+was ours — `build.rs` wrote the icon path into the resource script unescaped, so `rc.exe` read the
+Actions workspace `D:\a\…` as a control character (`file not found: \?\D:…`); `rc_path` strips the
+verbatim prefix and doubles every backslash (f07bbda), the tag was deleted and re-made on that
+commit (no release had been published for it), the second run was green — Linux 6m53s, Windows
+11m26s, macOS 8m57s, Arch 7m39s — and the release was published at 16:10 UTC with 20 107 196 B of
+`.deb`, 26 829 089 B of the Arch package, 29 216 783 B of the portable Linux folder, 35 158 265 B of
+the Windows zip, 27 924 247 B of the macOS `.dmg` and 49 218 372 B of its `.tar.gz` plus
+`SHA256SUMS.txt`, and the channel announcement posted in 6 s. One unexplained failure: the macOS
+packaging step of the first run died at `codesign` with no message and passed untouched on the
+second — recorded as flaky, not fixed) → done:M39.2 (the owner's review of M38.2: the system full screen of the viewer is honest now
 — the frame itself is the screen. The modal is shown with `Frame::NONE` and a black backdrop, so the
 dialog's rounded frame and its 24 px of air are gone; the header, the tools row, the series strip and
 the right column are not drawn at all and the picture well is the whole screen (a test compares the
@@ -219,6 +236,71 @@ pane — inside the 16 ms the criterion asks. What it replaced blocked the frame
 his Windows numbers for `2 156.MOV` (criterion 3) and the frame path that follows them (5); M28.2 —
 a Linux package for Ubuntu 22.04/Debian 12, which needs his call on the older glibc floor; and the
 man page of ADR 0053, still missing from the package.
+
+## Where we are
+
+**0.2.0 (released 2026-12-01) — the version is up and the release is out.** The owner asked for the
+release after M39.2 went to `main`; `packaging/version.sh release --push` did the whole step: `auto`
+took **minor** because `[Unreleased]` had `Added`, so 0.1.0 → 0.2.0 in `Cargo.toml` and in the eight
+workspace crates of `Cargo.lock`, `## [Unreleased]` became `## [0.2.0] — 2026-12-01` in both
+changelogs with a new empty section above it, and the same command committed those four files and
+made the annotated tag `v0.2.0` after `version.sh check` printed one number four ways.
+
+**The first matrix run found a real defect of ours.** Four jobs in, Windows failed:
+`the Windows resources compile: RC.EXE failed to compile specified resource file`, and above it
+`error RC2135 : file not found: \?\D:^H\photocat\photocat^Hssets\photocat.ico`. `build.rs` had
+written `Path::display` of the canonicalized icon straight into the `.rc` script: an `.rc` string is
+not a raw path — `\a` is a bell — and the Actions workspace is `D:\a\photocat\photocat`, the one
+path where the first backslash is followed by a letter that is an escape. `rc_path` (f07bbda) drops
+the `\\?\` prefix `canonicalize` adds and doubles every backslash, which is exactly the escape an
+`.rc` string needs; a one-off `rustc` check of the function printed
+`D:\\a\\photocat\\photocat\\assets\\photocat.ico` for the workspace path. The resource
+embedding is M34.6's code and had never run on Windows: v0.1.0 was tagged before it existed, and the
+manual `workflow_dispatch` runs of 2026-11-29 finished in 11–21 s because they publish and build
+nothing.
+
+**The tag was moved, on purpose and once.** The `v0.2.0` tag pointed at the release commit, whose
+Windows build cannot succeed, and no GitHub release had been published for it (the publish job had
+failed with `release not found`). Deleting a tag is not something to do lightly: it is written down
+here, the tag was re-created on the commit with the fix and the fix's changelog line lives in the
+`[0.2.0]` section, so the notes of the release describe what a user actually downloads.
+
+**The second run, all green.** Linux 6m53s, Windows 11m26s, macOS 8m57s, Arch Linux 7m39s, then
+"Publish the GitHub release" 13 s and "Post to the channel" 6 s. The release
+(`https://github.com/ruchej-dev/photocat/releases/tag/v0.2.0`, published 16:10 UTC) holds
+`photocat_0.2.0_amd64.deb` 20 107 196 B, `photocat-0.2.0-1-x86_64.pkg.tar.zst` 26 829 089 B,
+`photocat-0.2.0-linux-x86_64.tar.gz` 29 216 783 B, `photocat-0.2.0-windows-x86_64.zip`
+35 158 265 B, `photocat-macos-0.2.0.dmg` 27 924 247 B, `photocat-macos-0.2.0.tar.gz` 49 218 372 B
+and `SHA256SUMS.txt`. Both branches — `main` and `refactor` — stand on `f07bbda`, the release commit
+is `e3e3534` under it.
+
+**The notes of the release were empty, and that is fixed.** The publish step asked GitHub for
+generated notes, and this repository has no pull requests — the body of `v0.2.0` said one line,
+"Full Changelog: compare/v0.1.0...v0.2.0", while `CHANGELOG.md` had the whole story. The workflow now
+cuts the `## [X.Y.Z]` section of `CHANGELOG.md` out with `awk` (on `index`, not a regex, so a dot in
+the number is a dot), prints it as the body with the changelog link under it, and fails the publish
+when the section is missing instead of shipping an empty release; the body is written to
+`$RUNNER_TEMP`, not into `dist`, or it would be uploaded as an asset. The published `v0.2.0` was
+edited by hand with the same cut and kept its `<!-- photocat-announce: 11 -->` marker, so the
+announcement still counts as done and a later manual run edits that message instead of posting a
+second one.
+
+**One failure nobody explained.** The macOS packaging step of the first run stopped right after
+`codesign` printed "replacing existing signature" and exited 1 without a reason; the same script on
+the same machine passed on the second run, and nothing in the diff touches macOS. It is written down
+as flaky, with the note that a second occurrence needs `codesign --verbose` and `hdiutil` without
+`-quiet` to have anything to read.
+
+**Files.** `crates/photocat/build.rs` (the `rc_path` helper and the script's icon field),
+`.github/workflows/release.yml` (the notes step and `body_path`),
+`CHANGELOG.md` + `CHANGELOG.ru.md` (the fix in the `[0.2.0]` section), `Cargo.toml`, `Cargo.lock`,
+both changelog headings and the tag — the last four by `packaging/version.sh`.
+
+**Checks.** `packaging/version.sh check` — `ok: one version, in one place — 0.2.0` with `tag at
+HEAD v0.2.0`; `cargo build` and `./target/debug/photocat --version` print `photocat 0.2.0`
+(`{"version":"0.2.0","asset":"linux-x86_64.tar.gz","date":"2026-12-01"}`); `cargo test` **500 passed,
+0 failed, 29 ignored**; `cargo clippy --all-targets` clean; `check.sh` 51 checks; the four platform
+jobs of the tag run green.
 
 ## Where we are
 
