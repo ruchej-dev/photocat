@@ -199,9 +199,10 @@ pub const TERMS: &[(&str, &str)] = &[
         "разрешаю скачать веса лиц (фото не отправляются)",
     ),
     ("Download the face model", "Скачать модель лиц"),
-    ("Check the face model", "Проверить модель лиц"),
-    ("the face model is checked: sha256 matched", "модель лиц проверена: sha256 совпал"),
-    ("the face model is not ready", "модель лиц не готова"),
+    (
+        "checked at the start of every pass",
+        "проверяется в начале каждого прохода",
+    ),
     ("face files:", "файлов лиц:"),
 
     // --- settings: storage (M21.4f) --------------------------------------------

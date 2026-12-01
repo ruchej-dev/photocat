@@ -17,7 +17,6 @@ pub(crate) enum FaceSettingsPress {
     #[default]
     None,
     Save,
-    Check,
     Download,
     StopDownload,
     FindFaces,
@@ -90,31 +89,27 @@ impl FaceSettings<'_> {
         let lang = self.lang;
         let mut press = FaceSettingsPress::None;
             // The model, its size and its licence: the weights come by the owner's press only and
-            // never leave the machine afterwards. The one action of the line rides next to it, so
-            // with the weights in place the block opens with two facts and no button of its own.
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing.x = 6.0;
-                ui.label(
-                    egui::RichText::new(format!(
-                        "{} · {} · {}",
-                        faces::MODEL_ID,
-                        db::human_in(lang, self.model_bytes),
-                        if self.model_here {
-                            t(lang, "in place")
-                        } else {
-                            t(lang, "not downloaded")
-                        }
-                    ))
+            // never leave the machine afterwards. The line names the check the passes do anyway,
+            // so the page carries no button for it (M35.1).
+            let mut state = format!(
+                "{} · {} · {}",
+                faces::MODEL_ID,
+                db::human_in(lang, self.model_bytes),
+                if self.model_here {
+                    t(lang, "in place")
+                } else {
+                    t(lang, "not downloaded")
+                }
+            );
+            if self.model_here {
+                state.push_str(" · ");
+                state.push_str(t(lang, "checked at the start of every pass"));
+            }
+            ui.label(
+                egui::RichText::new(state)
                     .size(11.0)
                     .color(if self.model_here { accent(ui) } else { dim(ui) }),
-                );
-                if self.model_here
-                    && !self.downloading
-                    && word_button(ui, Icon::CheckCircle, t(lang, "Check the face model")).clicked()
-                {
-                    press = FaceSettingsPress::Check;
-                }
-            });
+            );
             ui.label(
                 egui::RichText::new(t(
                     lang,

@@ -363,6 +363,28 @@ fn clip_and_faces_share_one_onnx_environment() {
     let _faces = FaceModel::load(&settings, 1).unwrap();
 }
 
+/// M35.1 (measurement): what the old "Check the face model" button cost — the frame hashed the
+/// whole 182.4 MiB in place. Ignored: it needs the downloaded weights and it measures the machine.
+#[test]
+#[ignore = "needs the downloaded face weights and measures the machine"]
+fn hashing_the_face_weights_costs() {
+    let settings = db::Settings::default();
+    if !model_present(&settings) {
+        println!("no face weights in {}: nothing to measure", model_dir(&settings).display());
+        return;
+    }
+    let t0 = std::time::Instant::now();
+    check_model(&settings).unwrap();
+    let cold = t0.elapsed();
+    let t0 = std::time::Instant::now();
+    check_model(&settings).unwrap();
+    let warm = t0.elapsed();
+    println!(
+        "face weights {} MiB: sha256 {cold:?} cold, {warm:?} warm",
+        model_bytes(&settings) / (1024 * 1024)
+    );
+}
+
 #[test]
 fn bilinear_returns_corner_pixel() {
     let mut img = RgbImage::new(2, 2);

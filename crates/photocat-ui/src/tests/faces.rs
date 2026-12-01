@@ -160,6 +160,38 @@ fn the_people_page_keeps_its_thresholds_behind_one_switch() {
     }
 }
 
+/// M35.1: no button on the People page runs the sha256 of the weights in the frame — every face
+/// pass verifies them anyway — and the model line says where the check happens.
+#[test]
+fn the_people_page_presses_nothing_to_check_the_model() {
+    let mut app = App::new(std::path::PathBuf::from(
+        "/tmp/photocat-test-people-model-check.db",
+    ));
+    app.settings.models_dir = model_dir_with_files();
+    app.settings.lang = i18n::Lang::En;
+    app.face_faces = 2;
+    app.face_photos = 1;
+    app.face_images = 2;
+    app.face_todo = 0;
+    app.view = View::Faces;
+    let ctx = egui::Context::default();
+    for lang in i18n::Lang::ALL {
+        app.settings.lang = lang;
+        let texts = window_frame_at(&mut app, &ctx, Vec::new(), egui::vec2(1240.0, 840.0));
+        let check_word = t(lang, "checked at the start of every pass");
+        assert!(
+            texts.iter().any(|line| line.contains(check_word)),
+            "the model line does not name the automatic check ({lang:?}): {texts:?}"
+        );
+        for dead in ["Check the face model", "Проверить модель лиц"] {
+            assert!(
+                !texts.iter().any(|t| t == dead),
+                "the page still offers “{dead}”: {texts:?}"
+            );
+        }
+    }
+}
+
 /// M26.5/M26.14: the "People" pane of the settings dialog lives on the People screen — the model
 /// with its licence, the consent and "Download the face model" with its progress and "Stop",
 /// the merge threshold and "Rebuild groups" — the screen owns its settings on its page, not in

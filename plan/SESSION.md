@@ -226,3 +226,33 @@ the definition's id.
 "торт"` the same files at 8 ms; `ocr --dry-run` 33 ms without the index against 38 ms with it.
 
 **Left.** M33.5 — a `files` row — is the last fat row of the milestone; M33.7 collects the numbers.
+
+## M35.1 — the People page loses the “Check the face model” button (done 2026-12-02)
+
+**Goal.** No control that repeats an automatic check; the page says where the check happens.
+
+**What was done.**
+
+1. The button and `FaceSettingsPress::Check` are gone from `crates/photocat-ui/src/screens/faces.rs`,
+   and the branch in `crates/photocat-ui/src/content/press.rs` with it. The state line grew the
+   clause the button answered for: `buffalo_l · 182.4 MiB · in place · checked at the start of every
+   pass` — still one 11 px line, so the group on screen stays at 223 px.
+2. Three dictionary entries left (`Check the face model`, `the face model is checked: sha256 matched`,
+   `the face model is not ready`), one entered (`checked at the start of every pass`), both languages.
+3. The check itself did not move: `faces::check_model` still runs in front of `FaceModel::load` in
+   every pass. `crates/photocat/tests/face_weights.rs` proves both halves of the refusal — a 1 KiB
+   weight file is “is damaged (det.onnx) … sha256 …”, a missing one names `faces download --yes`.
+   It lives with the integration tests because the archive guard lets a test under `crates/*/tests/`
+   build and clear its own temp tree.
+4. A window test names the new clause in both languages and fails if the button comes back.
+
+**Measured (this machine, release).** The removed press: `check_model` over 191 307 687 B,
+**108–111 ms** on the frame thread (three warm runs 111.2 / 110.1 / 109.9 ms; 136.2 ms on the first,
+cold read). The page now: the worst frame of the People
+screen with the real weights in place **8.91 ms** (39 frames in 0.19 s during a name save).
+
+**Checks.** `cargo test` 484 passed / 0 failed / 27 ignored; clippy clean; `source_language` 3;
+`check.sh` 52 checks / 0 violations; `rust-analyzer diagnostics .` 0 errors.
+
+**Left.** M35.2 — one “Check the model” in Settings → Models for both weight sets, in the background,
+with the time of the last verification and the way out for a damaged file.

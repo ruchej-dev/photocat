@@ -299,14 +299,6 @@ impl App {
                     self.face_plan_at = None;
                 }
                 FaceSettingsPress::Match => self.start_face_match(),
-                FaceSettingsPress::Check => match faces::check_model(&self.settings) {
-                    Ok(()) => {
-                        self.status = t(lang, "the face model is checked: sha256 matched").into()
-                    }
-                    Err(e) => {
-                        self.fail(format!("{}: {e:#}", t(lang, "the face model is not ready")))
-                    }
-                },
                 FaceSettingsPress::Download => self.start_face_download(),
                 FaceSettingsPress::StopDownload => {
                     if let Some(p) = &self.face_download_progress {

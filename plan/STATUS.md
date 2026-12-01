@@ -3,7 +3,16 @@
 > From M21 on this file is written in English; the older entries were translated from the Russian
 > original in M21.8 and the numbers were kept. See `plan/I18N.md`.
 
-STATE: done:M33.6 (a new database is laid out for the rows it holds and an old one is converted on
+STATE: done:M35.1 (the People page stopped repeating the passes: the “Check the face model” button
+and `FaceSettingsPress::Check` are gone, and the state line says why — “buffalo_l · 182.4 MiB · in
+place · checked at the start of every pass”, one 11 px line with no target of its own; the press used
+to re-hash both weight files **on the frame thread**, 191 307 687 B → **108–111 ms** warm (**136 ms**
+on the first, cold read), and the page now paints without a single read (the worst frame with the real weights in place
+**8.91 ms**); the verification still happens where it always did, `faces::check_model` in front of
+`FaceModel::load`, and a new integration test shows both sides of it — a weight file cut to 1 KiB is
+refused as “is damaged (det.onnx) … sha256 …” and a missing one names `faces download --yes`; three
+UI strings left the table, one entered it, the People page's frame test names the check in both
+languages and fails if the button returns) → done:M33.6 (a new database is laid out for the rows it holds and an old one is converted on
 request: `schema::init` sets `page_size = 8192` and `auto_vacuum = INCREMENTAL` before the first
 table, an existing file keeps its layout, `DbSpace` reports it, and "Settings → Storage" offers
 "Compact" once while it is older — the pass rebuilds a stale layout (journal switched to rollback
@@ -83,6 +92,42 @@ no HDD numbers to plan or judge it with, and an unmeasured tuning is a guess; th
 follow the measured medium) → closed:M33.3 (the separate memory-mapped vector file was the
 conditional half of M33 and M33.2 was enough: f16 and the page packing took the store −47.4 % with
 the gate unchanged, and a second store would add a file to keep in step with the rows)
+
+## Where we are
+
+**M35.1 (done) — the People page stopped repeating the passes.** The plan's defect was a button that
+hashed 182.4 MiB inside the frame: the page offered “Check the face model” while every face pass
+already calls `faces::check_model` before `FaceModel::load` (`crates/photocat-ml/src/faces/embed.rs`),
+and the model line beside the button already said “in place”. The button and
+`FaceSettingsPress::Check` are gone, together with the three strings only it used
+(“Check the face model”, “the face model is checked: sha256 matched”, “the face model is not ready”);
+the line grew one clause instead — `checked at the start of every pass` — so the page still answers
+the question the button asked, in words that are true on every press of “Find faces”.
+
+The check did not move: it is still the sha256 of both files, made by the pass that is about to load
+them, and `crates/photocat/tests/face_weights.rs` pins it — a models folder of two 1 KiB files is
+refused with the file's name and both hashes, and a folder with `det.onnx` gone names
+`faces download --yes`. That test lives with the integration tests because it builds and clears a
+folder of its own under the OS temp dir, which the archive guard allows there and not in `src/`.
+
+**Measured on this machine (release).** What a press used to cost: `check_model` over the two weight
+files of `~/.cache/photocat/models/faces` (191 307 687 B) took **136 ms cold and 108 ms warm**, all of
+it on the frame thread. What the page costs now: the worst frame of the People screen with the real
+weights in place, from the ignored window measurement over the corpus cache (2 230 files),
+**8.91 ms**; 39 frames in 0.19 s while a group name was saved.
+
+**Files.** `crates/photocat-ui/src/screens/faces.rs` (the state line, the variant gone),
+`crates/photocat-ui/src/content/press.rs` (the branch gone), `crates/photocat-core/src/i18n/terms/settings.rs`
+(one entry out, one in), `crates/photocat/tests/face_weights.rs` (new), `crates/photocat-ml/src/faces/tests.rs`
+(the ignored twin that times the hash), `docs/UI.md` §Faces, `plan/BACKLOG.md` §M35.
+
+**Checks.** `cargo test` **484 passed, 0 failed, 27 ignored**; `cargo clippy --all-targets` clean;
+`cargo test --test source_language` 3; `bash .pi/skills/enforce-architecture/scripts/check.sh`
+**52 checks, 0 violations**; `rust-analyzer diagnostics .` 0 errors.
+
+**Left.** M35.2 — one “Check the model” in Settings → Models, off the UI thread, covering the CLIP
+weights and the face weights and reporting when each was verified. It brings back its own report
+strings, including the way out for a damaged file.
 
 ## Where we are
 

@@ -241,6 +241,12 @@ maintainer needs. A release takes the `[Unreleased]` section, gives it a version
   is locked”: the index commits in batches and gives the lock back within a second, and a power cut
   now costs the batch being written instead of the whole run [M29.1].
 
+### Removed
+
+- The “Check the face model” button on the People page: every face pass verifies the weights by
+  sha256 before it loads them, so the button only froze the window for 0.1 s over the same 182 MiB —
+  the model line says “· checked at the start of every pass” instead [M35.1].
+
 ## [0.1.0] — the first release, 2026-11-29
 
 ### Added

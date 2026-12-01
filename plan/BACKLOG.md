@@ -4391,7 +4391,7 @@ command, no install-channel detection, no delta updates and no silent restart; a
 
 ---
 
-## M35 — the model controls live in one place (planned 2026-11-30)
+## M35 — the model controls live in one place (planned 2026-11-30; M35.1 done 2026-12-02, M35.2 planned)
 
 **Goal.** The “Check the model” button stops being a second, blocking copy of a check that already
 happens, and the two weight sets are verified from the page that owns the settings.
@@ -4400,13 +4400,15 @@ happens, and the two weight sets are verified from the page that owns the settin
 настройках, если она не несёт пользы в этом окне.”
 
 **What the code says.** The button on the People page calls `faces::check_model`
-(`crates/photocat-ui/src/app.rs:10060`), which re-hashes the two 182.4 MiB weight files in the frame — while every
-face pass already calls the same check before it loads the model (`crates/photocat-ml/src/faces/embed.rs:30`). The
-window's own model line already says “Downloaded · verified”. So the button duplicates an automatic
-check and freezes the window for the duration of a 182 MiB sha256 (measured in M35.1). Settings →
-Models has its own “Check the model” (`crates/photocat-ui/src/app.rs:4960`), and it checks **only** the CLIP weights.
+(`crates/photocat-ui/src/screens/faces.rs`, the `FaceSettingsPress::Check` branch in
+`crates/photocat-ui/src/content/press.rs`), which re-hashes the two 182.4 MiB weight files in the frame —
+while every face pass already calls the same check before it loads the model
+(`crates/photocat-ml/src/faces/embed.rs:30`). The window's own model line already says “in place”. So
+the button duplicates an automatic check and freezes the window for the duration of a 182 MiB sha256
+(**108–111 ms** warm, **136 ms** on the first, cold read, measured in M35.1). Settings → Models has its own “Check the model”
+(`crates/photocat-ui/src/screens/settings/model.rs`), and it checks **only** the CLIP weights.
 
-**M35.1 — the People page loses the button.**
+**M35.1 — the People page loses the button. ✅ (done 2026-12-02)**
 **Goal.** No control that repeats an automatic check.
 **Acceptance criteria.**
 1. The button and `FaceSettingsPress::Check` are gone from the People page; the model line there
@@ -4415,8 +4417,13 @@ keeps “Downloaded · verified” and gains “checked at the start of every pa
 People page are updated, and no `FaceSettingsPress` value is left unhandled.
 3. Measured: the People page no longer hashes anything on a press; a pass still verifies the
 weights (a test starts an embedder against a truncated file and gets the existing error).
-**Files.** `crates/photocat-ui/src/{app,shell/faces_block}.rs`, `crates/photocat-ml/src/faces/**`,
-`crates/photocat-i18n/terms/**`.
+✅ The line now says “checked at the start of every pass”; the removed press had cost **108–111 ms**
+warm (**136 ms** on the first, cold read) over 191 307 687 B **on the frame thread**, the page's worst
+frame with the weights in place is **8.91 ms**; `crates/photocat/tests/face_weights.rs` pins the pass's own refusal (a
+1 KiB `det.onnx` → “is damaged … sha256”, a missing one → `faces download --yes`).
+**Files.** `crates/photocat-ui/src/screens/faces.rs`, `crates/photocat-ui/src/content/press.rs`,
+`crates/photocat-core/src/i18n/terms/settings.rs`, `crates/photocat-ml/src/faces/**`,
+`crates/photocat/tests/face_weights.rs`.
 
 **M35.2 — one check for both weight sets, in the background.**
 **Goal.** A single “Check the model” verifies every downloaded model, off the UI thread, and says
