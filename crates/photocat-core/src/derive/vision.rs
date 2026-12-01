@@ -5,7 +5,7 @@ use image::GenericImageView;
 use std::path::Path;
 
 use super::hash::{dhash_of, sharpness};
-use super::preview::load_oriented;
+use super::preview::{load_oriented, load_oriented_bytes};
 
 /// One decode per file: sizes, dHash, preview.
 pub struct ImageInfo {
@@ -28,6 +28,28 @@ pub fn analyze_image(
     analyze_frame(load_oriented(src)?, thumbs_dir, key, max_side)
 }
 
+/// The analysis of a photo from bytes already read (M32.1, M32.5): on Linux a JPEG is decoded at a
+/// fraction of its pixels, which is all the preview, the dHash and the sharpness need; every other
+/// file, and every other system, keeps the full decode.
+pub fn analyze_bytes(
+    bytes: &[u8],
+    thumbs_dir: &Path,
+    key: &str,
+    max_side: u32,
+) -> Result<ImageInfo> {
+    #[cfg(target_os = "linux")]
+    {
+        let orientation = super::exif::orientation_from_bytes(bytes).unwrap_or(1);
+        // A file libjpeg-turbo refuses (an eye of a corrupted JPEG that `image` tolerates) is not
+        // an error of the pass: the full decode below says what is really wrong with it.
+        if let Ok(Some((frame, size))) = super::preview::fast_frame_bytes(bytes, max_side, orientation)
+        {
+            return analyze_frame_at(frame, size, thumbs_dir, key, max_side);
+        }
+    }
+    analyze_frame(load_oriented_bytes(bytes)?, thumbs_dir, key, max_side)
+}
+
 /// The analysis of a frame that is already decoded (M32.1): the index decodes the bytes it hashed
 /// and hands the frame here, so one read serves the hash, the preview, the dHash and the sharpness.
 pub fn analyze_frame(
@@ -37,12 +59,27 @@ pub fn analyze_frame(
     max_side: u32,
 ) -> Result<ImageInfo> {
     let (w, h) = img.dimensions();
+    analyze_frame_at(img, (w, h), thumbs_dir, key, max_side)
+}
+
+/// The analysis of a frame that may be smaller than the photo it came from (M32.5): `size` is what
+/// the row reports — the pixels of the original — while `img` is what the preview, the dHash and
+/// the sharpness are computed from, and it is allowed to be a DCT-scaled fraction of the frame.
+pub fn analyze_frame_at(
+    img: image::DynamicImage,
+    size: (u32, u32),
+    thumbs_dir: &Path,
+    key: &str,
+    max_side: u32,
+) -> Result<ImageInfo> {
+    let (w, h) = size;
+    let (fw, fh) = img.dimensions();
     let gray = img.to_luma8();
     let dhash = dhash_of(&gray);
-    let scale = (max_side as f32 / w.max(h) as f32).min(1.0);
+    let scale = (max_side as f32 / fw.max(fh) as f32).min(1.0);
     let (nw, nh) = (
-        (w as f32 * scale).round().max(1.0) as u32,
-        (h as f32 * scale).round().max(1.0) as u32,
+        (fw as f32 * scale).round().max(1.0) as u32,
+        (fh as f32 * scale).round().max(1.0) as u32,
     );
     let small = img.resize_exact(nw, nh, image::imageops::FilterType::Triangle);
     // Sharpness over the same scaled frame that goes into the preview: cheap and comparable.

@@ -305,6 +305,43 @@ fn the_phases_are_photos_then_videos() {
     assert!(report.contains("Videos: 1 file"), "{report}");
 }
 
+/// M32.5: a catalogue whose hashes came from another algorithm is read again once — two hash
+/// spaces in one duplicate scan would be a quiet lie — and the report says so. The marker is stored
+/// with the run, so the next pass trusts the rows.
+#[test]
+fn a_catalogue_of_another_algorithm_is_read_again() {
+    let dir = std::env::temp_dir().join(format!("photocat-index-algo-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("a temp folder");
+    let img = dir.join("photo.png");
+    if !img.exists() {
+        image::RgbImage::from_pixel(30, 20, image::Rgb([4, 5, 6]))
+            .save(&img)
+            .expect("the fixture");
+    }
+    let db_path = temp_db("algo");
+    // The previews live outside the folder that is indexed, or the next run finds them there.
+    let thumbs = std::env::temp_dir().join(format!("photocat-index-algo-thumbs-{}", std::process::id()));
+    let tools = photocat_core::tools::Tools::default();
+    let first = super::run_with(&dir, 1, &db_path, &thumbs, &tools, Lang::En, None)
+        .expect("the folder is indexed");
+    assert!(!first.rehashed, "a fresh catalogue has nothing to re-read");
+    // The same folder, but the catalogue was written by another build's hashes.
+    {
+        let conn = db::open(&db_path).expect("the database opens");
+        db::set_setting(&conn, super::HASH_ALGO_KEY, "another-build").expect("the marker is stored");
+    }
+    let second = super::run_with(&dir, 1, &db_path, &thumbs, &tools, Lang::En, None)
+        .expect("the folder is indexed again");
+    assert!(second.rehashed, "the row was written by another algorithm");
+    assert_eq!(second.skipped, 0, "every file is read again, not skipped by size and time");
+    assert_eq!(second.indexed, 1);
+    assert!(second.to_string().contains("the hashes changed"), "{second}");
+    let third = super::run_with(&dir, 1, &db_path, &thumbs, &tools, Lang::En, None)
+        .expect("the folder is indexed a third time");
+    assert!(!third.rehashed, "the marker now names this build's algorithm");
+    assert_eq!(third.skipped, 1, "and the rows are trusted again");
+}
+
 #[test]
 fn an_unchanged_file_is_skipped() {
     assert!(can_skip(Some(&e()), 10, 100, "image"));

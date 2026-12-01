@@ -321,6 +321,14 @@ walkdir → Vec<PathBuf> → photos, videos ──► phase 1: photos (rayon, jo
    between the phases: the writer commits what it holds and answers (`Msg::Flush`)
 ```
 
+- **The preview, the dHash and the sharpness come from a scaled decode (M32.5, ADR 0061).** On
+  Linux a JPEG is decoded at the DCT scale that still covers the preview (`derive::fast_frame_bytes`,
+  one `dct_factor` shared with the viewer), and the frame it gives is what the preview, the dHash and
+  the sharpness are computed from; the row still reports the original's pixels. Other formats and
+  other systems keep the full decode. The hashes differ by algorithm and by system, so
+  `settings.hash_algo` names what wrote the catalogue and a mismatch re-reads every file once, with
+  one line in the report. Measured on the corpus: photos **45.3–46.6 s → 5.3–5.5 s**, `index`
+  **52.6 → 12.7 s**; the duplicate scan gives 99 groups / 231 files against 101 / 234.
 - **Photos first, videos second (M32.2).** The walk is split into two phases by `derive::kind_of`,
   and the second one starts only after the writer has committed the first: `run` sends `Msg::Flush`
   and waits for the writer's answer after the commit, so the catalogue holds every photo before the
@@ -1149,6 +1157,8 @@ not with a different labelled set.
 | 2026-12-01 | the corpus, 2 230 files / 21.2 GiB, a fresh DB per run over the warm preview cache, release build (M32.1) | `index --jobs 16` on the code before the change and on the one-read code, five runs each, interleaved; peak RSS polled from `VmHWM` every 50 ms | **no measurable change**: medians **52.7 s** before and **52.6 s** after (ranges 51.8–60.5 s and 51.9–53.0 s); peak RSS **1 392 728 KiB → 1 267 232 KiB**. A photo's bytes are now read once and serve the hash, the frame and the EXIF facts (three reads before), and a file larger than one worker's share keeps the streaming path and is counted in the report. The premise of the milestone — the double read is worth up to 15 % — does not hold with a warm page cache: the second read is free and 85 % of a run is decoding and re-encoding (M32.5's target). What the change buys is two `open`s and one full read per file on a cold cache, a network share (M32.3) and Windows |
 
 | 2026-12-01 | the corpus, 2 230 files / 21.2 GiB (1 972 photos, 258 videos), a fresh DB per run over the warm preview cache, release build (M32.2) | `index --jobs 16` with the pass split into a photo phase and a video phase, the writer flushing between them; a second connection reads the catalogue every 50 ms | three runs: **52.8 / 54.2 / 62.7 s** (inside the M32.1 range, so the split costs nothing); the report says **Фото: 1 972 файла (3.8 ГиБ) за 45.3–46.6 с · Видео: 258 файлов (17.4 ГиБ) за 7.3–8.5 с**; the first video row appears **46.5 s and 47.9 s** into its run, and at that moment the catalogue already holds **all 1 972 photos and no others** — the grid is complete while the videos are still ahead |
+
+| 2026-12-01 | the corpus, 2 230 files / 21.2 GiB (1 972 photos, 258 videos), a fresh DB per run, release build (M32.5) | `index --jobs 16` with the preview, the dHash and the sharpness computed from a DCT-scaled frame (Linux: libjpeg-turbo at the 1/8…1/2 scale); four runs with the previews already cached, then one with a fresh `PHOTOCAT_CACHE`; `dupes --max-dist 6` on the new catalogue | **12.1 / 12.7 / 13.0 / 13.5 s** against the **52.6 s** of M32.1 (4.1×), the photo phase **5.3–5.5 s** against 45.3–46.6 s (8.5×), the video phase unchanged at 6.5–7.8 s; a cold preview cache **22.9 s** (1 972 previews written in the 5.6 s photo phase, 258 `ffmpeg` runs in 17.1 s), previews 33 MB, one error (the known broken JPEG). The 12 032×9 024 JPEG reports its own pixels while its frame is 1 504×1 128. The hashes changed as ADR 0061 says: **99 groups / 231 files / 213.1 MiB** against **101 / 234 / 210.3 MiB**, seven groups with another composition |
 
 Rule: numbers without a corpus and a date do not enter the table.
 

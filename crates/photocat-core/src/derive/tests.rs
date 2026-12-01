@@ -36,6 +36,63 @@ fn exif_app1(orientation: u16) -> Vec<u8> {
 
 /// M22: a phone portrait physically lies on its side while EXIF says "rotate".
 /// The preview, the sizes and the hash must come from the frame the owner sees.
+/// A JPEG of the given size with a gradient: enough pixels for the DCT path to have something to
+/// skip (M32.5), and `bytes` is what the index holds in memory.
+fn jpeg_bytes(w: u32, h: u32) -> Vec<u8> {
+    let mut img = image::RgbImage::new(w, h);
+    for (x, y, p) in img.enumerate_pixels_mut() {
+        *p = image::Rgb([(x % 256) as u8, (y % 256) as u8, ((x + y) % 256) as u8]);
+    }
+    let mut out = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 80)
+        .encode_image(&img)
+        .unwrap();
+    out
+}
+
+/// M32.5: a big JPEG is decoded at a fraction of its pixels, and the row still carries the photo's
+/// own size — the frame is a working copy, not the picture the owner has.
+#[test]
+fn a_scaled_frame_reports_the_pixels_of_the_original() {
+    let bytes = jpeg_bytes(2600, 1800);
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let dir = std::env::temp_dir().join(format!("photocat-scaled-{}-{stamp}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let info = analyze_bytes(&bytes, &dir.join("thumbs"), "0123456789abcdef01234567", 320)
+        .expect("the bytes are a photo");
+    assert_eq!((info.width, info.height), (2600, 1800), "the row names the original");
+    let thumb = image::ImageReader::open(dir.join("thumbs").join(&info.thumb))
+        .unwrap()
+        .decode()
+        .unwrap();
+    assert_eq!((thumb.width(), thumb.height()), (320, 222), "the preview is 320 px");
+}
+
+/// M32.5: the cheap path is the scaled one, and it is used for a JPEG that is much larger than the
+/// preview. A frame at the 1/8 DCT scale of 2 600×1 800 is 325×225.
+#[cfg(target_os = "linux")]
+#[test]
+fn the_dct_scale_decodes_a_fraction_of_the_frame() {
+    let bytes = jpeg_bytes(2600, 1800);
+    let (frame, size) =
+        fast_frame_bytes(&bytes, 320, 1).expect("the JPEG decodes").expect("the frame is scaled");
+    assert_eq!(size, (2600, 1800), "the original's pixels are reported");
+    assert_eq!((frame.width(), frame.height()), (325, 225), "one eighth of the frame");
+    // A frame that is already small is not worth a scaling: the full decode answers it as well.
+    assert!(
+        fast_frame_bytes(&jpeg_bytes(200, 150), 320, 1).unwrap().is_none(),
+        "a small frame keeps the full decode"
+    );
+    // Only a JPEG: a PNG is left to the full decoder.
+    assert!(
+        fast_frame_bytes(b"\x89PNG\r\n\x1a\n", 320, 1).unwrap().is_none(),
+        "a PNG is not handed to libjpeg-turbo"
+    );
+}
+
 #[test]
 fn the_preview_respects_the_exif_orientation() {
     let mut jpeg = Vec::new();

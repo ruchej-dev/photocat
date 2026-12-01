@@ -110,17 +110,7 @@ fn fast_jpeg(src: &Path, max_side: u32) -> Result<(usize, usize, Vec<u8>)> {
     let data = std::fs::read(src)?;
     let mut d = Decompressor::new()?;
     let head = d.read_header(&data)?;
-    let long = head.width.max(head.height);
-    let target = max_side.max(64) as usize;
-    let factor = if long / 8 >= target {
-        ScalingFactor::new(1, 8)
-    } else if long / 4 >= target {
-        ScalingFactor::new(1, 4)
-    } else if long / 2 >= target {
-        ScalingFactor::new(1, 2)
-    } else {
-        ScalingFactor::ONE
-    };
+    let factor = dct_factor(head.width.max(head.height), max_side).unwrap_or(ScalingFactor::ONE);
     d.set_scaling_factor(factor)?;
     let scaled = head.scaled(factor);
     let mut img = turbojpeg::Image {
@@ -133,6 +123,81 @@ fn fast_jpeg(src: &Path, max_side: u32) -> Result<(usize, usize, Vec<u8>)> {
     d.decompress(&data, img.as_deref_mut())?;
     let orientation = exif_orientation(src).unwrap_or(1);
     Ok(orient_rgba(scaled.width, scaled.height, img.pixels, orientation))
+}
+
+/// The DCT scale that makes a frame at most `max_side` px on the long side, or `None` when even
+/// the cheapest scaling is not cheaper than the full decode (a frame already small): the viewer
+/// falls back to `ScalingFactor::ONE`, the index to the full decode (M32.5).
+#[cfg(target_os = "linux")]
+fn dct_factor(long: usize, max_side: u32) -> Option<turbojpeg::ScalingFactor> {
+    let target = max_side.max(64) as usize;
+    if long / 8 >= target {
+        Some(turbojpeg::ScalingFactor::new(1, 8))
+    } else if long / 4 >= target {
+        Some(turbojpeg::ScalingFactor::new(1, 4))
+    } else if long / 2 >= target {
+        Some(turbojpeg::ScalingFactor::new(1, 2))
+    } else {
+        None
+    }
+}
+
+/// A JPEG decoded straight to a fraction of its pixels (M32.5): a 12 MP frame reaches the index as
+/// 750 px, which is more than the 320 px preview, the 8×8 dHash and the 512 px sharpness can use.
+///
+/// `None` when the frame is small enough that the DCT saves nothing — the caller decodes it whole.
+/// Linux only: `turbojpeg` links libjpeg-turbo through pkg-config there (ADR 0028), and the other
+/// systems keep the full decode, so their hashes are computed the old way (ADR 0061).
+#[cfg(target_os = "linux")]
+pub fn fast_frame_bytes(
+    bytes: &[u8],
+    max_side: u32,
+    orientation: u8,
+) -> Result<Option<(image::DynamicImage, (u32, u32))>> {
+    use turbojpeg::{Decompressor, PixelFormat};
+    // Only a JPEG: the index hands every image format here, and libjpeg-turbo must not be asked
+    // to sniff a PNG or a GIF.
+    if !bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        return Ok(None);
+    }
+    let mut d = Decompressor::new()?;
+    let head = d.read_header(bytes)?;
+    let Some(factor) = dct_factor(head.width.max(head.height), max_side) else {
+        return Ok(None);
+    };
+    d.set_scaling_factor(factor)?;
+    let scaled = head.scaled(factor);
+    let mut img = turbojpeg::Image {
+        pixels: vec![0u8; scaled.width * scaled.height * 3],
+        width: scaled.width,
+        pitch: scaled.width * 3,
+        height: scaled.height,
+        format: PixelFormat::RGB,
+    };
+    d.decompress(bytes, img.as_deref_mut())?;
+    let rgb = image::RgbImage::from_raw(scaled.width as u32, scaled.height as u32, img.pixels)
+        .ok_or_else(|| anyhow::anyhow!("the DCT-scaled frame has the wrong size"))?;
+    let mut frame = image::DynamicImage::ImageRgb8(rgb);
+    // The pixels of the original, turned the way the frame is turned: the row carries them, and
+    // the frame itself is only a fraction of them (M32.5).
+    let (mut w, mut h) = (head.width as u32, head.height as u32);
+    if let Some(o) = image::metadata::Orientation::from_exif(orientation) {
+        frame.apply_orientation(o);
+        if o != image::metadata::Orientation::NoTransforms {
+            // 5–8 rotate by 90°, so the sides swap; the mirroring ones (2–4) do not.
+            let turns = matches!(
+                o,
+                image::metadata::Orientation::Rotate90
+                    | image::metadata::Orientation::Rotate90FlipH
+                    | image::metadata::Orientation::Rotate270
+                    | image::metadata::Orientation::Rotate270FlipH
+            );
+            if turns {
+                std::mem::swap(&mut w, &mut h);
+            }
+        }
+    }
+    Ok(Some((frame, (w, h))))
 }
 
 /// The EXIF orientation without decoding pixels.

@@ -25,6 +25,22 @@ use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
+/// The key of the setting that names the algorithm behind `files.dhash`, `files.sharpness` and
+/// the previews (M32.5).
+pub const HASH_ALGO_KEY: &str = "hash_algo";
+
+/// The algorithm this build computes the hashes with. A row's hashes are only comparable with
+/// another row's when both were computed the same way, so a value that differs from the stored one
+/// makes the next pass re-read every file instead of trusting `path + size + mtime`.
+///
+/// Linux decodes a JPEG at a fraction of its pixels (M32.5, ADR 0061) and every other system
+/// decodes it whole (ADR 0028), so the two produce different bits for the same photo and the value
+/// names the system as well.
+#[cfg(target_os = "linux")]
+pub const HASH_ALGO: &str = "dct8/linux";
+#[cfg(not(target_os = "linux"))]
+pub const HASH_ALGO: &str = "full";
+
 /// How long the write lock stays free after a batch (M29.1).
 ///
 /// A commit alone frees the lock for microseconds: the next row is already queued, so the writer
@@ -101,6 +117,8 @@ pub struct Stats {
     pub errors: usize,
     /// Photos bigger than one worker's share of the budget: they keep the streaming path (M32.1).
     pub streamed: usize,
+    /// The catalogue was re-read because its hashes came from another algorithm (M32.5).
+    pub rehashed: bool,
     /// What each phase of the pass did, in the order it ran (M32.2).
     pub phases: Vec<PhaseStats>,
     pub bytes: i64,
@@ -148,6 +166,14 @@ impl std::fmt::Display for Stats {
                     db::human_in(self.lang, ph.bytes),
                     format!("{:.1}", ph.seconds),
                 ],
+            ))?;
+        }
+        if self.rehashed {
+            // The one line that explains why a run that used to take a second took minutes: every
+            // file was decoded because the hashes of this build differ from the stored ones.
+            f.write_str(i18n::t(
+                self.lang,
+                " · the hashes changed: every file was read again",
             ))?;
         }
         if self.streamed > 0 {
@@ -203,7 +229,7 @@ pub fn run_with(
     // that point is a failure the caller reports itself, not an interruption to guess at.
     let mark = db::RunMark::start(&root);
     // A repeated indexing does not re-read unchanged files: the key is path + size + mtime.
-    let existing: std::collections::HashMap<String, Existing> = {
+    let mut existing: std::collections::HashMap<String, Existing> = {
         let conn = db::open(db_path)?;
         let mut rows = db::load_all(&conn)?;
         rows.extend(db::load_trashed(&conn)?);
@@ -223,6 +249,24 @@ pub fn run_with(
             })
             .collect()
     };
+    // The hashes of another algorithm are not comparable with the ones this build writes
+    // (M32.5): the catalogue is re-read once instead of mixing two hash spaces in one duplicate
+    // scan. A fresh catalogue has nothing to re-read, and says nothing.
+    let stored_algo = db::open(db_path)
+        .ok()
+        .and_then(|c| db::get_setting(&c, HASH_ALGO_KEY));
+    let mut rehash = false;
+    if stored_algo.as_deref() != Some(HASH_ALGO) {
+        rehash = !existing.is_empty();
+        existing.clear();
+        if !rehash {
+            // Nothing to mix: every row this pass writes is this build's algorithm, so a run that
+            // dies half-way leaves a catalogue that is still of one kind and is not re-read.
+            if let Ok(conn) = db::open(db_path) {
+                let _ = db::set_setting(&conn, HASH_ALGO_KEY, HASH_ALGO);
+            }
+        }
+    }
 
     let mut files: Vec<PathBuf> = Vec::new();
     for e in walkdir::WalkDir::new(&root)
@@ -411,6 +455,7 @@ pub fn run_with(
         p.process = t0.elapsed().as_secs_f64() - walk_seconds;
         p.spend = budget.spend();
         p.by_phase = by_phase;
+        p.rehash = rehash;
     }
     let _ = ready_tx.send(());
     let stats = writer
@@ -419,6 +464,11 @@ pub fn run_with(
     // The run is over — complete or stopped — so the mark goes. A process that dies before this
     // line keeps it, and that is exactly what the next window reports (M29.6).
     clear_mark(db_path);
+    // The catalogue is now written by this build's algorithm (M32.5). Stored after the run, so a
+    // pass that dies half-way re-reads the folder again instead of leaving two hash spaces behind.
+    if let Ok(conn) = db::open(db_path) {
+        let _ = db::set_setting(&conn, HASH_ALGO_KEY, HASH_ALGO);
+    }
     if let Some(p) = &progress {
         p.set_msg(i18n::t(lang, "done"));
         p.finish();

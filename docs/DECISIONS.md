@@ -1904,3 +1904,48 @@ at every call site that remembers to strip, and a second picker for the export �
 
 **Forbids:** a verbatim path in a DB row, a report or a field; a second folder picker; an export
 target chosen by hand-typed text alone; creating the export folder for the owner.
+
+## 0061. The preview, the dHash and the sharpness come from a DCT-scaled decode (accepted)
+
+M32.1 read a photo once and M32.2 put the photos first, and the corpus still took 52.6 s for 2 230
+files while the read itself was ~10 s: **85 % of an index run is decoding and re-encoding**, and a
+24 MP JPEG was decoded whole to make a 320 px preview, an 8×8 hash and a 512 px sharpness measure.
+ADR 0028 already took the cheaper road for the viewer: libjpeg-turbo decodes straight to 1/8, 1/4 or
+1/2 of the pixels (`fast_view`, a 108 MP JPEG in 0.54 s instead of 1.33 s).
+
+**Decision.** Where the viewer goes, the index follows: on Linux a JPEG is decoded at the DCT scale
+that still covers the preview (`derive::fast_frame_bytes`, `dct_factor`), and the preview, the dHash
+and the sharpness are computed from that frame. The *reported* size is still the original's — the
+row says 12 032×9 024 while the frame in hand is 1 504×1 128. Every other format (PNG, GIF, TIFF…)
+and every other system keeps the full decode, which is the same code path as before.
+
+**The hashes change, and they change per system.** A gradient hash over a 1/8 decode is not the
+same 64 bits as over the full frame: on the corpus the duplicate scan gives **99 groups / 231 files
+/ 213.1 MiB** instead of **101 / 234 / 210.3 MiB** at `--max-dist 6`, and seven groups changed their
+composition. A row's hashes are only comparable with another row's, so `index` stores the algorithm
+in `settings.hash_algo` (`dct8/linux`, `full` elsewhere) and re-reads the whole catalogue once when
+the stored value is not this build's — mixing two hash spaces in one scan would be a quiet lie. The
+report says so in one line (“the hashes changed: every file was read again”), so a run that used to
+take a second and now takes minutes explains itself.
+
+| What | How | Without it |
+|---|---|---|
+| The frame for the preview, the dHash and the sharpness | `turbojpeg` at the 1/8…1/2 DCT scale, the same crate the viewer already uses (ADR 0028), no new dependency | a whole decode per photo for 320 px |
+| Colour | the frame is RGB from libjpeg-turbo, the EXIF rotation applied, the row keeps the original's pixels | a preview of a portrait lying on its side, or a 1/8 size in the file card |
+| A JPEG turbojpeg refuses | the full `image` decode answers, so a file it tolerates is not an error | 14 files of the corpus lost their preview |
+| Another algorithm in the catalogue | `settings.hash_algo`, one forced re-read, one line in the report | old and new hashes in one duplicate scan |
+
+**Why not on every system.** `turbojpeg` links libjpeg-turbo through pkg-config on Linux only, on
+purpose (ADR 0028): the Windows and macOS packages would have to carry a native library for this.
+The price is that the same archive gives slightly different duplicate groups on Windows and on Linux.
+That is a state, not a bug: the groups are computed within one catalogue of one machine, and the
+marker keeps a single catalogue single-algorithm.
+
+**Measured (2026-12-01, the corpus 2 230 files / 21.2 GiB, release, `--jobs 16`).** `index` **12.1 /
+12.7 / 13.0 / 13.5 s** with the previews already in the cache, against the **52.6 s** of M32.1 —
+4.1× — and the photo phase alone **5.3–5.5 s** against 45.3–46.6 s, 8.5×. A cold preview cache
+(a fresh `PHOTOCAT_CACHE`) costs **22.9 s**: photos 5.6 s (1 972 previews written), videos 17.1 s
+(258 `ffmpeg` runs over 17.4 GiB). One error, the known broken JPEG, as before.
+
+**Not doing.** A native libjpeg-turbo in the Windows and macOS packages (a packaging task of its
+own); decoding a video cover frame differently; changing the 8×8 gradient hash for a cheaper one.

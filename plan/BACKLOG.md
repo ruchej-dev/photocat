@@ -3896,7 +3896,7 @@ log (the phases and the counters are enough to explain a run).
 
 ---
 
-## M32 — indexing: one read, photos first, and the medium decides (planned 2026-11-30; M32.1 and M32.2 done 2026-12-01)
+## M32 — indexing: one read, photos first, and the medium decides (planned 2026-11-30; M32.1, M32.2 and M32.5 done 2026-12-01)
 
 **Goal.** An index run reads each file once, shows a usable grid in minutes instead of hours, and
 behaves differently on an SSD, an HDD, a network share and a removable disk — because the right
@@ -3988,16 +3988,25 @@ done; a removable disk that is unplugged does the same.
 5. `--threads N` (CLI) and the settings override the profile's readers.
 **Files.** `crates/photocat-engine/src/index/{run,plan}.rs`, `crates/photocat-core/src/media.rs`.
 
-**M32.5 — a cheap decode for the preview and the dHash.**
+**M32.5 — a cheap decode for the preview and the dHash. ✅ (done 2026-12-01)**
 **Goal.** A 24 MP (or 108 MP) JPEG is not decoded at full size to produce a 320 px preview.
 **Acceptance criteria.**
-1. The DCT-scaled path already used by the viewer (`fast_view`, measured 1.33 s → 0.54 s on a 108 MP
-JPEG) is used for the preview, the dHash and the sharpness.
-2. The hashes change: the ADR says so, the owner agrees, `index --refresh` is offered once, and the
-duplicate groups are re-measured and written to `docs/ARCHITECTURE.md` (101 groups on the corpus
-today).
-3. Measured: `index` of the corpus 64.9 s → the new number; a 108 MP file 1.33 s → ~0.55 s.
-**Files.** `crates/photocat-core/src/derive.rs`, `docs/DECISIONS.md` (a new ADR).
+1. ✅ The DCT-scaled path the viewer already used is used for the preview, the dHash and the
+   sharpness: `derive::fast_frame_bytes`, one `dct_factor` shared with `fast_view` (ADR 0061).
+2. ✅ The hashes change and the ADR says so (0061); the owner re-indexes himself. Instead of a flag,
+   `settings.hash_algo` (`dct8/linux`, `full` elsewhere) makes the next pass re-read every file once
+   when the stored value is not this build's, and the report says “the hashes changed: every file was
+   read again”. The duplicate groups were re-measured: **99 groups / 231 files / 213.1 MiB** against
+   101 / 234 / 210.3 MiB, seven groups with another composition.
+3. ✅ Measured: `index` of the corpus **52.6 s → 12.7 s** (median of 12.1 / 12.7 / 13.0 / 13.5), the
+   photo phase **45.3–46.6 s → 5.3–5.5 s**; the 108 MP JPEG of the corpus reports 12 032×9 024 while
+   its frame is 1 504×1 128, and a cold preview cache costs 22.9 s.
+**Done.** `derive::{fast_frame_bytes, dct_factor, analyze_frame_at, analyze_bytes,
+orientation_from_bytes}`; `index::{HASH_ALGO, HASH_ALGO_KEY}` with the marker stored after the run and
+`Stats::rehashed`; a JPEG that libjpeg-turbo refuses falls back to the full decode (14 corpus files
+were lost without it), and a non-JPEG never reaches turbojpeg.
+**Files.** `crates/photocat-core/src/derive/{preview,vision,exif}.rs`,
+`crates/photocat-engine/src/index/{mod,photo}.rs`, `docs/DECISIONS.md` (ADR 0061).
 
 **Not doing.** A second index format (a “quick index” without hashes) until the owner asks; reading
 videos into memory; a database of file contents; a network cache or a proxy.

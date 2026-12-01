@@ -262,6 +262,12 @@ bash packaging/linux/build-in-docker.sh                  # the Linux release: di
   frame, so 2 of the 103 corpus groups of 2026-11-22 are gone (101 now): two pairs of portrait shots
   of one field taken 4 s apart, where the 9×8 gradient grid samples near-flat bands and the pair
   drifts by 14 and 7 bits instead of 5 and 3 on the sideways frame.
+- The dHash and the sharpness come from a DCT-scaled decode on Linux (M32.5, ADR 0061: a JPEG is
+  decoded at 1/8…1/2 of its pixels, so an index run of the corpus is 12.7 s instead of 52.6 s) and
+  from a whole decode on every other system: the same photo gets slightly different hash bits there,
+  and the corpus now gives 99 duplicate groups / 231 files instead of 101 / 234. `settings.hash_algo`
+  keeps one catalogue single-algorithm — a mismatch re-reads everything once — but two machines
+  compute their own groups, so a duplicate list is always of the machine that made it.
 - HEIC/AVIF: `image` does not read HEIC.
 - `hardlink` does not work across filesystems (`/tmp` is tmpfs): build the showcase on the same disk
   or use `--copy`/`--symlink`.

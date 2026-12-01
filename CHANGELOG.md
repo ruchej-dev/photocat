@@ -165,6 +165,10 @@ maintainer needs. A release takes the `[Unreleased]` section, gives it a version
 - A photo is read once during indexing: the sha256, the decoded frame and the EXIF facts come from
   the same bytes instead of three reads of the same file, and a file too large to hold keeps the
   old streaming path and is counted in the report [M32.1].
+- Indexing decodes a JPEG at a fraction of its pixels, which is all a 320 px preview, the dHash and
+  the sharpness need: on the corpus the photos went from 45–47 s to 5.3–5.5 s and a whole index run
+  from 52.6 s to 12.7 s, the duplicate groups re-measured to 99 / 231 against 101 / 234; the hashes
+  of an older catalogue are recomputed once, with one line in the report saying so [M32.5].
 - Indexing reads the photos first and the videos second, so the grid is complete while the videos
   are still being read: the rows of the photo phase are committed before the video phase starts,
   each phase has its own counters in the progress line (“Photos 1/2 · 1 972/1 972”), and the report

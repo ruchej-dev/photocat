@@ -111,6 +111,10 @@ pub const TERMS: &[(&str, &str)] = &[
         " ({} read twice: larger than one worker's share)",
         " ({} прочитано дважды: больше доли одного потока)",
     ),
+    (
+        " · the hashes changed: every file was read again",
+        " · хеши изменились: все файлы прочитаны заново",
+    ),
     ("Photos 1/2", "Фото 1/2"),
     ("Videos 2/2", "Видео 2/2"),
     (" · {}: {} ({}) in {} s", " · {}: {} ({}) за {} с"),

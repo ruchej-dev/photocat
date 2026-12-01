@@ -116,8 +116,7 @@ pub(super) fn process(
 
     if kind == "image" {
         let analysed = match bytes {
-            Some(b) => derive::load_oriented_bytes(b)
-                .and_then(|img| derive::analyze_frame(img, thumbs_dir, key, 320)),
+            Some(b) => derive::analyze_bytes(b, thumbs_dir, key, 320),
             None => derive::analyze_image(p, thumbs_dir, key, 320),
         };
         match analysed {

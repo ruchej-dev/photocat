@@ -105,6 +105,18 @@ fn parse_exif_dt(s: &str) -> Option<String> {
     Some(format!("{y:0>4}-{m:0>2}-{day:0>2}T{hh:0>2}:{mm:0>2}:{ss:0>2}"))
 }
 
+/// The EXIF orientation from bytes already in memory (M32.5): the DCT-scaled decode of a photo
+/// has no orientation of its own, so the index reads it from the buffer it already holds.
+pub fn orientation_from_bytes(bytes: &[u8]) -> Option<u8> {
+    let exif = exif::Reader::new()
+        .read_from_container(&mut std::io::Cursor::new(bytes))
+        .ok()?;
+    exif.get_field(exif::Tag::Orientation, exif::In::PRIMARY)?
+        .value
+        .get_uint(0)
+        .map(|v| v as u8)
+}
+
 /// A date from a name like IMG_20240517_144243 / P_20190410_102958 / VID_20230107_203018.
 pub fn filename_date(p: &Path) -> Option<String> {
     let name = p.file_name()?.to_str()?;
