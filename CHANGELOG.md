@@ -15,6 +15,8 @@ maintainer needs. A release takes the `[Unreleased]` section, gives it a version
 
 ## [Unreleased]
 
+## [0.2.0] — 2026-12-01
+
 ### Added
 
 - The screenshots of the documentation are taken by the window itself: `photocat gui --shots DIR`
