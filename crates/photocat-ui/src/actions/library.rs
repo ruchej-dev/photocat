@@ -39,6 +39,8 @@ impl App {
         // across a change of the rows (M31.4): a pass that ended, a cleaning or a switch of the
         // catalogue moved them, so the cached numbers leave with the rows they described.
         self.storage_usage = None;
+        // The estimate of the preview cache describes the same rows (M33.1).
+        self.preview_estimate = None;
         self.db_space = None;
         // While the database is rebuilt the window must not read it (M26.8): `VACUUM` needs the
         // file to itself. The pass reloads once at its end, so nothing is lost by waiting.

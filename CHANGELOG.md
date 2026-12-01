@@ -17,6 +17,10 @@ maintainer needs. A release takes the `[Unreleased]` section, gives it a version
 
 ### Added
 
+- The size and the quality of a preview are settings: the long side is "Auto" (320 px × the screen
+  scale), 256, 320, 480 or 640 px and the quality 60–90; "Settings → Storage" shows both with an
+  estimate of the cache this profile would take for the index, measured on twenty photos, and
+  "Clear the previews" removes this profile or every one [M33.1].
 - The Arch package can be published to AUR with one command, and it builds from the release tarball
   with its checksum: `packaging/arch/push-to-aur.sh VERSION` [M28.3].
 - The link preview of a release post is the project's own card: the post names the site, whose
@@ -41,6 +45,9 @@ maintainer needs. A release takes the `[Unreleased]` section, gives it a version
 
 ### Changed
 
+- A preview lives in a profile of the cache — `thumbs/320-q75/…` — named by the size and the
+  quality, so a change starts a new set of previews beside the old one instead of rewriting them;
+  the next index renders it, and the old folder stays until it is cleared [M33.1].
 - The development documentation is English only: the Russian variants of `AGENTS.md`, the backlog,
   the status log, the architecture, the decisions, the UI, the packaging and the screen list, the
   mock-up notes and the four skills are gone, and `AGENTS.md` §6 says so; Russian stays where the

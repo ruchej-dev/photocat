@@ -95,7 +95,8 @@ crates/
                          pass budget, ADR 0057/0058),
                          i18n/ (lang.rs, table.rs, terms/ with one file per area), lib.rs
   photocat-data/src/     db/ (schema.rs with the CREATE/ALTER, SCHEMA_VERSION, init and open,
-                         settings.rs, files.rs, albums.rs, tags.rs, faces.rs, progress.rs,
+                         settings/ (mod.rs — the struct, load, save; enums.rs — the small settings
+                         enums), files.rs, albums.rs, tags.rs, faces.rs, progress.rs,
                          run_mark.rs, runs.rs, human.rs), storage.rs, recycle.rs
   photocat-engine/src/   index.rs, dupes.rs, organize/ (plan.rs, apply.rs, export/ with plan.rs,
                          names.rs, apply.rs, cache.rs, cli.rs), verify/ (compare.rs, manifest.rs)
@@ -171,10 +172,12 @@ folder as the `cli` layer, so the files under it are held to the same rule. `BUD
 to 22 items: the nine files still to move, two `impl` blocks and eleven functions.
 
 **After M27.3 (2026-11-28).** `crates/photocat-data/src/db/` is a folder of eight subject files. `schema.rs` is the only
-place the DDL, `SCHEMA_VERSION`, `open` and `init` live; `settings.rs`, `files.rs`, `albums.rs`,
+place the DDL, `SCHEMA_VERSION`, `open` and `init` live; `settings/` (split by the budget in
+M33.1: `mod.rs` at 500 lines and `enums.rs` at 260), `files.rs`, `albums.rs`,
 `tags.rs`, `faces.rs`, `progress.rs`, `run_mark.rs` (the mark of a running index, M29.6) and
 `human.rs` hold the queries of their table; `mod.rs` holds the module list and the re-exports only. `init` was 271 lines and is now `create_tables` (183) plus
-`migrate` (85), so the function left `BUDGET_EXEMPT`; the biggest file is `settings.rs` at 659 lines.
+`migrate` (85), so the function left `BUDGET_EXEMPT`; the biggest file of the folder at that
+moment was `settings.rs` at 659 lines (split in M33.1 into `settings/{mod,enums}.rs`).
 The `sqlite3 .schema` dump of a fresh DB and of a copy of the real 2 230-file DB is identical before
 and after, and the real DB keeps its sha256, mtime, size and `user_version = 10` when `db::open`
 runs. `BUDGET_EXEMPT` is down to 20 items: the eight files still to move, two `impl` blocks and ten
@@ -1168,6 +1171,10 @@ not with a different labelled set.
 | 2026-12-01 | the corpus, 2 230 files / 21.2 GiB (1 972 photos, 258 videos), a fresh DB per run, release build (M32.5) | `index --jobs 16` with the preview, the dHash and the sharpness computed from a DCT-scaled frame (Linux: libjpeg-turbo at the 1/8…1/2 scale); four runs with the previews already cached, then one with a fresh `PHOTOCAT_CACHE`; `dupes --max-dist 6` on the new catalogue | **12.1 / 12.7 / 13.0 / 13.5 s** against the **52.6 s** of M32.1 (4.1×), the photo phase **5.3–5.5 s** against 45.3–46.6 s (8.5×), the video phase unchanged at 6.5–7.8 s; a cold preview cache **22.9 s** (1 972 previews written in the 5.6 s photo phase, 258 `ffmpeg` runs in 17.1 s), previews 33 MB, one error (the known broken JPEG). The 12 032×9 024 JPEG reports its own pixels while its frame is 1 504×1 128. The hashes changed as ADR 0061 says: **99 groups / 231 files / 213.1 MiB** against **101 / 234 / 210.3 MiB**, seven groups with another composition |
 
 | 2026-12-01 | the corpus root on this machine (an SSD), release build (M32.3) | `core::media::probe` — one `Read` loop over eight files at most, 16 MiB at most, 2 s at most; then the same reading from `settings` by the next pass | **778.6 MiB/s** (15.9 MB in 19.4 ms, and 655.6 MiB/s on a second run of the same probe) → `Fast` → **12 readers**, the budget's threads; the second pass read the stored number and probed nothing; `doctor` prints `…/Фотографии с телефона: the medium reads 778.6 MiB/s · 12 threads`; the probe file's size and mtime are unchanged after it |
+
+| 2026-12-01 | the corpus, 2 230 files / 21.2 GiB (1 972 photos, 258 videos), release build (M33.1) | `storage::preview_estimate` — 20 photos of the catalogue decoded at each profile with the encoder the pass writes with, then a real `index --jobs 16` into a fresh cache at two of them | a preview costs **320-q75 11 735 B** → 26.2 MB for the 2 234 files of the catalogue → **514 MiB** for the owner's 45 941 files; **320-q70 10 773 B** (−8.2 %) → 472 MiB; **256-q75 8 133 B** (−30.7 %) → 356 MiB; **480-q75 22 752 B** (+94 %) → 997 MiB. What the pass really wrote: `thumbs/320-q75/` **27 099 956 B / 2 229 files = 12 158 B** each and `thumbs/256-q70/` **17 162 275 B / 2 229 = 7 700 B** — the estimate is within 2–4 % of the disk. The estimate itself costs 0.31–0.39 s for 20 photos |
+| 2026-12-01 | the corpus, 2 230 files / 21.2 GiB, a fresh DB, an empty preview cache, release build (M33.1) | `index --jobs 16` with the default profile, then again after the profile was changed to 256 px / quality 70 | a cold **320-q75** pass **32.7 s** (photos 6.6 s, videos 25.9 s with 258 `ffmpeg` cover frames); the same catalogue on 256-q70 **28.2 s**, **0 unchanged** — every file is rendered into the new folder while `thumbs/320-q75/` stays byte-for-byte; the pass that already has its profile skips **2 229 files in 0.5 s** (the one broken JPEG is read again) |
+| 2026-12-01 | 20 corpus photos, 320 px on the long side, PIL 13 with libwebp against the JPEG the pass writes (M33.1) | `JPEG q75` / `WebP lossless` / `WebP q75` of the same frame | **11 190 B** / **68 752 B** (6.1× — 3.0 GiB against 490 MiB for 45 941 files) / **7 666 B** (−31 %). Lossless WebP is refused for its size (`image` 0.25 encodes no other), lossy needs libwebp, a C dependency the owner refused (ADR 0007, amendment) |
 
 Rule: numbers without a corpus and a date do not enter the table.
 

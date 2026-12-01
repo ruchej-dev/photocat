@@ -10,9 +10,12 @@ use crate::app::{dialog_width, App, BusyAction, StorageAction};
 use crate::buttons::{word_button, WordButton};
 use crate::icon::Icon;
 use crate::theme::dim;
-use crate::widgets::{dialog_frame, meta_row, stat_row};
+use crate::widgets::{dialog_frame, hairline, meta_row, stat_row};
 use std::sync::Arc;
 use std::sync::mpsc;
+
+/// How many photos the estimate of a preview profile is measured on (M33.1).
+const PREVIEW_SAMPLE: usize = 20;
 
 impl App {
     /// The confirmation of cleaning the cache or the index: the archive and the models are untouched.
@@ -21,42 +24,61 @@ impl App {
             return;
         };
         let lang = self.settings.lang;
+        // The profile named here is the one the press will remove: a size or quality changed since
+        // the dialog opened would name one folder and clear another (M33.1).
+        let profile = self.settings.preview_profile().name();
         let (title, text, button) = match action {
             StorageAction::Thumbs => (
-                t(lang, "Clear the previews?"),
+                i18n::fill(lang, "Clear the previews of {}?", std::slice::from_ref(&profile)),
+                i18n::fill(
+                    lang,
+                    "Only the files in <cache>/photocat/thumbs/{} are deleted. Their rows lose the preview name, so the next index builds them again in this profile. The other profiles, the faces, the models and the originals are unchanged.",
+                    std::slice::from_ref(&profile),
+                ),
+                i18n::fill(lang, "Clear the previews of {}", std::slice::from_ref(&profile)),
+            ),
+            StorageAction::ThumbsAll => (
+                t(lang, "Clear every preview?").to_string(),
                 t(
                     lang,
-                    "Only the files in <cache>/photocat/thumbs are deleted. The grid shows “no preview” until the folder is indexed again. The originals are unchanged.",
-                ),
-                t(lang, "Clear the previews"),
+                    "Only the files in <cache>/photocat/thumbs are deleted, every profile at once. The grid shows “no preview” until the folder is indexed again. The originals are unchanged.",
+                )
+                .to_string(),
+                t(lang, "Clear every preview").to_string(),
             ),
             StorageAction::Faces => (
-                t(lang, "Clear the face crops?"),
+                t(lang, "Clear the face crops?").to_string(),
                 t(
                     lang,
                     "The crops and the face rows in the DB are deleted; the groups disappear. “Find faces” creates them again. The photos and originals are unchanged.",
-                ),
-                t(lang, "Clear the faces"),
+                )
+                .to_string(),
+                t(lang, "Clear the faces").to_string(),
             ),
             StorageAction::Index => (
-                t(lang, "Reset the index?"),
+                t(lang, "Reset the index?").to_string(),
                 t(
                     lang,
                     "The DB rows are deleted: files, tags, text, vectors and faces. The settings, the models and every file on disk stay. Indexing is needed again afterwards.",
-                ),
-                t(lang, "Reset the index"),
+                )
+                .to_string(),
+                t(lang, "Reset the index").to_string(),
             ),
             StorageAction::Compact => (
-                t(lang, "Compact the database?"),
+                t(lang, "Compact the database?").to_string(),
                 t(
                     lang,
                     "The file is rebuilt in place: the free pages that deleted rows left go back to the filesystem. The archive, the previews, the faces and the models are untouched. The app does not read the database while it runs, the pass cannot be stopped once started, and it needs free disk space of about the file's size. It takes seconds for tens of megabytes.",
-                ),
-                t(lang, "Compact the database"),
+                )
+                .to_string(),
+                t(lang, "Compact the database").to_string(),
             ),
         };
         let mut confirmed = false;
         let mut cancel = false;
+        // The one cleaning covers two scopes (M33.1): the profile this install renders into, or
+        // every profile at once. The choice is a second button of the same confirmation.
+        let mut every_profile = false;
         let modal = egui::Modal::new(egui::Id::unique("photocat-storage"))
             .frame(dialog_frame(ctx));
         let resp = modal.show(ctx, |ui| {
@@ -68,12 +90,19 @@ impl App {
             ui.horizontal(|ui| {
                 let icon = match action {
                     StorageAction::Index => Icon::Delete,
-                    StorageAction::Thumbs | StorageAction::Faces => Icon::Cleaning,
+                    StorageAction::Thumbs | StorageAction::ThumbsAll | StorageAction::Faces => {
+                        Icon::Cleaning
+                    }
                     StorageAction::Compact => Icon::Inventory,
                 };
                 let b = WordButton::primary(icon, button);
                 if ui.add(b).clicked() {
                     confirmed = true;
+                }
+                if action == StorageAction::Thumbs
+                    && word_button(ui, Icon::Cleaning, t(lang, "Clear every preview…")).clicked()
+                {
+                    every_profile = true;
                 }
                 if word_button(ui, Icon::Close, t(lang, "Cancel")).clicked() {
                     cancel = true;
@@ -85,6 +114,11 @@ impl App {
         }
         if cancel {
             self.storage_confirm = None;
+        }
+        if every_profile {
+            // The next confirmation names every profile and drops nothing by itself.
+            self.storage_confirm = Some(StorageAction::ThumbsAll);
+            return;
         }
         if confirmed {
             self.storage_confirm = None;
@@ -101,7 +135,10 @@ impl App {
                 return;
             }
             let res = match action {
-                StorageAction::Thumbs => storage::clear_thumbs(&self.db_path),
+                StorageAction::Thumbs => {
+                    storage::clear_thumbs_profile(&self.db_path, self.settings.preview_profile())
+                }
+                StorageAction::ThumbsAll => storage::clear_thumbs(&self.db_path),
                 StorageAction::Faces => storage::clear_faces(&self.db_path),
                 StorageAction::Index => {
                     storage::reset_index(&self.db_path).map(|()| storage::Cleared::default())
@@ -215,6 +252,25 @@ impl App {
             stat_row(ui, t(lang, "Whole cache:"), &db::human_in(lang, u.total_bytes as i64));
         }
         ui.add_space(8.0);
+        self.storage_file(ui);
+        self.storage_compaction(ui);
+        self.storage_cleaning(ui);
+        self.settings_previews(ui);
+        ui.add_space(8.0);
+        ui.label(
+            egui::RichText::new(t(
+                lang,
+                "photocat never writes into the archive folder: only DB rows and previews in the cache. The date showcase is a separate command with an explicit confirmation.",
+            ))
+            .size(11.0)
+            .color(dim(ui)),
+        );
+    }
+
+    /// The database file: its size and its free pages, and the way to the pass reports
+    /// (M31.2, M31.4).
+    fn storage_file(&mut self, ui: &mut egui::Ui) {
+        let lang = self.settings.lang;
         let space = self.db_space.unwrap_or_default();
         let facts = if space.file_bytes == 0 {
             t(lang, "the database is not created yet").to_string()
@@ -245,6 +301,12 @@ impl App {
             self.open_reports();
         }
         ui.add_space(6.0);
+    }
+
+    /// The compaction of the file itself (M26.8), with the reason it is unavailable (M29.4).
+    fn storage_compaction(&mut self, ui: &mut egui::Ui) {
+        let lang = self.settings.lang;
+        let space = self.db_space.unwrap_or_default();
         // A run of any pass holds the database for the length of its batches, so the file cannot be
         // rebuilt underneath it (M29.4): the button is disabled and says which pass and how much is
         // left. The ordinary hint stays for the other reason — nothing to reclaim (M26.8).
@@ -275,6 +337,11 @@ impl App {
         if compact.clicked() {
             self.storage_confirm = Some(StorageAction::Compact);
         }
+    }
+
+    /// The three cleanings, each behind its own confirmation (M25.4, M26.8).
+    fn storage_cleaning(&mut self, ui: &mut egui::Ui) {
+        let lang = self.settings.lang;
         ui.add_space(8.0);
         ui.label(
             egui::RichText::new(t(lang, "Cleaning the cache and the index"))
@@ -287,7 +354,10 @@ impl App {
                 busy.is_none(),
                 WordButton::new(Icon::Cleaning, t(lang, "Clear the previews…")),
             )
-            .on_hover_text(t(lang, "only <cache>/photocat/thumbs; the archive is untouched"));
+            .on_hover_text(t(
+                lang,
+                "one profile of <cache>/photocat/thumbs or all of them; the archive is untouched",
+            ));
         if let Some(reason) = &busy {
             previews = previews.on_disabled_hover_text(reason);
         }
@@ -320,11 +390,111 @@ impl App {
         {
             self.storage_confirm = Some(StorageAction::Index);
         }
+    }
+
+    /// The preview cache is a profile (M33.1): a size and a quality that name one folder of
+    /// `thumbs/`, so a change never rewrites a picture the rows still point at — and the line says
+    /// what this profile would cost for this index, measured on twenty photos in the background.
+    fn settings_previews(&mut self, ui: &mut egui::Ui) {
+        let lang = self.settings.lang;
+        ui.add_space(10.0);
+        hairline(ui);
         ui.add_space(8.0);
+        ui.label(
+            egui::RichText::new(t(lang, "Previews"))
+                .size(12.0)
+                .color(dim(ui)),
+        );
+        ui.add_space(2.0);
+        let mut size = self.settings.preview_size;
+        ui.horizontal_wrapped(|ui| {
+            ui.label(t(lang, "Preview size"));
+            for value in db::PreviewSize::ALL {
+                let label = match value {
+                    db::PreviewSize::Auto => t(lang, "Auto").to_string(),
+                    other => format!("{} px", other.side(1.0)),
+                };
+                ui.selectable_value(&mut size, value, label);
+            }
+        });
+        if size != self.settings.preview_size {
+            self.settings.preview_size = size;
+            self.save_settings();
+            self.preview_estimate = None;
+        }
+        let mut quality = self.settings.preview_quality;
+        ui.add_space(4.0);
+        ui.horizontal(|ui| {
+            ui.label(t(lang, "Quality"));
+            let r = ui.add(egui::Slider::new(&mut quality, 60..=90));
+            if r.drag_stopped() || r.lost_focus() {
+                if quality != self.settings.preview_quality {
+                    self.settings.preview_quality = quality;
+                    self.save_settings();
+                }
+                self.preview_estimate = None;
+            }
+        });
+        let profile = self.settings.preview_profile();
+        // What this profile would cost for this index, measured on twenty photos in the background
+        // (the pane stays live): the same JPEG encoder the cache is written with, so the estimate
+        // and the cache cannot disagree.
+        if self.preview_estimate.is_some_and(|e| e.profile != profile) {
+            self.preview_estimate = None;
+        }
+        if let Some(rx) = &self.preview_estimate_rx {
+            match rx.try_recv() {
+                Ok(e) => {
+                    self.preview_estimate = Some(e);
+                    self.preview_estimate_rx = None;
+                }
+                Err(mpsc::TryRecvError::Empty) => ui.ctx().request_repaint(),
+                Err(mpsc::TryRecvError::Disconnected) => self.preview_estimate_rx = None,
+            }
+        }
+        if self.preview_estimate.is_none()
+            && self.preview_estimate_rx.is_none()
+            && self.compact_rx.is_none()
+        {
+            let (tx, rx) = mpsc::channel();
+            self.preview_estimate_rx = Some(rx);
+            let db_path = self.db_path.clone();
+            std::thread::spawn(move || {
+                let estimate = storage::preview_estimate(&db_path, profile, PREVIEW_SAMPLE)
+                    .unwrap_or(storage::PreviewEstimate {
+                        profile,
+                        ..Default::default()
+                    });
+                let _ = tx.send(estimate);
+            });
+        }
+        ui.add_space(4.0);
+        let name = profile.name();
+        let line = match &self.preview_estimate {
+            Some(e) if e.sampled > 0 => i18n::fill(
+                lang,
+                "≈ {} each → ≈ {} for {} (measured on {} photos) · {}",
+                &[
+                    db::human_in(lang, e.per_file() as i64),
+                    db::human_in(lang, e.total() as i64),
+                    i18n::count(lang, e.files, "file"),
+                    e.sampled.to_string(),
+                    name.clone(),
+                ],
+            ),
+            Some(_) => i18n::fill(
+                lang,
+                "not measured: the index has no photo to try · {}",
+                std::slice::from_ref(&name),
+            ),
+            None => i18n::fill(lang, "measuring {} photos…", &[PREVIEW_SAMPLE.to_string()]),
+        };
+        ui.label(egui::RichText::new(line).size(11.0).color(dim(ui)));
+        ui.add_space(2.0);
         ui.label(
             egui::RichText::new(t(
                 lang,
-                "photocat never writes into the archive folder: only DB rows and previews in the cache. The date showcase is a separate command with an explicit confirmation.",
+                "A new size or quality starts a new set of previews beside the old one: the next index renders it, the rows keep showing the old previews meanwhile, and the old folder stays on disk until you clear it.",
             ))
             .size(11.0)
             .color(dim(ui)),

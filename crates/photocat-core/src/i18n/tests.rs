@@ -227,7 +227,14 @@ fn every_report_string_is_in_the_table() {
         ("cli/tags.rs", include_str!("../../../photocat-cli/src/tags.rs")),
         ("db/mod.rs", include_str!("../../../photocat-data/src/db/mod.rs")),
         ("db/schema.rs", include_str!("../../../photocat-data/src/db/schema.rs")),
-        ("db/settings.rs", include_str!("../../../photocat-data/src/db/settings.rs")),
+        (
+            "db/settings/mod.rs",
+            include_str!("../../../photocat-data/src/db/settings/mod.rs"),
+        ),
+        (
+            "db/settings/enums.rs",
+            include_str!("../../../photocat-data/src/db/settings/enums.rs"),
+        ),
         ("db/files.rs", include_str!("../../../photocat-data/src/db/files.rs")),
         ("db/tags.rs", include_str!("../../../photocat-data/src/db/tags.rs")),
         ("db/faces.rs", include_str!("../../../photocat-data/src/db/faces.rs")),

@@ -4025,7 +4025,7 @@ videos into memory; a database of file contents; a network cache or a proxy.
 
 ---
 
-## M33 — the cache and the database stop carrying the same bytes twice (planned 2026-11-30)
+## M33 — the cache and the database stop carrying the same bytes twice (planned 2026-11-30; M33.1 done 2026-12-01)
 
 **Goal.** 380.5 MiB of database and 521.3 MiB of previews for 45 941 files go down without losing a
 thing the owner uses: the same tags, the same search quality, the same duplicates, the same previews
@@ -4035,7 +4035,7 @@ on screen.
 данные. Может другой тип базы? Где можно улучшить не потеряв качество?” The measurement above:
 a `tags` row 206 B, an `embeddings` row 4.0 KB for 2 KB of payload, a `faces` row 4.0 KB.
 
-**M33.1 — the preview is a profile: size and quality are settings.**
+**M33.1 — the preview is a profile: size and quality are settings. ✅ (done 2026-12-01)**
 **Goal.** The preview cache is sized by the owner, not by a constant buried in `index.rs` (`320`).
 **Acceptance criteria.**
 1. `Settings { preview_size: Auto | 256 | 320 | 480 | 640, preview_quality: 60..90 }`; `Auto` is
@@ -4049,9 +4049,22 @@ bytes per file and the cache for 45 941 files.
 5. **No WebP.** `image` 0.25 encodes WebP lossless only (measured: “Only supports VP8L lossless
 encoding”), which makes a 320 px preview *larger* than JPEG; lossy WebP needs libwebp (a C
 dependency) and is refused by the owner. The ADR records the decision and the number behind it.
-**Files.** `crates/photocat-data/src/db/settings.rs`, `crates/photocat-core/src/derive.rs`,
-`crates/photocat-engine/src/index*`, `crates/photocat-ui/src/dialogs/settings*`,
-`docs/DECISIONS.md` (an amendment, not a new ADR).
+**Done.** `derive::Profile { side, quality }` names the folder (`thumbs/320-q75/<2>/<sha>.jpg`) and
+is threaded through `analyze_bytes`/`analyze_image`/`analyze_video`, `index::run_with` and
+`storage::preview_estimate`; `Settings::{preview_size, preview_quality, ui_scale}`, the enums in
+`db/settings/enums.rs` (the budget split of the file), `PreviewSize::side(scale)` with `Auto` =
+320 × the scale snapped to 64 px, `preview_ok` refusing another profile's preview, so a changed pair
+re-renders every file once, `storage::clear_thumbs_profile` beside `clear_thumbs`, and the
+"Previews" block of "Settings → Storage" with the estimate in a background thread (the same
+`encode_jpeg` the pass writes with). Measured on the corpus: 320-q75 **11 735 B**, 320-q70
+**10 773 B**, 256-q75 **8 133 B**, 480-q75 **22 752 B** a preview → **514 / 472 / 356 / 997 MiB**
+for 45 941 files; the real cache within 2–4 %; a profile change 28.2 s over 2 230 files with the old
+folder untouched; lossless WebP 6.1× JPEG, so JPEG stays (ADR 0007, amendment).
+
+**Files.** `crates/photocat-core/src/derive/{preview,vision,video}.rs`,
+`crates/photocat-data/src/db/settings/{mod,enums}.rs`, `crates/photocat-data/src/storage.rs`,
+`crates/photocat-engine/src/index/{mod,photo}.rs`,
+`crates/photocat-ui/src/screens/settings/storage.rs`, `docs/DECISIONS.md` (ADR 0007, amendment).
 
 **M33.2 — the vectors are stored as f16.**
 **Goal.** A 512-float vector takes 1 KB, not 2.

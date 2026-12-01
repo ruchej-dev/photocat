@@ -1,207 +1,15 @@
-//! The application settings: the small enums they hold and the `settings` table.
+//! The application settings: the `settings` table, the values in it and the rules they carry.
+//! The small enums live in `enums` (M33.1 split them out: this file crossed its budget).
+
+mod enums;
+
+pub use enums::*;
 
 use anyhow::Result;
 use rusqlite::{Connection, params};
 use std::path::PathBuf;
 
 use super::schema::cache_dir;
-
-/// How the grid shows files: grouped by months or one continuous ribbon (M17).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum GridLayout {
-    #[default]
-    Months,
-    Flat,
-}
-
-impl GridLayout {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            GridLayout::Months => "months",
-            GridLayout::Flat => "flat",
-        }
-    }
-
-    /// An unknown value from an old DB means the default, never a panic.
-    pub fn parse(value: &str) -> Self {
-        match value {
-            "flat" => GridLayout::Flat,
-            _ => GridLayout::Months,
-        }
-    }
-}
-
-/// The interface theme (M22, ADR 0044): dark, light or follow the system.
-/// The two palettes of the mock-up are `dark` and `light`; `system` takes the OS choice.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum ThemeMode {
-    #[default]
-    Dark,
-    Light,
-    System,
-}
-
-impl ThemeMode {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            ThemeMode::Dark => "dark",
-            ThemeMode::Light => "light",
-            ThemeMode::System => "system",
-        }
-    }
-
-    /// An unknown value from an old DB means the default, never a panic.
-    pub fn parse(value: &str) -> Self {
-        match value {
-            "light" => ThemeMode::Light,
-            "system" => ThemeMode::System,
-            _ => ThemeMode::Dark,
-        }
-    }
-}
-
-/// How files are shown in the grid (M22): the mock-up tile, proportion rows or a list.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum CellStyle {
-    /// The mock-up tile: a 4:3 frame, the snapshot filling it (the sides are cut), the caption
-    /// below.
-    #[default]
-    Tiles,
-    /// Proportion rows: the row height comes from the slider, the tile width from the frame.
-    Rows,
-    /// A list: thumbnail, name, date, size.
-    List,
-}
-
-impl CellStyle {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            CellStyle::Tiles => "tiles",
-            CellStyle::Rows => "rows",
-            CellStyle::List => "list",
-        }
-    }
-
-    /// An unknown value from an old DB means the default, never a panic.
-    pub fn parse(value: &str) -> Self {
-        match value {
-            "rows" => CellStyle::Rows,
-            "list" => CellStyle::List,
-            _ => CellStyle::Tiles,
-        }
-    }
-}
-
-/// The order of the album cards on the "Albums" screen (M22.20). It is a look, not data: the
-/// album order (`position`) stays the order of the export whatever the cards show.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum AlbumSort {
-    /// The owner's own order — the order a sub-album takes on disk.
-    #[default]
-    Position,
-    /// The album changed most recently first (a photo was added, the name changed).
-    Updated,
-    Name,
-    Count,
-    Size,
-}
-
-impl AlbumSort {
-    pub const ALL: [AlbumSort; 5] = [
-        AlbumSort::Position,
-        AlbumSort::Updated,
-        AlbumSort::Name,
-        AlbumSort::Count,
-        AlbumSort::Size,
-    ];
-
-    pub fn as_str(self) -> &'static str {
-        match self {
-            AlbumSort::Position => "position",
-            AlbumSort::Updated => "updated",
-            AlbumSort::Name => "name",
-            AlbumSort::Count => "count",
-            AlbumSort::Size => "size",
-        }
-    }
-
-    /// An unknown value from an old DB means the default, never a panic.
-    pub fn parse(value: &str) -> Self {
-        match value {
-            "updated" => AlbumSort::Updated,
-            "name" => AlbumSort::Name,
-            "count" => AlbumSort::Count,
-            "size" => AlbumSort::Size,
-            _ => AlbumSort::Position,
-        }
-    }
-}
-
-/// The order of the tiles (M17). "Album order" (M19) works only inside the chosen
-/// album; outside it reads as "date: newest first".
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum GridSort {
-    #[default]
-    DateDesc,
-    DateAsc,
-    Name,
-    SizeDesc,
-    Album,
-}
-
-impl GridSort {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            GridSort::DateDesc => "date_desc",
-            GridSort::DateAsc => "date_asc",
-            GridSort::Name => "name",
-            GridSort::SizeDesc => "size_desc",
-            GridSort::Album => "album",
-        }
-    }
-
-    pub fn parse(value: &str) -> Self {
-        match value {
-            "date_asc" => GridSort::DateAsc,
-            "name" => GridSort::Name,
-            "size_desc" => GridSort::SizeDesc,
-            "album" => GridSort::Album,
-            _ => GridSort::DateDesc,
-        }
-    }
-}
-
-/// A pass an owner can switch off for one catalog (M26.9): the expensive analysis that says
-/// something *about* a photo. Indexing itself is not a pass here — the grid, the duplicates and
-/// the calendar need it for every catalog.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Pass {
-    Faces,
-    Tags,
-    Text,
-}
-
-impl Pass {
-    pub const ALL: [Pass; 3] = [Pass::Faces, Pass::Tags, Pass::Text];
-
-    /// The key in the `root_passes` JSON: data, not a label.
-    pub fn key(self) -> &'static str {
-        match self {
-            Pass::Faces => "faces",
-            Pass::Tags => "tags",
-            Pass::Text => "text",
-        }
-    }
-
-    pub fn parse(s: &str) -> Option<Pass> {
-        match s {
-            "faces" => Some(Pass::Faces),
-            "tags" => Some(Pass::Tags),
-            "text" => Some(Pass::Text),
-            _ => None,
-        }
-    }
-}
 
 /// The application settings. Kept in the DB (next to the index), not in a file by the archive.
 #[derive(Debug, Clone)]
@@ -236,6 +44,12 @@ pub struct Settings {
     pub face_match_margin: f32,
     /// The grid tile size, px (docs/UI.md).
     pub tile_size: f32,
+    /// The preview cache: the long side of a preview (M33.1) and its JPEG quality.
+    pub preview_size: PreviewSize,
+    pub preview_quality: u8,
+    /// The window scale the previews are sized for (`Auto`), written by the window itself like
+    /// `ui_renderer`: a pass started from the CLI uses the scale of the screen the owner works on.
+    pub ui_scale: f32,
     /// The grid layout: months or a flat ribbon (M17).
     pub grid_layout: GridLayout,
     /// The tile order: date, name or size (M17).
@@ -293,6 +107,9 @@ impl Default for Settings {
             face_match: 0.50,
             face_match_margin: 0.03,
             tile_size: 150.0,
+            preview_size: PreviewSize::Auto,
+            preview_quality: 75,
+            ui_scale: 1.0,
             grid_layout: GridLayout::Months,
             grid_sort: GridSort::DateDesc,
             cell_style: CellStyle::Tiles,
@@ -337,6 +154,15 @@ impl Settings {
     /// showing, not about deleting: the rows stay in the DB.
     pub fn path_hidden(&self, path: &str) -> bool {
         self.roots_off.iter().any(|root| under_root(path, root))
+    }
+
+    /// The preview profile this install renders into (M33.1): the settings and the screen scale
+    /// together name the cache folder — `thumbs/320-q75/`.
+    pub fn preview_profile(&self) -> photocat_core::derive::Profile {
+        photocat_core::derive::Profile::new(
+            self.preview_size.side(self.ui_scale),
+            self.preview_quality,
+        )
     }
 
     /// Whether this very folder is switched off — the folder list and the catalog block.
@@ -444,6 +270,12 @@ pub fn load_settings(conn: &Connection) -> Settings {
                 s.face_match_margin = v.parse().unwrap_or(s.face_match_margin)
             }
             "tile_size" => s.tile_size = v.parse().unwrap_or(s.tile_size),
+            "preview_size" => s.preview_size = PreviewSize::parse(&v),
+            "preview_quality" => {
+                let q = v.parse().unwrap_or(s.preview_quality as u32);
+                s.preview_quality = q.clamp(60, 90) as u8;
+            }
+            "ui_scale" => s.ui_scale = v.parse().unwrap_or(s.ui_scale).clamp(0.5, 4.0),
             "grid_layout" => s.grid_layout = GridLayout::parse(&v),
             "grid_sort" => s.grid_sort = GridSort::parse(&v),
             "cell_style" => s.cell_style = CellStyle::parse(&v),
@@ -525,6 +357,9 @@ pub fn save_settings(conn: &Connection, s: &Settings) -> Result<()> {
         ("face_match", s.face_match.to_string()),
         ("face_match_margin", s.face_match_margin.to_string()),
         ("tile_size", s.tile_size.to_string()),
+        ("preview_size", s.preview_size.as_str().to_string()),
+        ("preview_quality", s.preview_quality.to_string()),
+        ("ui_scale", s.ui_scale.to_string()),
         ("grid_layout", s.grid_layout.as_str().to_string()),
         ("grid_sort", s.grid_sort.as_str().to_string()),
         ("cell_style", s.cell_style.as_str().to_string()),

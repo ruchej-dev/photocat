@@ -476,7 +476,7 @@ fn a_confirmation_cannot_write_under_a_pass() {
     app.storage_confirm = Some(StorageAction::Thumbs);
     let at = targets_at(&mut app, &ctx, size)
         .into_iter()
-        .find(|(text, _)| text == "Clear the previews")
+        .find(|(text, _)| text == "Clear the previews of 320-q75")
         .map(|(_, rect)| rect.center())
         .expect("the confirmation lost its button");
     assert!(

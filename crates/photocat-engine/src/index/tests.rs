@@ -35,22 +35,29 @@ fn a_row_whose_preview_is_gone_is_read_again() {
         std::process::id()
     ));
     let thumbs = dir.join("thumbs");
-    let sub = thumbs.join("ab");
-    std::fs::create_dir_all(&sub).expect("a cache folder");
-    let rel = "ab/0123456789abcdef01234567.jpg";
-    let path = thumbs.join(rel);
-    assert!(!super::preview_ok(&thumbs, None), "no row, no preview");
+    let profile = photocat_core::derive::Profile::default();
+    let rel = profile.rel("0123456789abcdef01234567");
+    let path = thumbs.join(&rel);
+    std::fs::create_dir_all(path.parent().expect("the profile folder")).expect("a cache folder");
+    assert!(!super::preview_ok(&thumbs, None, profile), "no row, no preview");
     assert!(
-        !super::preview_ok(&thumbs, Some(rel)),
+        !super::preview_ok(&thumbs, Some(&rel), profile),
         "a name without a file is not a preview"
     );
     std::fs::write(&path, b"").expect("a zero-length file: the bytes were lost with the power");
     assert!(
-        !super::preview_ok(&thumbs, Some(rel)),
+        !super::preview_ok(&thumbs, Some(&rel), profile),
         "an empty file is not a preview"
     );
     std::fs::write(&path, b"jpeg").expect("a whole preview");
-    assert!(super::preview_ok(&thumbs, Some(rel)));
+    assert!(super::preview_ok(&thumbs, Some(&rel), profile));
+    // M33.1: a preview of another profile is not this pass's preview — the file is rendered again
+    // into the new folder while the old one stays where it is.
+    let other = photocat_core::derive::Profile::new(480, 70);
+    assert!(
+        !super::preview_ok(&thumbs, Some(&rel), other),
+        "the profile is a folder, not a number inside one file"
+    );
 }
 
 /// M29.5: a preview is written into `<name>.part` and renamed. A write that cannot be put
@@ -73,6 +80,7 @@ fn a_preview_that_is_not_written_is_not_registered() {
     let (row, _, soft) = process(
         &img,
         &blocker.join("thumbs"),
+        photocat_core::derive::Profile::default(),
         &photocat_core::tools::Tools::default(),
         photocat_core::i18n::Lang::En,
         None,
@@ -153,6 +161,7 @@ fn a_photo_is_read_once() {
                 "image",
                 &budget,
                 &thumbs,
+                photocat_core::derive::Profile::default(),
                 &tools,
                 Lang::En,
             ));
@@ -178,9 +187,23 @@ fn the_bytes_and_the_file_give_the_same_row() {
     let (img, bytes) = fixture("same");
     let thumbs = img.parent().expect("the fixture's folder").join("thumbs");
     let tools = photocat_core::tools::Tools::default();
-    let (from_bytes, _, _) = process(&img, &thumbs, &tools, Lang::En, Some(&bytes))
+    let (from_bytes, _, _) = process(
+        &img,
+        &thumbs,
+        photocat_core::derive::Profile::default(),
+        &tools,
+        Lang::En,
+        Some(&bytes),
+    )
         .expect("the bytes are indexed");
-    let (from_file, _, _) = process(&img, &thumbs, &tools, Lang::En, None)
+    let (from_file, _, _) = process(
+        &img,
+        &thumbs,
+        photocat_core::derive::Profile::default(),
+        &tools,
+        Lang::En,
+        None,
+    )
         .expect("the file is indexed");
     assert_eq!(from_bytes.sha256, from_file.sha256);
     assert_eq!((from_bytes.width, from_bytes.height), (30, 20));
@@ -204,6 +227,7 @@ fn a_photo_over_one_workers_share_is_read_twice() {
         "image",
         &tiny,
         &thumbs,
+        photocat_core::derive::Profile::default(),
         &photocat_core::tools::Tools::default(),
         Lang::En,
     )
@@ -282,6 +306,7 @@ fn the_phases_are_photos_then_videos() {
         1,
         &db_path,
         &thumbs,
+        photocat_core::derive::Profile::default(),
         &photocat_core::tools::Tools::default(),
         Lang::En,
         Some(progress),
@@ -322,7 +347,7 @@ fn a_catalogue_of_another_algorithm_is_read_again() {
     // The previews live outside the folder that is indexed, or the next run finds them there.
     let thumbs = std::env::temp_dir().join(format!("photocat-index-algo-thumbs-{}", std::process::id()));
     let tools = photocat_core::tools::Tools::default();
-    let first = super::run_with(&dir, 1, &db_path, &thumbs, &tools, Lang::En, None)
+    let first = super::run_with(&dir, 1, &db_path, &thumbs, photocat_core::derive::Profile::default(), &tools, Lang::En, None)
         .expect("the folder is indexed");
     assert!(!first.rehashed, "a fresh catalogue has nothing to re-read");
     // The same folder, but the catalogue was written by another build's hashes.
@@ -330,13 +355,13 @@ fn a_catalogue_of_another_algorithm_is_read_again() {
         let conn = db::open(&db_path).expect("the database opens");
         db::set_setting(&conn, super::HASH_ALGO_KEY, "another-build").expect("the marker is stored");
     }
-    let second = super::run_with(&dir, 1, &db_path, &thumbs, &tools, Lang::En, None)
+    let second = super::run_with(&dir, 1, &db_path, &thumbs, photocat_core::derive::Profile::default(), &tools, Lang::En, None)
         .expect("the folder is indexed again");
     assert!(second.rehashed, "the row was written by another algorithm");
     assert_eq!(second.skipped, 0, "every file is read again, not skipped by size and time");
     assert_eq!(second.indexed, 1);
     assert!(second.to_string().contains("the hashes changed"), "{second}");
-    let third = super::run_with(&dir, 1, &db_path, &thumbs, &tools, Lang::En, None)
+    let third = super::run_with(&dir, 1, &db_path, &thumbs, photocat_core::derive::Profile::default(), &tools, Lang::En, None)
         .expect("the folder is indexed a third time");
     assert!(!third.rehashed, "the marker now names this build's algorithm");
     assert_eq!(third.skipped, 1, "and the rows are trusted again");
@@ -358,7 +383,7 @@ fn the_medium_is_measured_once() {
     let thumbs = std::env::temp_dir()
         .join(format!("photocat-index-medium-thumbs-{}", std::process::id()));
     let tools = photocat_core::tools::Tools::default();
-    let first = super::run_with(&dir, 1, &db_path, &thumbs, &tools, Lang::En, None)
+    let first = super::run_with(&dir, 1, &db_path, &thumbs, photocat_core::derive::Profile::default(), &tools, Lang::En, None)
         .expect("the folder is indexed");
     let (reading, readers) = first.medium.expect("a folder with a file can be measured");
     assert!(reading.bytes > 0 && readers >= 1);
@@ -370,7 +395,7 @@ fn the_medium_is_measured_once() {
         db::get_setting(&db::open(&db_path).expect("the database opens"), &format!("media:{path}", path = dir.canonicalize().expect("the folder").display())).is_some(),
         "the reading is stored with its moment for the next pass"
     );
-    let second = super::run_with(&dir, 1, &db_path, &thumbs, &tools, Lang::En, None)
+    let second = super::run_with(&dir, 1, &db_path, &thumbs, photocat_core::derive::Profile::default(), &tools, Lang::En, None)
         .expect("the folder is indexed again");
     let (again, _) = second.medium.expect("the stored reading answers");
     assert_eq!(

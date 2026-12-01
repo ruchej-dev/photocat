@@ -78,11 +78,29 @@ than mtime (copying changes mtime). The source is stored in `taken_src`, so the 
 `chrono`; the project has no date arithmetic of its own.
 **Forbids:** silently substituting a guess for the date without a note.
 
-## 0007. A 320 px preview, keyed by sha256
+## 0007. A preview keyed by sha256, in a profile the owner sizes (amended by M33.1)
 
 The same files (including exact copies) share one preview; 2230 files → 29 MB, a page of the grid
 does not load originals.
 **Forbids:** loading full-size photos into the GUI grid.
+
+**Amendment of M33.1 (2026-12-01): the preview is a profile.** The `320` lived in `index.rs` and a
+768 px window on a 2× screen upscaled it. A preview is now named by two settings — the long side
+(`Auto` = 320 × the screen scale, or 256/320/480/640) and the JPEG quality (60–90, 75 by default) —
+and the pair is a folder: `thumbs/<side>-q<quality>/<2>/<sha>.jpg`. A change therefore starts a new
+set of previews beside the old one instead of rewriting files the rows still point at; the next
+index renders the new folder (measured: one full pass, 28.2 s on the corpus), the old one stays until
+the owner clears that profile or all of them in "Settings → Storage".
+
+Measured on 20 corpus photos with the encoder the pass writes with: **320-q75 11 735 B** a preview
+(514 MiB for the owner's 45 941 files), 320-q70 10 773 B (472 MiB), 256-q75 8 133 B (356 MiB),
+480-q75 22 752 B (997 MiB); the cache a real pass wrote was within 2–4 % of the estimate (12 158 B
+and 7 700 B a preview at 320-q75 and 256-q70).
+
+**No WebP, and the number that decides it.** `image` 0.25 encodes WebP lossless only, and lossless
+at 320 px is **68 752 B a preview against JPEG's 11 190** — 6.1× the cache (3.0 GiB against 490 MiB
+for 45 941 files), so it is refused. Lossy WebP would be 7 666 B (−31 %), but it needs libwebp, a C
+dependency, and the owner refused that; the same 20 photos, 2026-12-01.
 
 ## 0008. Modules by layer, `egui` only in `app.rs`
 

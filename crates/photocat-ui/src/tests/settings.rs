@@ -74,6 +74,10 @@ fn english_translates_the_settings_panes() {
         "Clear the previews…",
         "Database file:",
         "Compact the database…",
+        // M33.1: the preview cache is a profile, and the line says what it would cost.
+        "Previews",
+        "Preview size",
+        "Quality",
     ] {
         assert!(
             storage.iter().any(|t| t == want),
@@ -158,8 +162,13 @@ fn english_translates_the_emptying_confirmation() {
     for (action, title, button) in [
         (
             StorageAction::Thumbs,
-            "Clear the previews?",
-            "Clear the previews",
+            "Clear the previews of 320-q75?",
+            "Clear the previews of 320-q75",
+        ),
+        (
+            StorageAction::ThumbsAll,
+            "Clear every preview?",
+            "Clear every preview",
         ),
         (
             StorageAction::Faces,
@@ -182,7 +191,8 @@ fn english_translates_the_emptying_confirmation() {
             );
         }
         for ru in [
-            "Очистить превью?",
+            "Очистить превью 320-q75?",
+            "Очистить все превью?",
             "Очистить кропы лиц?",
             "Сбросить индекс?",
             "Сжать базу данных?",

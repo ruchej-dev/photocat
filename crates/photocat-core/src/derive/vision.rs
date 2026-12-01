@@ -5,7 +5,7 @@ use image::GenericImageView;
 use std::path::Path;
 
 use super::hash::{dhash_of, sharpness};
-use super::preview::{load_oriented, load_oriented_bytes};
+use super::preview::{self, Profile, load_oriented, load_oriented_bytes};
 
 /// One decode per file: sizes, dHash, preview.
 pub struct ImageInfo {
@@ -20,12 +20,12 @@ pub fn analyze_image(
     src: &Path,
     thumbs_dir: &Path,
     key: &str,
-    max_side: u32,
+    profile: Profile,
 ) -> Result<ImageInfo> {
     // Read with the EXIF rotation applied: a phone portrait physically lies on its side, and
     // without `apply_orientation` the preview, dHash and sharpness would be computed from the
     // rotated frame. The sizes after the rotation are what the owner sees, so they go into the DB.
-    analyze_frame(load_oriented(src)?, thumbs_dir, key, max_side)
+    analyze_frame(load_oriented(src)?, thumbs_dir, key, profile)
 }
 
 /// The analysis of a photo from bytes already read (M32.1, M32.5): on Linux a JPEG is decoded at a
@@ -35,19 +35,20 @@ pub fn analyze_bytes(
     bytes: &[u8],
     thumbs_dir: &Path,
     key: &str,
-    max_side: u32,
+    profile: Profile,
 ) -> Result<ImageInfo> {
     #[cfg(target_os = "linux")]
     {
         let orientation = super::exif::orientation_from_bytes(bytes).unwrap_or(1);
         // A file libjpeg-turbo refuses (an eye of a corrupted JPEG that `image` tolerates) is not
         // an error of the pass: the full decode below says what is really wrong with it.
-        if let Ok(Some((frame, size))) = super::preview::fast_frame_bytes(bytes, max_side, orientation)
+        if let Ok(Some((frame, size))) =
+            super::preview::fast_frame_bytes(bytes, profile.side, orientation)
         {
-            return analyze_frame_at(frame, size, thumbs_dir, key, max_side);
+            return analyze_frame_at(frame, size, thumbs_dir, key, profile);
         }
     }
-    analyze_frame(load_oriented_bytes(bytes)?, thumbs_dir, key, max_side)
+    analyze_frame(load_oriented_bytes(bytes)?, thumbs_dir, key, profile)
 }
 
 /// The analysis of a frame that is already decoded (M32.1): the index decodes the bytes it hashed
@@ -56,10 +57,10 @@ pub fn analyze_frame(
     img: image::DynamicImage,
     thumbs_dir: &Path,
     key: &str,
-    max_side: u32,
+    profile: Profile,
 ) -> Result<ImageInfo> {
     let (w, h) = img.dimensions();
-    analyze_frame_at(img, (w, h), thumbs_dir, key, max_side)
+    analyze_frame_at(img, (w, h), thumbs_dir, key, profile)
 }
 
 /// The analysis of a frame that may be smaller than the photo it came from (M32.5): `size` is what
@@ -70,24 +71,17 @@ pub fn analyze_frame_at(
     size: (u32, u32),
     thumbs_dir: &Path,
     key: &str,
-    max_side: u32,
+    profile: Profile,
 ) -> Result<ImageInfo> {
     let (w, h) = size;
-    let (fw, fh) = img.dimensions();
     let gray = img.to_luma8();
     let dhash = dhash_of(&gray);
-    let scale = (max_side as f32 / fw.max(fh) as f32).min(1.0);
-    let (nw, nh) = (
-        (fw as f32 * scale).round().max(1.0) as u32,
-        (fh as f32 * scale).round().max(1.0) as u32,
-    );
-    let small = img.resize_exact(nw, nh, image::imageops::FilterType::Triangle);
+    // The profile decides the frame of the preview (M33.1): a new size or quality is a folder of
+    // its own, so the cache is never rewritten in place and the old rows keep working.
+    let ((nw, nh), small) = preview::fit(&img, profile.side);
     // Sharpness over the same scaled frame that goes into the preview: cheap and comparable.
-    let sharpness = sharpness(&small.to_luma8());
-    let sub = &key[..2.min(key.len())];
-    let dir = thumbs_dir.join(sub);
-    std::fs::create_dir_all(&dir)?;
-    let rel = format!("{sub}/{key}.jpg");
+    let sharpness = sharpness(&image::imageops::colorops::grayscale(&small));
+    let rel = profile.rel(key);
     let path = thumbs_dir.join(&rel);
     // The cached preview may come from an older version — without the EXIF rotation. Its
     // size is compared with the expected one and only then rewritten: the cache stays a cache,
@@ -96,17 +90,10 @@ pub fn analyze_frame_at(
         .ok()
         .and_then(|r| r.into_dimensions().ok());
     if cached != Some((nw, nh)) {
-        // The preview is written into `<name>.part` and renamed when it is whole (M29.5), so a
-        // killed run leaves no half JPEG that `files.thumb` would point at.
-        let part = crate::atomic::part_path(&path);
-        if let Err(e) = small
-            .to_rgb8()
-            .save_with_format(&part, image::ImageFormat::Jpeg)
-        {
-            crate::atomic::discard(&part);
-            return Err(e).with_context(|| format!("writing the preview {}", path.display()));
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir)?;
         }
-        crate::atomic::commit_part(&part, &path)?;
+        preview::write_preview(&path, &small, profile.quality)?;
     }
     Ok(ImageInfo { width: w, height: h, dhash, sharpness, thumb: rel })
 }

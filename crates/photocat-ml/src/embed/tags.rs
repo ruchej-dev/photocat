@@ -468,9 +468,11 @@ pub fn embed_missing(
             valid.push(*r);
         }
         let vectors = {
-            // The previews are 320 px on the long side: the whole batch is a few megabytes, held
-            // while the model decodes it (M30.2).
-            let bytes = sysinfo::photo_bytes(320, 320) * part.len() as u64;
+            // A preview is at most 640 px on the long side (the largest profile of M33.1): the
+            // whole batch is a few megabytes, held while the model decodes it (M30.2). The
+            // reservation follows the widest profile rather than today's one, so a 480 or 640 px
+            // cache cannot be decoded outside the budget.
+            let bytes = sysinfo::photo_bytes(640, 640) * part.len() as u64;
             let _permit = budget.acquire(bytes);
             model.embed_thumbs(&paths)
         };

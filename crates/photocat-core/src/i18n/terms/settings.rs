@@ -354,6 +354,42 @@ pub const TERMS: &[(&str, &str)] = &[
     ("Copy the commands", "Скопировать команды"),
     ("the commands are copied to the clipboard", "команды скопированы в буфер обмена"),
 
+    // --- M33.1: the preview is a profile --------------------------------------
+    ("Previews", "Превью"),
+    ("Preview size", "Размер превью"),
+    ("Auto", "Авто"),
+    ("Quality", "Качество"),
+    (
+        "≈ {} each → ≈ {} for {} (measured on {} photos) · {}",
+        "≈ {} на файл → ≈ {} на {} (измерено на {} фото) · {}",
+    ),
+    (
+        "not measured: the index has no photo to try · {}",
+        "не измерено: в индексе нет фото для пробы · {}",
+    ),
+    ("measuring {} photos…", "измеряю {} фото…"),
+    (
+        "A new size or quality starts a new set of previews beside the old one: the next index renders it, the rows keep showing the old previews meanwhile, and the old folder stays on disk until you clear it.",
+        "Новый размер или качество начинают новый набор превью рядом со старым: следующий индекс отрендерит его, строки пока остаются со старыми превью, а старая папка лежит на диске, пока вы её не очистите.",
+    ),
+    (
+        "Clear the previews of this profile…",
+        "Очистить превью этого профиля…",
+    ),
+    ("Clear every preview…", "Очистить все превью…"),
+    ("Clear the previews of {}?", "Очистить превью {}?"),
+    (
+        "Only the files in <cache>/photocat/thumbs/{} are deleted. Their rows lose the preview name, so the next index builds them again in this profile. The other profiles, the faces, the models and the originals are unchanged.",
+        "Удаляются только файлы в <cache>/photocat/thumbs/{}. Их строки теряют имя превью, и следующий индекс соберёт их заново в этом профиле. Остальные профили, лица, модели и оригиналы не меняются.",
+    ),
+    ("Clear the previews of {}", "Очистить превью {}"),
+    ("Clear every preview?", "Очистить все превью?"),
+    (
+        "Only the files in <cache>/photocat/thumbs are deleted, every profile at once. The grid shows “no preview” until the folder is indexed again. The originals are unchanged.",
+        "Удаляются только файлы в <cache>/photocat/thumbs — все профили сразу. Сетка показывает «нет превью», пока папка не будет проиндексирована снова. Оригиналы не меняются.",
+    ),
+    ("Clear every preview", "Очистить все превью"),
+
     // --- M26.3: "Find the programs" -------------------------------------------
     ("Find the programs", "Найти программы"),
     (

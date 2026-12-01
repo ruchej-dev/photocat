@@ -269,6 +269,9 @@ impl App {
         }
         let db_path = self.db_path.clone();
         let tools = self.settings.tools.clone();
+        // The preview profile is read here, in the window, because `Auto` needs the screen scale
+        // the pass has no way to know (M33.1).
+        let profile = self.settings.preview_profile();
         let jobs = self.settings.index_jobs;
         let lang = self.settings.lang;
         let progress = Arc::new(Progress::default());
@@ -304,7 +307,15 @@ impl App {
             let mut cancelled = false;
             for root in roots {
                 progress.reset();
-                match index::run(&root, jobs, &db_path, &tools, lang, Some(progress.clone())) {
+                match index::run(
+                    &root,
+                    jobs,
+                    &db_path,
+                    profile,
+                    &tools,
+                    lang,
+                    Some(progress.clone()),
+                ) {
                     Ok(st) => {
                         total += st.total;
                         indexed += st.indexed;

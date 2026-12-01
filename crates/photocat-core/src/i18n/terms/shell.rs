@@ -32,8 +32,8 @@ pub const TERMS: &[(&str, &str)] = &[
     ("copy the coordinates", "копировать координаты"),
     ("coordinates copied", "координаты скопированы"),
     (
-        "Walk the folders and read only the new and changed files — the path, the size and the modification time decide. The pass computes the hash, the date, the dimensions, the sharpness and a 320 px preview, and gives a video its cover through ffmpeg. It writes to the cache only — the database and the previews, never the archive — and it can be stopped and resumed.",
-        "Обходит каталоги и читает только новые и изменившиеся файлы — решают путь, размер и время изменения. Проход считает хэш, дату, размеры, резкость и превью 320 px, а видео получает обложку через ffmpeg. Он пишет только в кэш — базу и превью, — никогда в архив, и его можно остановить и продолжить.",
+        "Walk the folders and read only the new and changed files — the path, the size and the modification time decide. The pass computes the hash, the date, the dimensions, the sharpness and a preview of the chosen profile, and gives a video its cover through ffmpeg. It writes to the cache only — the database and the previews, never the archive — and it can be stopped and resumed.",
+        "Обходит каталоги и читает только новые и изменившиеся файлы — решают путь, размер и время изменения. Проход считает хэш, дату, размеры, резкость и превью выбранного профиля, а видео получает обложку через ffmpeg. Он пишет только в кэш — базу и превью, — никогда в архив, и его можно остановить и продолжить.",
     ),
     (
         "Re-read the database into the window: reads no file, indexes nothing and changes nothing. Use it after a change made by the CLI or in another window.",

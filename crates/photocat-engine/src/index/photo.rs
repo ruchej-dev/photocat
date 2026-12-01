@@ -25,6 +25,7 @@ pub(super) fn index_one(
     kind: &str,
     budget: &Budget,
     thumbs_dir: &Path,
+    profile: derive::Profile,
     tools: &tools::Tools,
     lang: i18n::Lang,
 ) -> Result<(FileRow, i64, bool, bool)> {
@@ -49,7 +50,7 @@ pub(super) fn index_one(
         (None, budget.acquire(reserve))
     };
     let read_twice = kind == "image" && bytes.is_none();
-    let (row, size, soft_error) = process(p, thumbs_dir, tools, lang, bytes.as_deref())?;
+    let (row, size, soft_error) = process(p, thumbs_dir, profile, tools, lang, bytes.as_deref())?;
     Ok((row, size, soft_error, read_twice))
 }
 
@@ -87,6 +88,7 @@ pub(super) fn read_photo<'a>(p: &Path, size: u64, budget: &'a Budget) -> Result<
 pub(super) fn process(
     p: &Path,
     thumbs_dir: &Path,
+    profile: derive::Profile,
     tools: &tools::Tools,
     lang: i18n::Lang,
     bytes: Option<&[u8]>,
@@ -116,8 +118,8 @@ pub(super) fn process(
 
     if kind == "image" {
         let analysed = match bytes {
-            Some(b) => derive::analyze_bytes(b, thumbs_dir, key, 320),
-            None => derive::analyze_image(p, thumbs_dir, key, 320),
+            Some(b) => derive::analyze_bytes(b, thumbs_dir, key, profile),
+            None => derive::analyze_image(p, thumbs_dir, key, profile),
         };
         match analysed {
             Ok(info) => {
@@ -137,7 +139,7 @@ pub(super) fn process(
             }
         }
     } else if kind == "video" {
-        match derive::analyze_video(tools, p, thumbs_dir, key, 320) {
+        match derive::analyze_video(tools, p, thumbs_dir, key, profile) {
             Ok(info) => {
                 width = info.width;
                 height = info.height;

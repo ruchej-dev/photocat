@@ -469,6 +469,38 @@ fn settings_survive_roundtrip() {
     assert_eq!(back.tools.tesseract, "/opt/tesseract");
 }
 
+/// M33.1: the preview is a profile — a size, a quality and a folder named after both. `Auto`
+/// follows the screen scale, so a HiDPI window renders for its own pixels instead of upscaling.
+#[test]
+fn a_preview_profile_names_its_folder() {
+    let c = Connection::open_in_memory().unwrap();
+    init(&c).unwrap();
+    let s = Settings::default();
+    assert_eq!(s.preview_profile().name(), "320-q75", "320 px at quality 75");
+    assert_eq!(
+        s.preview_profile().rel("0123456789abcdef01234567"),
+        "320-q75/01/0123456789abcdef01234567.jpg",
+        "the profile is a folder of the cache, not a number inside a file"
+    );
+    let mut chosen = Settings {
+        preview_size: PreviewSize::Px480,
+        preview_quality: 70,
+        ..Default::default()
+    };
+    save_settings(&c, &chosen).unwrap();
+    assert_eq!(load_settings(&c).preview_profile().name(), "480-q70");
+    // Auto at a 2.0 scale is 640, at 1.0 it is the old 320 — and a value outside the range is
+    // pulled back into it instead of writing a profile nothing can name.
+    chosen.ui_scale = 2.0;
+    chosen.preview_size = PreviewSize::Auto;
+    assert_eq!(chosen.preview_profile().side, 640);
+    chosen.ui_scale = 1.0;
+    assert_eq!(chosen.preview_profile().side, 320);
+    chosen.preview_quality = 5;
+    save_settings(&c, &chosen).unwrap();
+    assert_eq!(load_settings(&c).preview_quality, 60, "the quality stays in its range");
+}
+
 /// M29.6: a run in progress leaves one `settings` value — the started time, the folder and the
 /// count — and a run that ends takes it away. A value nobody can read is no mark, not a panic.
 #[test]

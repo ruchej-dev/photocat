@@ -81,7 +81,10 @@ impl KindFilter {
 /// pages of the database file itself (M26.8).
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) enum StorageAction {
+    /// The profile this install renders into (M33.1).
     Thumbs,
+    /// Every profile of the preview cache.
+    ThumbsAll,
     Faces,
     Index,
     Compact,
@@ -161,7 +164,7 @@ impl StorageAction {
     pub(crate) fn busy(self) -> Option<BusyAction> {
         match self {
             StorageAction::Compact => Some(BusyAction::Compact),
-            StorageAction::Thumbs => Some(BusyAction::ClearPreviews),
+            StorageAction::Thumbs | StorageAction::ThumbsAll => Some(BusyAction::ClearPreviews),
             StorageAction::Faces => Some(BusyAction::ClearFaces),
             StorageAction::Index => None,
         }
@@ -403,7 +406,7 @@ pub(crate) const PATH_DATE_HINT: &str = "The field is literal: a case-insensitiv
 pub(crate) const LOCATION_HINT: &str = "EXIF carries the coordinates only — a place name is not in the file. A name needs a reverse geocoder: the network is forbidden by §1 of AGENTS.md, and an offline data set is a new dependency and an ADR (docs/DECISIONS.md). The button copies the coordinates.";
 /// The tooltips of the two archive buttons (M25.7): what a pass does and what it never touches. One
 /// source for the window and the test.
-pub(crate) const INDEX_HINT: &str = "Walk the folders and read only the new and changed files — the path, the size and the modification time decide. The pass computes the hash, the date, the dimensions, the sharpness and a 320 px preview, and gives a video its cover through ffmpeg. It writes to the cache only — the database and the previews, never the archive — and it can be stopped and resumed.";
+pub(crate) const INDEX_HINT: &str = "Walk the folders and read only the new and changed files — the path, the size and the modification time decide. The pass computes the hash, the date, the dimensions, the sharpness and a preview of the chosen profile, and gives a video its cover through ffmpeg. It writes to the cache only — the database and the previews, never the archive — and it can be stopped and resumed.";
 
 /// The tile order options and their words on the screen (M17). "Album order" is M19.
 pub(crate) const GRID_SORTS: [(db::GridSort, &str); 4] = [

@@ -49,6 +49,7 @@ pub fn run(args: &[String]) -> Result<()> {
         &root,
         jobs,
         &db_path,
+        settings.preview_profile(),
         &settings.tools,
         settings.lang,
         Some(progress),

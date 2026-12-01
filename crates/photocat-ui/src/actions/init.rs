@@ -21,6 +21,19 @@ impl App {
         }
     }
 
+    /// Remember the scale of the screen (M33.1): `Auto` sizes a preview at 320 px × this number, so
+    /// the window that sees the screen writes it down and a pass started from the CLI renders for
+    /// the same screen. Like the renderer's name it is written only when it changed.
+    pub(crate) fn note_scale(&mut self, scale: f32) {
+        if scale <= 0.0 || (scale - self.settings.ui_scale).abs() < 0.01 {
+            return;
+        }
+        self.settings.ui_scale = scale;
+        if let Ok(conn) = db::open(&self.db_path) {
+            let _ = db::save_settings(&conn, &self.settings);
+        }
+    }
+
     pub(crate) fn new(db_path: PathBuf) -> Self {
         let thumb_dir = db::cache_dir().join("thumbs");
         let mut me = Self {
@@ -199,6 +212,8 @@ impl App {
             picker_entries: Vec::new(),
             picker_error: String::new(),
             storage_usage: None,
+            preview_estimate: None,
+            preview_estimate_rx: None,
             storage_confirm: None,
             db_space: None,
             compact_progress: None,

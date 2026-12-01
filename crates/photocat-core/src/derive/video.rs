@@ -5,6 +5,7 @@ use anyhow::{Context, Result};
 use std::path::Path;
 
 use super::hash::{dhash_of, sharpness};
+use super::preview::Profile;
 
 /// What ffprobe knows about a video: the resolution with the rotation applied, and the duration.
 #[derive(Debug, Clone, Copy)]
@@ -76,15 +77,22 @@ fn extract_frame(
     src: &Path,
     dst: &Path,
     seek: f64,
-    max_side: u32,
+    profile: Profile,
 ) -> Result<()> {
-    let vf = format!("scale={max_side}:{max_side}:force_original_aspect_ratio=decrease");
+    let vf = format!(
+        "scale={side}:{side}:force_original_aspect_ratio=decrease",
+        side = profile.side
+    );
+    // ffmpeg counts the JPEG quality downwards (2 is best, 31 is worst), so the profile's 60–90
+    // is read backwards into the same 2–14 span.
+    let q = 2 + (100 - profile.quality as u32) * 29 / 100;
     let part = crate::atomic::part_path(dst);
     let out = tools
         .command(Tool::Ffmpeg)
         .args(["-nostdin", "-v", "error", "-ss", &format!("{seek:.3}"), "-i"])
         .arg(src)
-        .args(["-frames:v", "1", "-vf", &vf, "-q:v", "3", "-f", "image2", "-y"])
+        .args(["-frames:v", "1", "-vf", &vf, "-q:v", &q.to_string()])
+        .args(["-f", "image2", "-y"])
         .arg(&part)
         .output()
         .with_context(|| format!("running ffmpeg for {}", src.display()))?;
@@ -117,21 +125,21 @@ pub fn analyze_video(
     src: &Path,
     thumbs_dir: &Path,
     key: &str,
-    max_side: u32,
+    profile: Profile,
 ) -> Result<VideoInfo> {
     let meta = video_probe(tools, src)?;
-    let sub = &key[..2.min(key.len())];
-    let dir = thumbs_dir.join(sub);
-    std::fs::create_dir_all(&dir)?;
-    let rel = format!("{sub}/{key}.jpg");
+    let rel = profile.rel(key);
     let path = thumbs_dir.join(&rel);
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
     let empty = std::fs::metadata(&path).map(|m| m.len() == 0).unwrap_or(true);
     if empty {
         let seek = if meta.duration_s > 1.0 { meta.duration_s * 0.1 } else { 0.0 };
-        if let Err(e) = extract_frame(tools, src, &path, seek, max_side) {
+        if let Err(e) = extract_frame(tools, src, &path, seek, profile) {
             // A short or broken file may have no frame at the seek point — try from the start.
             if seek > 0.0 {
-                extract_frame(tools, src, &path, 0.0, max_side)?;
+                extract_frame(tools, src, &path, 0.0, profile)?;
             } else {
                 return Err(e);
             }

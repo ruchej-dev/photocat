@@ -197,16 +197,18 @@ impl std::fmt::Display for Stats {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn run(
     root: &Path,
     jobs: usize,
     db_path: &Path,
+    profile: derive::Profile,
     tools: &tools::Tools,
     lang: i18n::Lang,
     progress: Option<Arc<Progress>>,
 ) -> Result<Stats> {
     let thumbs_dir = db::cache_dir().join("thumbs");
-    run_with(root, jobs, db_path, &thumbs_dir, tools, lang, progress)
+    run_with(root, jobs, db_path, &thumbs_dir, profile, tools, lang, progress)
 }
 
 /// The same pass with the preview cache named by the caller: the app points it at the cache of
@@ -217,6 +219,7 @@ pub fn run_with(
     jobs: usize,
     db_path: &Path,
     thumbs_dir: &Path,
+    profile: derive::Profile,
     tools: &tools::Tools,
     lang: i18n::Lang,
     progress: Option<Arc<Progress>>,
@@ -248,7 +251,7 @@ pub fn run_with(
                         size: r.size,
                         mtime: r.mtime,
                         sha_ok: !r.sha256.is_empty(),
-                        thumb: preview_ok(&thumbs_dir, r.thumb.as_deref()),
+                        thumb: preview_ok(&thumbs_dir, r.thumb.as_deref(), profile),
                         duration: r.duration_s.is_some(),
                         kind: r.kind,
                     },
@@ -437,7 +440,7 @@ pub fn run_with(
             // budget's threads, and a worker that does not fit waits instead of forcing the
             // machine into swap. A photo is read once — the head tells the budget the size of
             // the frame, the rest of the bytes serve the hash, the decode and the EXIF (M32.1).
-            let res = index_one(path, size, kind, &budget, &thumbs_dir, tools, lang);
+            let res = index_one(path, size, kind, &budget, &thumbs_dir, profile, tools, lang);
             match res {
                 Ok((rec, size, soft_error, read_twice)) => {
                     if read_twice {
@@ -567,11 +570,16 @@ pub struct Existing {
 /// The row is written after the rename (M29.5), so a name in `files.thumb` means a complete file —
 /// unless the bytes themselves were lost with the power or the cache was emptied by hand. Such a
 /// file is processed again instead of showing a hole that no pass would ever fill.
-fn preview_ok(thumbs_dir: &Path, rel: Option<&str>) -> bool {
+///
+/// The preview must also belong to the profile this pass writes (M33.1): a changed size or quality
+/// is a new set of previews beside the old one, so every file is rendered once into the new folder
+/// while the old previews stay where they are until the owner clears them.
+fn preview_ok(thumbs_dir: &Path, rel: Option<&str>, profile: derive::Profile) -> bool {
     rel.is_some_and(|rel| {
-        std::fs::metadata(thumbs_dir.join(rel))
-            .map(|m| m.is_file() && m.len() > 0)
-            .unwrap_or(false)
+        rel.starts_with(&format!("{}/", profile.name()))
+            && std::fs::metadata(thumbs_dir.join(rel))
+                .map(|m| m.is_file() && m.len() > 0)
+                .unwrap_or(false)
     })
 }
 

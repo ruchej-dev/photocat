@@ -125,3 +125,37 @@ The status line shows the report line of the pass that just ended (“indexed 45
 12 s, 112 MB/s, 3 errors”), a click on it opens the row of that run in the reports window of M31.2,
 and the errors are a number with a way in — a click filters the report to the files that failed. The
 sentence must be the CLI's own, byte for byte, and that is the measurement of the task.
+
+## M33.1 — the preview is a profile (done 2026-12-01)
+
+**Goal.** The `320` buried in `index.rs` becomes two settings — the long side and the JPEG quality —
+and the pair names a folder of the cache, so a change starts a new set of previews instead of
+rewriting pictures the rows still point at. The owner asked for the cache to shrink without losing
+a thing (`plan/BACKLOG.md` § M33); this task is the lever that makes the size a measured choice.
+
+**What was done.**
+
+1. `derive::Profile { side, quality }` with `name()` (`320-q75`) and `rel(key)`
+   (`320-q75/<2>/<key>.jpg`); one `encode_jpeg` for the cache and for the estimate; one
+   `preview_bytes` that measures without writing. `analyze_bytes`/`analyze_image`/`analyze_video`
+   take the profile; the video cover's ffmpeg quality follows it too.
+2. `Settings::{preview_size, preview_quality, ui_scale}` — `Auto` = 320 × the screen scale, which the
+   window writes like the renderer's name, so a CLI pass renders for the same screen. `preview_ok`
+   requires the profile prefix, so the next pass re-renders every file once into the new folder and
+   leaves the old one byte-for-byte.
+3. `storage::clear_thumbs_profile` beside `clear_thumbs`; the one "Clear the previews…" confirmation
+   names this profile and offers "Clear every preview…" as its second button.
+4. `storage::preview_estimate(db_path, profile, 20)` renders twenty photos of the catalogue in memory
+   and projects the average over the rows that have a preview. The "Previews" block of
+   "Settings → Storage" runs it on a background thread when the pane opens.
+5. The budget split `db/settings.rs` into `db/settings/{mod,enums}.rs` and the Storage pane into four
+   functions — the file and the function were both over their limit with the block in.
+
+**Measured (corpus, release).** 320-q75 **11 735 B** a preview → **514 MiB** for 45 941 files;
+320-q70 10 773 B → 472 MiB; 256-q75 8 133 B → 356 MiB; 480-q75 22 752 B → 997 MiB. What the disk
+got: 27 099 956 B / 2 229 = 12 158 B at 320-q75 and 17 162 275 / 2 229 = 7 700 B at 256-q70 — the
+estimate is within 2–4 %. A profile change re-rendered 2 230 files in **28.2 s** (photos 5.8 s,
+videos 22.1 s) with the old folder untouched; a repeated pass with the same profile skipped 2 229
+files in **0.5 s**; a cold 320-q75 pass 32.7 s. Lossless WebP 68 752 B against JPEG's 11 190 B.
+
+**Left.** M33.2 (vectors as f16) is next in the milestone: the database, not the preview cache.

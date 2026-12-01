@@ -447,6 +447,10 @@ pub(super) struct App {
     pub(super) picker_error: String,
     /// The used space is counted on a button press, not on every frame.
     pub(super) storage_usage: Option<storage::Usage>,
+    /// What the chosen preview profile would cost for this index (M33.1): measured on twenty
+    /// photos in a background thread while "Storage" is open, and thrown away with the rows.
+    pub(super) preview_estimate: Option<storage::PreviewEstimate>,
+    pub(super) preview_estimate_rx: Option<mpsc::Receiver<storage::PreviewEstimate>>,
     pub(super) storage_confirm: Option<StorageAction>,
     /// The free pages inside the database file (M26.8): read once when "Storage" is opened and
     /// after a cleanup or a compaction. `None` means it has not been read for this visit.

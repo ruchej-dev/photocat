@@ -12,6 +12,8 @@ impl App {
     /// The prologue of a frame: the palette (M22), the scroll of a touchpad coast (M22.2b) and the
     /// selection, which lives inside one set of files (M18).
     pub(crate) fn begin_frame(&mut self, ctx: &egui::Context) {
+        // The screen scale is what `Auto` previews are sized by (M33.1).
+        self.note_scale(ctx.pixels_per_point());
         // M22: the palette is applied before the first shape of the frame and only on a theme change.
         // "System" is read from the OS, so a theme change in the system is visible without a restart.
         let resolved = match self.settings.theme {

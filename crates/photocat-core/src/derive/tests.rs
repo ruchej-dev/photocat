@@ -61,7 +61,7 @@ fn a_scaled_frame_reports_the_pixels_of_the_original() {
         .as_nanos();
     let dir = std::env::temp_dir().join(format!("photocat-scaled-{}-{stamp}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    let info = analyze_bytes(&bytes, &dir.join("thumbs"), "0123456789abcdef01234567", 320)
+    let info = analyze_bytes(&bytes, &dir.join("thumbs"), "0123456789abcdef01234567", Profile::default())
         .expect("the bytes are a photo");
     assert_eq!((info.width, info.height), (2600, 1800), "the row names the original");
     let thumb = image::ImageReader::open(dir.join("thumbs").join(&info.thumb))
@@ -69,6 +69,10 @@ fn a_scaled_frame_reports_the_pixels_of_the_original() {
         .decode()
         .unwrap();
     assert_eq!((thumb.width(), thumb.height()), (320, 222), "the preview is 320 px");
+    assert_eq!(
+        info.thumb, "320-q75/01/0123456789abcdef01234567.jpg",
+        "the preview is a file of its profile (M33.1)"
+    );
 }
 
 /// M32.5: the cheap path is the scaled one, and it is used for a JPEG that is much larger than the
@@ -115,7 +119,7 @@ fn the_preview_respects_the_exif_orientation() {
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("rot.jpg");
     std::fs::write(&path, &with_exif).unwrap();
-    let info = analyze_image(&path, &dir.join("thumbs"), "0123456789abcdef01234567", 320)
+    let info = analyze_image(&path, &dir.join("thumbs"), "0123456789abcdef01234567", Profile::default())
         .expect("a file with the EXIF rotation is readable");
     assert_eq!(
         (info.width, info.height),
@@ -229,10 +233,10 @@ fn a_preview_that_cannot_be_put_into_place_is_an_error() {
         .expect("the fixture");
     // A folder where the preview should go: the rename cannot replace it.
     let key = "0123456789abcdef01234567";
-    let blocker = thumbs.join(&key[..2]).join(format!("{key}.jpg"));
+    let blocker = Profile::default().path(&thumbs, key);
     std::fs::create_dir_all(&blocker).expect("a folder in the way");
     assert!(
-        analyze_image(&src, &thumbs, key, 320).is_err(),
+        analyze_image(&src, &thumbs, key, Profile::default()).is_err(),
         "a preview that cannot be renamed must not be reported as written"
     );
     let part = crate::atomic::part_path(&blocker);

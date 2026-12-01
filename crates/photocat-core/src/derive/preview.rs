@@ -4,32 +4,141 @@ use anyhow::{Context, Result};
 use image::GenericImageView;
 use std::path::{Path, PathBuf};
 
+/// The preview profile (M33.1): the size of the long side and the JPEG quality are settings, not
+/// a constant in the indexer, and together they name a folder of the cache — `thumbs/320-q75/…`.
+///
+/// A profile is a folder rather than a rewrite in place: changing either number starts a new set
+/// of previews beside the old one, the rows that still name the old one keep showing, and the
+/// owner drops what is no longer wanted with “Clear the previews” (one profile or all).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Profile {
+    /// The long side of a preview, px.
+    pub side: u32,
+    /// The JPEG quality, 60–90 (ADR 0007, amendment of M33.1).
+    pub quality: u8,
+}
+
+impl Default for Profile {
+    fn default() -> Self {
+        Profile { side: 320, quality: 75 }
+    }
+}
+
+impl Profile {
+    /// The sides the settings offer; `Auto` resolves to 320 × the screen scale, which is one of
+    /// these on every usual scale (1.0, 1.25, 1.5, 2.0).
+    pub const SIDES: [u32; 4] = [256, 320, 480, 640];
+    /// The quality range the settings allow.
+    pub const QUALITY: std::ops::RangeInclusive<u8> = 60..=90;
+
+    pub fn new(side: u32, quality: u8) -> Self {
+        Profile {
+            side: side.clamp(64, 2048),
+            quality: quality.clamp(*Self::QUALITY.start(), *Self::QUALITY.end()),
+        }
+    }
+
+    /// The name of the cache folder: `320-q75`.
+    pub fn name(self) -> String {
+        format!("{}-q{}", self.side, self.quality)
+    }
+
+    /// The preview of `key` relative to the cache root: `<profile>/<2 chars>/<key>.jpg`.
+    pub fn rel(self, key: &str) -> String {
+        let sub = &key[..2.min(key.len())];
+        format!("{}/{sub}/{key}.jpg", self.name())
+    }
+
+    pub fn path(self, thumbs_dir: &Path, key: &str) -> PathBuf {
+        thumbs_dir.join(self.rel(key))
+    }
+}
+
+/// The frame scaled into the profile's square: the long side is at most `side`, the proportions are
+/// kept and a preview is never upscaled.
+pub(super) fn fit(img: &image::DynamicImage, side: u32) -> ((u32, u32), image::RgbImage) {
+    let (w, h) = img.dimensions();
+    let scale = (side as f32 / w.max(h).max(1) as f32).min(1.0);
+    let nw = (w as f32 * scale).round().max(1.0) as u32;
+    let nh = (h as f32 * scale).round().max(1.0) as u32;
+    let small = img
+        .resize_exact(nw, nh, image::imageops::FilterType::Triangle)
+        .to_rgb8();
+    ((nw, nh), small)
+}
+
+/// A JPEG at the profile's quality. The bytes written into the cache and the bytes the settings
+/// line measures are the same ones (M33.1), so the estimate cannot drift from the cache.
+pub fn encode_jpeg(img: &image::RgbImage, quality: u8) -> Result<Vec<u8>> {
+    let mut out = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, quality)
+        .encode_image(img)
+        .context("encoding a preview")?;
+    Ok(out)
+}
+
 /// Save a scaled preview into the cache. Returns the preview file name relative to the cache.
-pub fn save_thumb(src: &Path, thumbs_dir: &Path, key: &str, max_side: u32) -> Result<String> {
+pub fn save_thumb(src: &Path, thumbs_dir: &Path, key: &str, profile: Profile) -> Result<String> {
     let img = image::ImageReader::open(src)?
         .with_guessed_format()?
         .decode()
         .with_context(|| format!("decoding {}", src.display()))?;
-    let (w, h) = img.dimensions();
-    let scale = (max_side as f32 / w.max(h) as f32).min(1.0);
-    let (nw, nh) = ((w as f32 * scale).round() as u32, (h as f32 * scale).round() as u32);
-    let small = img.resize_exact(nw.max(1), nh.max(1), image::imageops::FilterType::Triangle);
-    let sub = &key[..2.min(key.len())];
-    let dir = thumbs_dir.join(sub);
-    std::fs::create_dir_all(&dir)?;
-    let rel = format!("{sub}/{key}.jpg");
+    let (_, small) = fit(&img, profile.side);
+    let rel = profile.rel(key);
     let path = thumbs_dir.join(&rel);
     if !path.exists() {
-        // Into `<name>.part` and renamed when it is whole: a killed run leaves no preview that
-        // looks complete (M29.5).
-        let part = crate::atomic::part_path(&path);
-        if let Err(e) = small.to_rgb8().save_with_format(&part, image::ImageFormat::Jpeg) {
-            crate::atomic::discard(&part);
-            return Err(e).with_context(|| format!("writing the preview {}", path.display()));
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir)?;
         }
-        crate::atomic::commit_part(&part, &path)?;
+        write_preview(&path, &small, profile.quality)?;
     }
     Ok(rel)
+}
+
+/// One preview file, written into `<name>.part` and renamed when it is whole: a killed run leaves
+/// no preview that looks complete (M29.5).
+pub(super) fn write_preview(path: &Path, small: &image::RgbImage, quality: u8) -> Result<()> {
+    let bytes = encode_jpeg(small, quality)?;
+    let part = crate::atomic::part_path(path);
+    if let Err(e) = std::fs::write(&part, bytes) {
+        crate::atomic::discard(&part);
+        return Err(e).with_context(|| format!("writing the preview {}", path.display()));
+    }
+    crate::atomic::commit_part(&part, path)
+}
+
+/// The JPEG a photo would get under `profile`, without writing anything (M33.1): the settings line
+/// measures twenty photos so that the estimate of the whole cache is a measurement, not a guess.
+pub fn preview_bytes(src: &Path, profile: Profile) -> Result<Vec<u8>> {
+    let bytes = std::fs::read(src)?;
+    preview_bytes_of(&bytes, profile)
+}
+
+/// The same from bytes already read.
+pub fn preview_bytes_of(bytes: &[u8], profile: Profile) -> Result<Vec<u8>> {
+    #[cfg(target_os = "linux")]
+    {
+        let orientation = exif_orientation_bytes(bytes).unwrap_or(1);
+        if let Ok(Some((frame, _))) = fast_frame_bytes(bytes, profile.side, orientation) {
+            let (_, small) = fit(&frame, profile.side);
+            return encode_jpeg(&small, profile.quality);
+        }
+    }
+    let frame = load_oriented_bytes(bytes)?;
+    let (_, small) = fit(&frame, profile.side);
+    encode_jpeg(&small, profile.quality)
+}
+
+/// The EXIF orientation from bytes already in memory.
+pub fn exif_orientation_bytes(bytes: &[u8]) -> Option<u8> {
+    let r = exif::Reader::new();
+    let exif = r
+        .read_from_container(&mut std::io::Cursor::new(bytes))
+        .ok()?;
+    exif.get_field(exif::Tag::Orientation, exif::In::PRIMARY)?
+        .value
+        .get_uint(0)
+        .map(|v| v as u8)
 }
 
 pub fn thumb_path(thumbs_dir: &Path, rel: &str) -> PathBuf {
