@@ -15,12 +15,19 @@ maintainer needs. A release takes the `[Unreleased]` section, gives it a version
 
 ## [Unreleased]
 
+### Added
+
+- The Telegram announcement of a release names what changed: up to six short lines cut from the
+  version's section of the changelog — the lead of each bullet, at most two per group — with the
+  full list a link away [M38.1].
+
 ### Changed
 
 - The notes of a GitHub release are the section of `CHANGELOG.md` that the version tool wrote for
   it, not GitHub's list of pull requests — this repository commits to `main` without them, so the
   first 0.2.0 release went out with an empty body while its changelog told the whole story; a version
   with no section fails the publish instead of shipping empty notes [M38.1].
+
 ## [0.2.0] — 2026-12-01
 
 ### Added

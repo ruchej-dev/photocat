@@ -134,6 +134,13 @@ The `Release` workflow posts one message to Telegram after the release:
 - the text is `packaging/telegram/message.ru.md` (the English source of the same text is
   `message.md`); the workflow fills in `@VERSION@` and the four links — the release, the list of
   releases, the changelog and the project page;
+- **the post names what changed.** `@WHATSNEW@` is `packaging/telegram/whatsnew.sh CHANGELOG.ru.md
+  VERSION 6`: at most six bullets of the version's section of the changelog, at most two from one
+  `###` group, each joined to one line and cut at its first colon or dash (the lead is the
+  statement) or, with no such stop, at 200 bytes on a comma or a word with an `…`. The milestone tag,
+  the backticks and the bold marks are dropped — a post, not the journal; the full list is one link
+  away. A version whose section is missing stops the post instead of announcing "a new release" with
+  nothing in it;
 - **one post per release**: after a successful send the release body gets a hidden
   `<!-- photocat-announce -->` marker, and a run that finds it posts nothing. A re-run, a re-run
   after a fix and a manual run all read the same line, so a release cannot be announced twice;

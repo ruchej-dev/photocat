@@ -355,7 +355,14 @@ jobs:
           # holds the English source of the same text (AGENTS.md §6).
           sed -e "s|@VERSION@|$VERSION|g" -e "s|@URL@|$URL|g" -e "s|@RELEASES@|$RELEASES|g" \
               -e "s|@CHANGELOG@|$CHANGELOG|g" -e "s|@SITE@|$SITE|g" \
-            packaging/telegram/message.ru.md > /tmp/message.txt
+            packaging/telegram/message.ru.md > /tmp/message.tpl
+          # The post names what changed (M38.1): the first clauses of the changelog bullets of this
+          # version. A release whose changelog has no section for it stops here instead of being
+          # announced as "a new version" with nothing in it.
+          WHATSNEW=$(packaging/telegram/whatsnew.sh CHANGELOG.ru.md "$VERSION" 6)
+          WHATSNEW="$WHATSNEW" awk '{ if ($0 == "@WHATSNEW@") print ENVIRON["WHATSNEW"]; else print }' \
+            /tmp/message.tpl > /tmp/message.txt
+          echo "the post: $(wc -l < /tmp/message.txt) lines, $(wc -c < /tmp/message.txt) bytes"
           # The preview is asked for explicitly, and it is the project site: GitHub puts its own
           # generated card into `og:image` of a release page, so a preview of that URL can never be
           # our 1280×640 card — the site can, and does (`docs/_config.yml`).
