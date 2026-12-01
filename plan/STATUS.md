@@ -63,7 +63,12 @@ difference: the man page is still missing.
 needed `makepkg` run from its own directory — `-p path` is refused) → done:M28.1 (deploys: a tag builds a `.deb`, an Arch package, a portable Linux folder, a Windows
 zip and a macOS `.dmg` on GitHub Actions; the Linux floor is glibc 2.39 — Ubuntu 24.04+, Debian 13+,
 Mint 22+ — because the prebuilt ONNX Runtime needs glibc 2.38 and GCC 13, measured on 22.04; the
-binary 69.1 MiB, the `.deb` 18.7 MiB, and `ort` no longer drags OpenSSL into the build; ADR 0053).
+binary 69.1 MiB, the `.deb` 18.7 MiB, and `ort` no longer drags OpenSSL into the build; ADR 0053) → closed:M32.4 (the rest of the medium profile — the order of
+the walk and the batch size on a slow medium — dropped at the owner's decision of 2026-12-01: he has
+no HDD numbers to plan or judge it with, and an unmeasured tuning is a guess; the readers already
+follow the measured medium) → closed:M33.3 (the separate memory-mapped vector file was the
+conditional half of M33 and M33.2 was enough: f16 and the page packing took the store −47.4 % with
+the gate unchanged, and a second store would add a file to keep in step with the rows)
 
 ## Where we are
 

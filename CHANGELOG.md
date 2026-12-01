@@ -17,6 +17,10 @@ maintainer needs. A release takes the `[Unreleased]` section, gives it a version
 
 ### Added
 
+- Two tasks are closed rather than kept open: the rest of the per-medium profile (the order of the
+  walk and the batch size on a spinning disk) waits for numbers the owner has no HDD to give, and
+  the separate vector file was not needed after f16 and the page packing [M32.4, M33.3].
+
 - `stats --tables` shows where the bytes of the database file lie: every table and index with its
   pages, its bytes and its share of the file, plus the page size and the auto-vacuum mode, so the
   split is read without `sqlite3` [M33.6].

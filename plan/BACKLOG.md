@@ -3896,7 +3896,7 @@ log (the phases and the counters are enough to explain a run).
 
 ---
 
-## M32 — indexing: one read, photos first, and the medium decides (planned 2026-11-30; M32.1–M32.5 done 2026-12-01, M32.4 in part)
+## M32 — indexing: one read, photos first, and the medium decides (planned 2026-11-30; M32.1–M32.5 done 2026-12-01, M32.4 closed at the owner's decision)
 
 **Goal.** An index run reads each file once, shows a usable grid in minutes instead of hours, and
 behaves differently on an SSD, an HDD, a network share and a removable disk — because the right
@@ -3986,15 +3986,17 @@ records the trade and what it forbids.
 **Files.** `crates/photocat-core/src/media.rs`, `crates/photocat-data/src/db/settings.rs`,
 `crates/photocat-engine/src/index/{mod,writer,tests}.rs`, `crates/photocat-cli/src/doctor.rs`.
 
-**M32.4 — the profile of a medium. ✅ half done 2026-12-01**
+**M32.4 — the profile of a medium. ✅ closed 2026-12-01**
 **Goal.** One table decides the readers, the order and the batching for a medium.
 **What is done.** The readers: `Medium::readers(budget)` — all of the budget's threads on a fast
 medium, a quarter on a middling one, two on a slow one (ADR 0062); the class comes from the measured
 reading, not from a constant, and it is stored with the folder.
-**What waits.** The order of the walk on a slow medium (path order instead of readdir order, against
-seek thrashing) and a batch size that follows the medium are **not** written: this machine has no
-spinning disk and no share to measure them on, and an unmeasured tuning is a guess the constitution
-does not allow (AGENTS.md §7). The lever that matters — how many files are read at once — is in.
+**Closed, the rest is dropped (owner, 2026-12-01).** The order of the walk on a slow medium (path
+order instead of readdir order, against seek thrashing) and a batch size that follows the medium are
+**not** written: the owner has no HDD measurements to plan or judge them with, and an unmeasured
+tuning is a guess the constitution does not allow (AGENTS.md §7). The lever that matters — how many
+files are read at once — is in. The task is closed rather than kept open: if a spinning disk ever
+arrives, it is a new task with numbers, not a debt this one carries.
 **Files.** `crates/photocat-core/src/media.rs`, `crates/photocat-engine/src/index/mod.rs`.
 
 **M32.5 — a cheap decode for the preview and the dHash. ✅ (done 2026-12-01)**
@@ -4092,8 +4094,13 @@ folder untouched; lossless WebP 6.1× JPEG, so JPEG stays (ADR 0007, amendment).
 (no line changed — they read through `db::load_embeddings`/`db::load_faces`), `docs/DECISIONS.md`
 (ADR 0063), `docs/ARCHITECTURE.md` § Measurements.
 
-**M33.3 — the vectors leave the database (only if M33.2 is not enough).**
+**M33.3 — the vectors leave the database. ✂ closed 2026-12-01: not needed (M33.2 was enough).**
 **Goal.** No page layout waste and no BLOB copies: the vectors are one packed, memory-mapped file.
+**Why it is closed.** The task was conditional — “only if M33.2 is not enough” — and M33.2 was
+enough: f16 plus two rows to a page took the store from 25.4 % to 11.0 % of the file and the whole
+database down 47.4 %, with the gate unchanged. A second store would add a file to keep in step with
+the rows, a rebuild path and a mmap, for a share of the file that the page work already paid for.
+The rest of the criteria below stay as the record of what was asked.
 **Acceptance criteria.**
 1. `<cache>/vectors/<model>-<dim>-f16.bin` with a 64-byte header (dims, dtype, count, a hash of the
 sources); `embeddings.row` and `faces.row` keep the index; a missing or mismatched file is rebuilt by
