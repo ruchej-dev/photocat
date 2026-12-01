@@ -285,6 +285,23 @@ edited by hand with the same cut and kept its `<!-- photocat-announce: 11 -->` m
 announcement still counts as done and a later manual run edits that message instead of posting a
 second one.
 
+**The channel post says what changed.** It used to be one text for every release — version,
+platforms, what the program does, links — so a reader could not tell 0.1.0 from 0.2.0 without
+following a link. `packaging/telegram/whatsnew.sh CHANGELOG.ru.md VERSION 6` now prints up to six
+bullets of that version's section of the journal, at most two from one `###` group, each joined to
+one line and cut at its lead: the part before the first colon or dash when that lands between 30 and
+240 bytes, otherwise 200 bytes on a comma (or a space) with an `…`; the milestone tag, the backticks
+and the bold marks are dropped. A semicolon is not a cut on purpose — the second half of
+"wrote 746.91174 ms; whole milliseconds now" carries the verdict, and cutting there says the
+opposite. `LC_ALL=C` makes the runner's mawk and this machine's gawk count bytes the same, and a cut
+at a space is safe in UTF-8. `@WHATSNEW@` in `message.ru.md` and `message.md` takes the block; a
+version without a section stops the job rather than posting "a new release" with nothing in it.
+
+The post of `0.2.0` in `@ruchej_dev` was edited in place — `workflow_dispatch` with
+`announce=0.2.0 edit=true`, message 11, `{"ok":true}` and `edit_date` 1796142779 — so the channel has
+one post with the changes in it and no second notification. A dry run before it printed the same text
+the repository builds: 2 053 bytes, six lines, «Что нового в 0.2.0».
+
 **One failure nobody explained.** The macOS packaging step of the first run stopped right after
 `codesign` printed "replacing existing signature" and exited 1 without a reason; the same script on
 the same machine passed on the second run, and nothing in the diff touches macOS. It is written down
@@ -292,7 +309,9 @@ as flaky, with the note that a second occurrence needs `codesign --verbose` and 
 `-quiet` to have anything to read.
 
 **Files.** `crates/photocat/build.rs` (the `rc_path` helper and the script's icon field),
-`.github/workflows/release.yml` (the notes step and `body_path`),
+`.github/workflows/release.yml` (the notes step, `body_path`, the `@WHATSNEW@` step),
+`packaging/telegram/whatsnew.sh` (new), `packaging/telegram/message{,.ru}.md`, `docs/PACKAGING.md`
+(§ The channel post),
 `CHANGELOG.md` + `CHANGELOG.ru.md` (the fix in the `[0.2.0]` section), `Cargo.toml`, `Cargo.lock`,
 both changelog headings and the tag — the last four by `packaging/version.sh`.
 
