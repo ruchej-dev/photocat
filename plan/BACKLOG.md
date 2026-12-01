@@ -3896,7 +3896,7 @@ log (the phases and the counters are enough to explain a run).
 
 ---
 
-## M32 — indexing: one read, photos first, and the medium decides (planned 2026-11-30; M32.1 done 2026-12-01)
+## M32 — indexing: one read, photos first, and the medium decides (planned 2026-11-30; M32.1 and M32.2 done 2026-12-01)
 
 **Goal.** An index run reads each file once, shows a usable grid in minutes instead of hours, and
 behaves differently on an SSD, an HDD, a network share and a removable disk — because the right
@@ -3934,15 +3934,29 @@ sentence in the report, three tests in `index::tests`.
 **Files.** `crates/photocat-engine/src/index.rs`,
 `crates/photocat-core/src/derive/{hash,exif,preview,vision}.rs`.
 
-**M32.2 — photos first, videos second.**
+**M32.2 — photos first, videos second. ✅ (done 2026-12-01)**
 **Goal.** The grid fills while the videos are still ahead.
 **Acceptance criteria.**
-1. The pass is two phases with their own totals and their own progress line (“Photos 1/2 ·
-41 200/45 941”, “Videos 2/2 · 258/5 000”); the rows of phase 1 are committed before phase 2 starts.
-2. A `Stop` during phase 2 keeps phase 1 complete.
-3. The run record and the report of M31 carry both phases with their own seconds and bytes.
-4. Measured on a mixed test folder: after the photo phase the grid shows every photo and no video.
-**Files.** `crates/photocat-engine/src/index*`.
+1. ✅ The pass is two phases with their own totals and their own progress line (“Photos 1/2 ·
+1 972/1 972”, “Videos 2/2 · 258/258”); the rows of phase 1 are committed before phase 2 starts —
+`run` sends `Msg::Flush` and the writer answers after the commit (`a_flush_commits_the_phase`).
+2. ✅ A `Stop` during phase 2 keeps phase 1 complete: phase 1's rows are committed before phase 2
+starts, and a cancelled pass never writes over them.
+3. ✅ The report and the run row carry both phases with their own seconds and bytes — the CLI line
+ends “· Фото: 1 972 файла (3.8 ГиБ) за 45.3 с · Видео: 258 файлов (17.4 ГиБ) за 7.3 с”, and the
+`runs` row's `phases` has `photos` and `videos` beside `walk`/`process`/`write`.
+4. ✅ Measured on the corpus with a second connection reading the catalogue every 50 ms: the first
+video row appears **46.5 s / 47.9 s** into runs of 52.8 s / 54.2 s, and at that moment the
+catalogue holds **all 1 972 photos and no others**. The split costs nothing: 52.8 / 54.2 / 62.7 s
+against the 51.9–53.0 s of M32.1.
+**Done.** `index/mod.rs` (the partition, the phase loop, `flush`, `PhaseStats`, the report line),
+`index/writer.rs` (`Msg::{Row, Flush}`, the answer after the commit, `Phases::by_phase`),
+`db::Progress::{start_phase, phase}` and `Phase`, the phase in `cli/report.rs` and
+`ui/widgets.rs::progress_row`, `index::run_with` (the preview folder named by the caller, so a test
+never writes into the owner's cache), two tests.
+**Files.** `crates/photocat-engine/src/index/{mod,writer,tests}.rs`,
+`crates/photocat-data/src/db/progress.rs`, `crates/photocat-cli/src/report.rs`,
+`crates/photocat-ui/src/widgets.rs`, `crates/photocat-core/src/i18n/terms/reports.rs`.
 
 **M32.3 — the medium is detected and named.**
 **Goal.** The app knows what it is reading from, and says so.

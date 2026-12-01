@@ -10,20 +10,20 @@ mod writer;
 mod tests;
 
 use photo::index_one;
-use writer::{Phases, WriterFinish, write_batches};
+use writer::{Msg, Phases, WriterFinish, write_batches};
 
 use anyhow::Result;
 use photocat_core::derive;
 use photocat_core::i18n::{self, Lang};
 use photocat_core::sysinfo::{self, Budget};
 use photocat_core::tools;
-use photocat_data::db::{self, FileRow, Progress};
+use photocat_data::db::{self, Progress};
 use rayon::prelude::*;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
 use std::sync::mpsc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// How long the write lock stays free after a batch (M29.1).
 ///
@@ -80,6 +80,19 @@ impl Batch {
     }
 }
 
+/// What one phase of a pass did (M32.2): photos then videos for the index.
+#[derive(Clone, Debug)]
+pub struct PhaseStats {
+    /// The stable key of the phase in the run row's `phases` (`photos`, `videos`).
+    pub key: &'static str,
+    /// The phase's word for the report, already translated.
+    pub label: String,
+    /// The files the phase finished with — indexed, unchanged or failed.
+    pub files: usize,
+    pub bytes: i64,
+    pub seconds: f64,
+}
+
 pub struct Stats {
     pub total: usize,
     pub indexed: usize,
@@ -88,6 +101,8 @@ pub struct Stats {
     pub errors: usize,
     /// Photos bigger than one worker's share of the budget: they keep the streaming path (M32.1).
     pub streamed: usize,
+    /// What each phase of the pass did, in the order it ran (M32.2).
+    pub phases: Vec<PhaseStats>,
     pub bytes: i64,
     pub seconds: f64,
     /// The pass was stopped by the owner: the remaining files were not processed.
@@ -121,6 +136,20 @@ impl std::fmt::Display for Stats {
             ],
         );
         write!(f, "{prefix}{body}")?;
+        for ph in &self.phases {
+            // The phases of M32.2 with their own seconds and bytes, so the report says where the
+            // time went without opening the window.
+            f.write_str(&i18n::fill(
+                self.lang,
+                " · {}: {} ({}) in {} s",
+                &[
+                    ph.label.clone(),
+                    i18n::count(self.lang, ph.files, "file"),
+                    db::human_in(self.lang, ph.bytes),
+                    format!("{:.1}", ph.seconds),
+                ],
+            ))?;
+        }
         if self.streamed > 0 {
             // Said out loud: these files were read twice, and the number is the reason the run's
             // read count is not the file count (M32.1).
@@ -143,13 +172,29 @@ pub fn run(
     lang: i18n::Lang,
     progress: Option<Arc<Progress>>,
 ) -> Result<Stats> {
+    let thumbs_dir = db::cache_dir().join("thumbs");
+    run_with(root, jobs, db_path, &thumbs_dir, tools, lang, progress)
+}
+
+/// The same pass with the preview cache named by the caller: the app points it at the cache of
+/// `db::cache_dir`, and a test points it at its own folder, so no test writes into the owner's.
+#[allow(clippy::too_many_arguments)]
+pub fn run_with(
+    root: &Path,
+    jobs: usize,
+    db_path: &Path,
+    thumbs_dir: &Path,
+    tools: &tools::Tools,
+    lang: i18n::Lang,
+    progress: Option<Arc<Progress>>,
+) -> Result<Stats> {
     let t0 = std::time::Instant::now();
     // One spelling of a path (M36.1): `canonicalize` on Windows answers with a verbatim path and
     // every row written from this walk used to carry `\\?\` — a row no folder the owner picked
     // could match, and a string the file card showed as-is.
     let root = std::fs::canonicalize(root)?;
     let root = std::path::PathBuf::from(photocat_core::path::display(&root.to_string_lossy()).into_owned());
-    let thumbs_dir = db::cache_dir().join("thumbs");
+    let thumbs_dir = thumbs_dir.to_path_buf();
     std::fs::create_dir_all(&thumbs_dir)?;
     // A killed run leaves `<name>.part` behind; it is never read as a preview and goes now (M29.5).
     photocat_core::atomic::sweep_parts(&thumbs_dir);
@@ -193,6 +238,12 @@ pub fn run(
         }
     }
     let total = files.len();
+    // Photos first, videos second (M32.2): a photo is a decode of its own and a video is an
+    // `ffmpeg` process that serves one cover frame, so the grid is usable long before the last
+    // video is read. The order inside a group does not change a row.
+    let (photos, videos): (Vec<PathBuf>, Vec<PathBuf>) = files
+        .into_iter()
+        .partition(|p| derive::kind_of(p) == Some("image"));
     if let Some(p) = &progress {
         p.set_total(total);
         p.set_msg(i18n::t(lang, "the walk over the folder is done"));
@@ -223,7 +274,7 @@ pub fn run(
     let phases = Arc::new(std::sync::Mutex::new(Phases::default()));
     let (ready_tx, ready_rx) = mpsc::channel::<()>();
 
-    let (tx, rx) = mpsc::channel::<FileRow>();
+    let (tx, rx) = mpsc::channel::<Msg>();
     // Files the pool has finished with — indexed, unchanged or failed: the count in the mark
     // (M29.6). It is read by the writer, so a resumed run that writes few rows still moves it.
     let done = Arc::new(AtomicUsize::new(0));
@@ -251,8 +302,34 @@ pub fn run(
         std::thread::spawn(move || write_batches(&db_path, rx, batch, mark, run, finish))
     };
 
-    pool.install(|| {
-        files.par_iter().for_each_with(tx, |tx, path| {
+    let by_phase = pool.install(|| {
+        let mut by_phase: Vec<PhaseStats> = Vec::new();
+        // The two phases carry their own word for the progress line (M32.2).
+        for (key, label, progress_label, group) in [
+            (
+                "photos",
+                i18n::t(lang, "Photos"),
+                i18n::t(lang, "Photos 1/2"),
+                photos.as_slice(),
+            ),
+            (
+                "videos",
+                i18n::t(lang, "Videos"),
+                i18n::t(lang, "Videos 2/2"),
+                videos.as_slice(),
+            ),
+        ] {
+            // Nothing to do, or the owner pressed "Stop": the files already in the catalogue stay.
+            if group.is_empty() || progress.as_ref().is_some_and(|p| p.cancelled()) {
+                continue;
+            }
+            if let Some(p) = &progress {
+                p.start_phase(progress_label, group.len());
+            }
+            let (done_before, bytes_before) =
+                (done.load(Ordering::Relaxed), bytes.load(Ordering::Relaxed));
+            let started = Instant::now();
+            group.par_iter().for_each_with(tx.clone(), |tx, path| {
             // "Stop": the files already started are finished, the rest are left alone.
             if progress.as_ref().is_some_and(|p| p.cancelled()) {
                 return;
@@ -287,7 +364,7 @@ pub fn run(
                         streamed.fetch_add(1, Ordering::Relaxed);
                     }
                     bytes.fetch_add(size, Ordering::Relaxed);
-                    let _ = tx.send(rec);
+                    let _ = tx.send(Msg::Row(rec));
                     if soft_error {
                         // The file is in the index but without a preview or metadata: the counter shows the error.
                         errors.fetch_add(1, Ordering::Relaxed);
@@ -308,8 +385,23 @@ pub fn run(
             if let Some(p) = &progress {
                 p.tick();
             }
-        })
+            });
+            // The rows of this phase reach the catalogue before the next phase starts (M32.2): the
+            // writer commits what it holds and answers, so a photo is never waiting behind a video.
+            flush(&tx);
+            by_phase.push(PhaseStats {
+                key,
+                label: label.to_string(),
+                files: done.load(Ordering::Relaxed) - done_before,
+                bytes: bytes.load(Ordering::Relaxed) - bytes_before,
+                seconds: started.elapsed().as_secs_f64(),
+            });
+        }
+        by_phase
     });
+    // The pool has nothing more to say: the writer sees the channel close and commits the last
+    // batch together with the row of the pass.
+    drop(tx);
 
     // The pool is done: the writer can now build the report. It waits for this signal because it
     // reads the two steps it could not measure itself.
@@ -318,6 +410,7 @@ pub fn run(
         p.walk = walk_seconds;
         p.process = t0.elapsed().as_secs_f64() - walk_seconds;
         p.spend = budget.spend();
+        p.by_phase = by_phase;
     }
     let _ = ready_tx.send(());
     let stats = writer
@@ -331,6 +424,16 @@ pub fn run(
         p.finish();
     }
     Ok(stats)
+}
+
+/// The rows of a phase reach the catalogue before the next phase starts (M32.2): the writer
+/// commits what it holds and answers, so the grid holds every photo while the videos are still
+/// ahead. A writer that is gone needs no answer — the pass is over anyway.
+fn flush(tx: &mpsc::Sender<Msg>) {
+    let (ack, wait) = mpsc::channel();
+    if tx.send(Msg::Flush(ack)).is_ok() {
+        let _ = wait.recv();
+    }
 }
 
 /// The mark of a run that is over. A failure to remove it is not worth failing the run for: a stale

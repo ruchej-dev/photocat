@@ -101,6 +101,7 @@ mod cli_i18n_tests {
             skipped: 1,
             errors: 0,
             streamed: 0,
+            phases: Vec::new(),
             bytes: 2048,
             seconds: 1.5,
             cancelled: false,

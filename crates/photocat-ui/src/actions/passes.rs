@@ -335,6 +335,7 @@ impl App {
                 skipped,
                 errors,
                 streamed: 0,
+                phases: Vec::new(),
                 bytes,
                 seconds: t0.elapsed().as_secs_f64(),
                 cancelled,

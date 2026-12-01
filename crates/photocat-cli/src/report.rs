@@ -17,6 +17,13 @@ pub fn progress(lang: Lang, template: &'static str, with_message: bool, progress
         std::thread::sleep(std::time::Duration::from_millis(300));
         loop {
             let (done, total, errors) = (progress.done(), progress.total(), progress.errors());
+            // A pass with phases shows the phase's own counters and names the phase (M32.2):
+            // “Photos 1/2 · indexed 1 972/1 972 files, …”.
+            let phase = progress.phase();
+            let (done, total) = match &phase {
+                Some(ph) => (ph.done, ph.total),
+                None => (done, total),
+            };
             if total > 0 {
                 let line = if with_message {
                     i18n::fill(
@@ -36,7 +43,10 @@ pub fn progress(lang: Lang, template: &'static str, with_message: bool, progress
                         &[done.to_string(), total.to_string(), errors.to_string()],
                     )
                 };
-                eprint!("\r{line}");
+                match &phase {
+                    Some(ph) => eprint!("\r{} · {line}", ph.label),
+                    None => eprint!("\r{line}"),
+                }
             } else if with_message {
                 eprint!("\r{}", progress.msg());
             }

@@ -3,7 +3,7 @@
 
 use super::can_skip;
 use super::photo::{index_one, process};
-use super::writer::{write_batches, WriterFinish};
+use super::writer::{Msg, write_batches, WriterFinish};
 use super::{Batch, Existing};
 
 use photocat_core::i18n::Lang;
@@ -214,6 +214,97 @@ fn a_photo_over_one_workers_share_is_read_twice() {
     assert_eq!((row.width, row.height), (30, 20));
 }
 
+/// M32.2: the phase is over when the writer says so — the rows of the phase are in the file while
+/// the channel is still open, so the next phase starts on a catalogue that already shows everything
+/// the previous one found.
+#[test]
+fn a_flush_commits_the_phase() {
+    let path = temp_db("flush");
+    let (tx, rx) = mpsc::channel();
+    let (run, finish, ready) = start_writer(&path);
+    let writer = {
+        let path = path.clone();
+        std::thread::spawn(move || {
+            write_batches(
+                &path,
+                rx,
+                Batch {
+                    rows: 1000,
+                    every: Duration::from_secs(30),
+                },
+                mark(),
+                run,
+                finish,
+            )
+        })
+    };
+    tx.send(Msg::Row(row("/photo.jpg"))).unwrap();
+    // The batch is far from full and its timer is 30 s away: only the flush can commit it.
+    let (ack, wait) = mpsc::channel();
+    tx.send(Msg::Flush(ack)).unwrap();
+    wait.recv_timeout(Duration::from_secs(5))
+        .expect("the writer answers the flush");
+    assert_eq!(
+        count_rows(&path),
+        1,
+        "the photo is in the catalogue before the videos start"
+    );
+    tx.send(Msg::Row(row("/video.mp4"))).unwrap();
+    drop(tx);
+    ready.send(()).unwrap();
+    assert_eq!(writer.join().unwrap().unwrap().indexed, 2);
+    assert_eq!(count_rows(&path), 2);
+}
+
+/// M32.2: a folder is indexed photos first and videos second, and the report carries both phases
+/// with their own counters.
+#[test]
+fn the_phases_are_photos_then_videos() {
+    let dir = std::env::temp_dir().join(format!("photocat-index-phases-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("a temp folder");
+    for i in 0..3u8 {
+        let img = dir.join(format!("photo{i}.png"));
+        if !img.exists() {
+            image::RgbImage::from_pixel(30, 20, image::Rgb([i, 8, 9]))
+                .save(&img)
+                .expect("the fixture");
+        }
+    }
+    // A file the index accepts as a video that no program can decode: it still reaches the
+    // catalogue, without a cover frame (the soft error of M4).
+    let video = dir.join("clip.mp4");
+    std::fs::write(&video, b"not a video").expect("the fixture");
+    let db_path = temp_db("phases");
+    let thumbs = dir.join("thumbs");
+    let progress = Arc::new(photocat_data::db::Progress::default());
+    let stats = super::run_with(
+        &dir,
+        1,
+        &db_path,
+        &thumbs,
+        &photocat_core::tools::Tools::default(),
+        Lang::En,
+        Some(progress),
+    )
+    .expect("the folder is indexed");
+    assert_eq!(stats.total, 4);
+    let keys: Vec<&str> = stats.phases.iter().map(|p| p.key).collect();
+    assert_eq!(keys, vec!["photos", "videos"], "photos first, videos second");
+    assert_eq!(stats.phases[0].files, 3, "every photo belongs to the first phase");
+    assert_eq!(stats.phases[1].files, 1, "the video belongs to the second");
+    let conn = db::open(&db_path).expect("the database opens");
+    let photos: i64 = conn
+        .query_row("SELECT COUNT(*) FROM files WHERE kind='image'", [], |r| r.get(0))
+        .expect("the photos are counted");
+    let videos: i64 = conn
+        .query_row("SELECT COUNT(*) FROM files WHERE kind='video'", [], |r| r.get(0))
+        .expect("the videos are counted");
+    assert_eq!((photos, videos), (3, 1), "both phases reach the catalogue");
+    let report = stats.to_string();
+    assert!(report.contains("Photos: 3 files"), "{report}");
+    assert!(report.contains("Videos: 1 file"), "{report}");
+}
+
 #[test]
 fn an_unchanged_file_is_skipped() {
     assert!(can_skip(Some(&e()), 10, 100, "image"));
@@ -350,8 +441,8 @@ fn a_batch_is_committed_before_the_run_ends() {
             )
         })
     };
-    tx.send(row("/a.jpg")).unwrap();
-    tx.send(row("/b.jpg")).unwrap();
+    tx.send(Msg::Row(row("/a.jpg"))).unwrap();
+    tx.send(Msg::Row(row("/b.jpg"))).unwrap();
     // The timer alone commits them: the pool is still running and the channel is still open.
     std::thread::sleep(Duration::from_millis(300));
     assert_eq!(count_rows(&path), 2, "the rows are readable during the run");
@@ -367,7 +458,7 @@ fn a_second_connection_writes_between_batches() {
     let feeder = std::thread::spawn(move || {
         for i in 0..60 {
             std::thread::sleep(Duration::from_millis(5));
-            if tx.send(row(&format!("/f{i}.jpg"))).is_err() {
+            if tx.send(Msg::Row(row(&format!("/f{i}.jpg")))).is_err() {
                 break;
             }
         }
@@ -432,8 +523,8 @@ fn a_stopped_run_keeps_the_rows_it_committed() {
             )
         })
     };
-    tx.send(row("/a.jpg")).unwrap();
-    tx.send(row("/b.jpg")).unwrap();
+    tx.send(Msg::Row(row("/a.jpg"))).unwrap();
+    tx.send(Msg::Row(row("/b.jpg"))).unwrap();
     std::thread::sleep(Duration::from_millis(120));
     // "Stop": the pool sends nothing more and the channel closes.
     drop(tx);
@@ -488,7 +579,7 @@ fn the_mark_counts_the_files_the_writer_finished() {
     };
     // Two files finished, one row for them: the commit carries the count.
     done.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    tx.send(row("/a.jpg")).unwrap();
+    tx.send(Msg::Row(row("/a.jpg"))).unwrap();
     done.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     std::thread::sleep(Duration::from_millis(120));
     let conn = db::open(&path).expect("the database opens during the run");

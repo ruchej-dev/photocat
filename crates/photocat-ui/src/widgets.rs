@@ -587,7 +587,14 @@ pub(crate) fn dashed_add_chip(ui: &mut egui::Ui, text: &str) -> egui::Response {
 /// The progress row of a background pass: `done/total`, "Stop" next to it.
 /// Returns `true` if "Stop" was pressed.
 pub(crate) fn progress_row(ui: &mut egui::Ui, name: &str, p: &Arc<Progress>, running: bool) -> bool {
+    // A pass with phases shows the phase's own counters next to its name (M32.2):
+    // “indexing: Photos 1/2 · 1 972/1 972”; the bar keeps the run's own share of the work.
     let (d, t) = (p.done(), p.total());
+    let phase = p.phase();
+    let (pd, pt) = match &phase {
+        Some(ph) => (ph.done, ph.total),
+        None => (d, t),
+    };
     let frac = if t > 0 { d as f32 / t as f32 } else { 0.0 };
     let mut stop = false;
     ui.horizontal(|ui| {
@@ -595,10 +602,10 @@ pub(crate) fn progress_row(ui: &mut egui::Ui, name: &str, p: &Arc<Progress>, run
         ui.add(
             egui::ProgressBar::new(frac)
                 .desired_width(320.0)
-                .text(if t > 0 {
-                    format!("{name}: {d}/{t}")
-                } else {
-                    p.msg()
+                .text(match (pt > 0, &phase) {
+                    (true, Some(ph)) => format!("{name}: {} · {pd}/{pt}", ph.label),
+                    (true, None) => format!("{name}: {pd}/{pt}"),
+                    _ => p.msg(),
                 }),
         );
         if running && word_button(ui, Icon::Stop, "Stop").clicked() {

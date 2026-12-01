@@ -313,11 +313,24 @@ errors. M27.6 is closed.
 ## Indexing flow
 
 ```
-walkdir → Vec<PathBuf> → rayon(par_iter, jobs threads)
+walkdir → Vec<PathBuf> → photos, videos ──► phase 1: photos (rayon, jobs threads)
+                                            phase 2: videos (rayon, jobs threads)
    per file: metadata → [photo: one read → head → budget → sha256 + decode → dHash + preview 320 + exif]
                             [video: sha256, ffmpeg cover] → date
         → db::FileRow ──mpsc──► writer thread: one transaction per batch
+   between the phases: the writer commits what it holds and answers (`Msg::Flush`)
 ```
+
+- **Photos first, videos second (M32.2).** The walk is split into two phases by `derive::kind_of`,
+  and the second one starts only after the writer has committed the first: `run` sends `Msg::Flush`
+  and waits for the writer's answer after the commit, so the catalogue holds every photo before the
+  first video row is written — the grid is complete while 17.4 GiB of video is still ahead. Each
+  phase has its own counters (`Progress::start_phase`), so the progress line reads “Photos 1/2 ·
+  1 972/1 972” and the CLI prints the phase before its line; the report and the `runs` row carry
+  both phases with their own seconds and bytes. Measured on the corpus: at the moment the first
+  video row appears the catalogue holds **all 1 972 photos and 0 videos** (46.5 s and 47.9 s into
+  runs of 52.8 s and 54.2 s), photos 45.3–46.6 s against videos 7.3 s of the run. A `Stop` before
+  the second phase leaves the first one complete, because its rows are already committed.
 
 - **A photo is read once (M32.1).** `index::read_photo` opens the file a single time: the first
   64 KiB answer the frame's pixel size (`derive::dimensions_from_head`), so the budget of M30.2 is
@@ -1134,6 +1147,8 @@ not with a different labelled set.
 | 2026-11-30 | the corpus, 2 230 files / 21.2 GiB, a fresh cache and DB per run, release build (M31.2) | `index --jobs 16` with the row of the pass moving with every batch — done, total, bytes and seconds — two cold runs, then a `SIGKILL` 12 s in | **63.2 s** and **65.4 s** — inside the 59.6–70.2 s spread of M29.5–M31.1, so the `UPDATE` of the row (inside the transaction the batch commits anyway) costs nothing measurable; the killed run leaves `outcome interrupted`, `total 2230`, `done 371`, `bytes 3 390 260 507`, `seconds 11.0` and no `finished_at`, and the window shows it as “371/2230 · interrupted · 1859 left” |
 
 | 2026-12-01 | the corpus, 2 230 files / 21.2 GiB, a fresh DB per run over the warm preview cache, release build (M32.1) | `index --jobs 16` on the code before the change and on the one-read code, five runs each, interleaved; peak RSS polled from `VmHWM` every 50 ms | **no measurable change**: medians **52.7 s** before and **52.6 s** after (ranges 51.8–60.5 s and 51.9–53.0 s); peak RSS **1 392 728 KiB → 1 267 232 KiB**. A photo's bytes are now read once and serve the hash, the frame and the EXIF facts (three reads before), and a file larger than one worker's share keeps the streaming path and is counted in the report. The premise of the milestone — the double read is worth up to 15 % — does not hold with a warm page cache: the second read is free and 85 % of a run is decoding and re-encoding (M32.5's target). What the change buys is two `open`s and one full read per file on a cold cache, a network share (M32.3) and Windows |
+
+| 2026-12-01 | the corpus, 2 230 files / 21.2 GiB (1 972 photos, 258 videos), a fresh DB per run over the warm preview cache, release build (M32.2) | `index --jobs 16` with the pass split into a photo phase and a video phase, the writer flushing between them; a second connection reads the catalogue every 50 ms | three runs: **52.8 / 54.2 / 62.7 s** (inside the M32.1 range, so the split costs nothing); the report says **Фото: 1 972 файла (3.8 ГиБ) за 45.3–46.6 с · Видео: 258 файлов (17.4 ГиБ) за 7.3–8.5 с**; the first video row appears **46.5 s and 47.9 s** into its run, and at that moment the catalogue already holds **all 1 972 photos and no others** — the grid is complete while the videos are still ahead |
 
 Rule: numbers without a corpus and a date do not enter the table.
 

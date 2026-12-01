@@ -165,6 +165,10 @@ maintainer needs. A release takes the `[Unreleased]` section, gives it a version
 - A photo is read once during indexing: the sha256, the decoded frame and the EXIF facts come from
   the same bytes instead of three reads of the same file, and a file too large to hold keeps the
   old streaming path and is counted in the report [M32.1].
+- Indexing reads the photos first and the videos second, so the grid is complete while the videos
+  are still being read: the rows of the photo phase are committed before the video phase starts,
+  each phase has its own counters in the progress line (“Photos 1/2 · 1 972/1 972”), and the report
+  and the pass history name each phase with its own bytes and seconds [M32.2].
 
 ### Fixed
 - The built-in player opens AVI and MPEG-TS videos, draws 4:2:2 and RGB frames (MJPEG from pocket

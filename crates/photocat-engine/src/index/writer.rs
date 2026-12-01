@@ -1,7 +1,7 @@
 //! The writing thread of an index run (M29.1): rows in batches, the mark of the run and the row of
 //! the pass moving with them.
 
-use super::{Batch, HAND_OVER, Stats};
+use super::{Batch, HAND_OVER, PhaseStats, Stats};
 
 use anyhow::Result;
 use photocat_core::i18n::Lang;
@@ -14,11 +14,25 @@ use std::sync::mpsc;
 use std::time::Instant;
 
 /// The steps the writer cannot measure: the walk and the pool.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Default)]
 pub(super) struct Phases {
     pub(super) walk: f64,
     pub(super) process: f64,
     pub(super) spend: sysinfo::Spend,
+    /// What each phase of the pass did, in the order it ran (M32.2).
+    pub(super) by_phase: Vec<PhaseStats>,
+}
+
+/// What the pool sends the writer (M32.2): a row, or the end of a phase.
+///
+/// A row travels once per file and never lives in a collection, so the size difference between the
+/// two variants is not worth a box per file.
+#[allow(clippy::large_enum_variant)]
+pub(super) enum Msg {
+    Row(FileRow),
+    /// The phase is over: commit what the writer holds and answer, so the next phase starts on a
+    /// catalogue that already shows everything the previous one found.
+    Flush(mpsc::Sender<()>),
 }
 
 /// Everything the writer needs for the last commit: the counters it cannot read from the rows it
@@ -44,7 +58,7 @@ pub(super) struct WriterFinish {
 /// that was already committed — the remaining files are simply not read.
 pub(super) fn write_batches(
     db_path: &Path,
-    rx: mpsc::Receiver<FileRow>,
+    rx: mpsc::Receiver<Msg>,
     batch: Batch,
     mut mark: db::RunMark,
     run: db::runs::Run,
@@ -54,6 +68,7 @@ pub(super) fn write_batches(
     let rows = batch.rows.max(1);
     let mut total = 0usize;
     let mut in_batch = 0usize;
+    let mut flush_ack: Option<mpsc::Sender<()>> = None;
     let mut deadline = Instant::now() + batch.every;
     let mut tx = conn.transaction()?;
     loop {
@@ -61,13 +76,18 @@ pub(super) fn write_batches(
         // is busy decoding one large file.
         let wait = deadline.saturating_duration_since(Instant::now());
         match rx.recv_timeout(wait) {
-            Ok(rec) => {
+            Ok(Msg::Row(rec)) => {
                 db::insert(&tx, &rec)?;
                 in_batch += 1;
                 total += 1;
                 if in_batch < rows {
                     continue;
                 }
+            }
+            Ok(Msg::Flush(ack)) => {
+                // The end of a phase (M32.2): the rows below are committed by the path every
+                // full batch takes, and the answer comes after the commit.
+                flush_ack = Some(ack);
             }
             Err(mpsc::RecvTimeoutError::Timeout) => {
                 // The timer is the other half of the rule: a slow pass still gives the lock back.
@@ -114,6 +134,9 @@ pub(super) fn write_batches(
             finish.t0.elapsed().as_secs_f64(),
         )?;
         tx.commit()?;
+        if let Some(ack) = flush_ack.take() {
+            let _ = ack.send(());
+        }
         std::thread::sleep(HAND_OVER);
         tx = conn.transaction()?;
         in_batch = 0;
@@ -122,7 +145,7 @@ pub(super) fn write_batches(
     // The last batch and the row of the pass are one commit (M31.1): a crash before it leaves
     // the `interrupted` row written at the start, never a half-written report.
     let _ = finish.ready.recv();
-    let phases = *finish.phases.lock().unwrap();
+    let phases = finish.phases.lock().unwrap().clone();
     let skipped = finish.skipped.load(Ordering::Relaxed);
     let errors = finish.errors.load(Ordering::Relaxed);
     let bytes = finish.bytes.load(Ordering::Relaxed);
@@ -133,6 +156,7 @@ pub(super) fn write_batches(
         skipped,
         errors,
         streamed: finish.streamed.load(Ordering::Relaxed),
+        phases: phases.by_phase.clone(),
         bytes,
         seconds: finish.t0.elapsed().as_secs_f64(),
         cancelled,
@@ -147,11 +171,13 @@ pub(super) fn write_batches(
         errors: errors as i64,
         bytes,
         seconds: stats.seconds,
-        phases: vec![
-            ("walk", phases.walk),
-            ("process", phases.process),
-            ("write", write_seconds),
-        ],
+        phases: {
+            let mut steps = vec![("walk", phases.walk)];
+            steps.extend(phases.by_phase.iter().map(|p| (p.key, p.seconds)));
+            steps.push(("process", phases.process));
+            steps.push(("write", write_seconds));
+            steps
+        },
         outcome: if cancelled {
             db::runs::Outcome::Stopped
         } else {
