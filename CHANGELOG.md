@@ -28,6 +28,12 @@ maintainer needs. A release takes the `[Unreleased]` section, gives it a version
   first 0.2.0 release went out with an empty body while its changelog told the whole story; a version
   with no section fails the publish instead of shipping empty notes [M38.1].
 
+### Fixed
+
+- `packaging/version.sh release --push` pushes the branch with the tag; the tag alone left the
+  release commit on the machine that cut it — the usage and `docs/PACKAGING.md` promised both, and
+  the 0.2.0 release needed a separate `git push origin main` [M38.1].
+
 ## [0.2.0] — 2026-12-01
 
 ### Added

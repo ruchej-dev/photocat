@@ -243,25 +243,32 @@ release() {
 # ---------------------------------------------------------------- tag
 
 tag() {
-  local version
+  local version branch
   check
   git rev-parse --git-dir >/dev/null 2>&1 || die "not a git repository"
   version=$(manifest_version)
   tag_exists "v$version" && die "the tag v$version already exists"
   git diff --quiet && git diff --cached --quiet \
     || die "the working tree is not clean — commit the release before tagging it"
+  branch=$(git rev-parse --abbrev-ref HEAD)
   if ((DRY_RUN)); then
     say "  would create the annotated tag v$version"
-    ((PUSH)) && say "  would push v$version to origin"
+    ((PUSH)) && say "  would push $branch and v$version to origin"
     say "dry run: nothing tagged"
     return 0
   fi
   git tag -a "v$version" -m "photocat $version"
   say "tagged v$version"
   if ((PUSH)); then
+    # The tag carries the release commit with it, but the branch does not follow on its own: the
+    # release of 0.2.0 left `main` local, and the usage has always promised both. Branch first, the
+    # tag second, so the tag never names a commit origin does not have (M38.1).
+    if [ "$branch" != "HEAD" ]; then
+      git push origin "$branch"
+    fi
     git push origin "v$version"
   else
-    say "push it with: git push origin v$version"
+    say "push it with: git push origin $branch && git push origin v$version"
   fi
 }
 

@@ -265,6 +265,14 @@ failed with `release not found`). Deleting a tag is not something to do lightly:
 here, the tag was re-created on the commit with the fix and the fix's changelog line lives in the
 `[0.2.0]` section, so the notes of the release describe what a user actually downloads.
 
+**`--push` now pushes what it says.** `release --push` had always pushed the tag alone while its
+usage line and `docs/PACKAGING.md` promised "the branch and the tag", so the release commit of 0.2.0
+stayed on this machine until a `git push origin main` was typed by hand. `tag()` takes the branch
+name, pushes the branch first and the tag second (a tag never names a commit `origin` lacks), prints
+both in the dry run and in the "push it with" line, and refuses to push a detached head. Verified in
+a scratch repository with a bare `origin`: `release --push` took `1.2.3`-style `main` → `Release
+0.3.0`, and `git ls-remote origin` listed `refs/heads/main` and `refs/tags/v0.3.0` on the same commit.
+
 **The second run, all green.** Linux 6m53s, Windows 11m26s, macOS 8m57s, Arch Linux 7m39s, then
 "Publish the GitHub release" 13 s and "Post to the channel" 6 s. The release
 (`https://github.com/ruchej-dev/photocat/releases/tag/v0.2.0`, published 16:10 UTC) holds
@@ -310,8 +318,8 @@ as flaky, with the note that a second occurrence needs `codesign --verbose` and 
 
 **Files.** `crates/photocat/build.rs` (the `rc_path` helper and the script's icon field),
 `.github/workflows/release.yml` (the notes step, `body_path`, the `@WHATSNEW@` step),
-`packaging/telegram/whatsnew.sh` (new), `packaging/telegram/message{,.ru}.md`, `docs/PACKAGING.md`
-(§ The channel post),
+`packaging/telegram/whatsnew.sh` (new), `packaging/telegram/message{,.ru}.md`, `packaging/version.sh`
+(the branch in `tag --push`), `docs/PACKAGING.md` (§ How a release is made, § The channel post),
 `CHANGELOG.md` + `CHANGELOG.ru.md` (the fix in the `[0.2.0]` section), `Cargo.toml`, `Cargo.lock`,
 both changelog headings and the tag — the last four by `packaging/version.sh`.
 

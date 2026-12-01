@@ -71,7 +71,9 @@ updates `Cargo.lock` through `cargo update --workspace`, and refuses an older or
 a tag that already exists, and an empty `[Unreleased]` (nothing to release). `--dry-run` prints the
 steps and writes nothing; `--date YYYY-MM-DD` names the release date instead of today. `check` is
 the same comparison `check.sh` makes, and `tag` refuses a dirty tree (without `--push` it creates
-the tag and prints the command).
+the tag and prints the command). `--push` pushes the branch **and then** the tag, in that order, so
+the tag never names a commit `origin` does not have — the release commit is on `main` when the
+workflow of the tag starts (M38.1).
 
 `.github/workflows/release.yml` then runs five jobs in parallel for that tag:
 
