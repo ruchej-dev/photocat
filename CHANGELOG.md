@@ -17,6 +17,11 @@ maintainer needs. A release takes the `[Unreleased]` section, gives it a version
 
 ### Added
 
+- Versioning has its own tool with an automatic next number: `packaging/version.sh release` picks
+  minor when `[Unreleased]` has `Added` and patch otherwise, moves the number in `Cargo.toml` and
+  `Cargo.lock`, turns `[Unreleased]` into `[X.Y.Z] — DATE` in both changelogs, commits those four
+  files and makes the annotated tag; `bump [X.Y.Z|auto]`, `tag` and `check` stay separate, and
+  `check.sh` asks `check` [M38.1].
 - The version lives in `Cargo.toml` and nowhere else: `photocat --version` prints it, `--version
   --json` prints `{version, asset, date}` for a script, `doctor` adds the build date, the commit and
   the release file this system takes, and the Windows exe carries the mark and a `VERSIONINFO`

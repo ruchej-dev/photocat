@@ -4654,3 +4654,35 @@ transcode cache of the archive's videos (it would write hundreds of gigabytes).
 **Files.** `crates/photocat-player/src/player/{demux,decode,present,mod}.rs`,
 `crates/photocat-player/Cargo.toml`, `Cargo.toml`, `crates/photocat-ui/src/screens/{viewer_media,viewer}.rs`,
 `crates/photocat-cli/src/doctor.rs`, `docs/ARCHITECTURE.md`, `docs/DECISIONS.md`, `plan/STATUS.md`.
+
+---
+
+## M38 — versioning has a tool (done 2026-12-02)
+
+**Goal.** Opening a release is one command that cannot disagree with itself: the number moves in
+`Cargo.toml` and `Cargo.lock`, both changelogs take the version and a new empty `[Unreleased]`, and
+the tag is made only when everything says the same.
+
+**Acceptance criteria.**
+1. `packaging/version.sh check` prints the manifest, both changelog headings and (when CI names one,
+   or `HEAD` carries one) the tag, and exits 1 on a disagreement; `check.sh` §8 calls it instead of
+   keeping a second copy of the comparison.
+2. `packaging/version.sh bump [X.Y.Z|auto]` refuses a malformed, unchanged or older number, an
+   existing tag and an empty `[Unreleased]`; `auto` takes minor when `[Unreleased]` has `Added` and
+   patch otherwise (a major bump is always typed); it sets the workspace version, runs
+   `cargo update --workspace --offline`, and rotates both changelogs to `## [X.Y.Z] — DATE` with an
+   empty `[Unreleased]` above.
+3. `release [X.Y.Z|auto]` does the bump, commits exactly `Cargo.toml`, `Cargo.lock` and the two
+   changelogs and makes the tag; `--dry-run` prints every step and writes nothing; `--date
+   YYYY-MM-DD` names the date; `tag` refuses a dirty tree and `--push` pushes.
+4. `docs/PACKAGING.md` and `AGENTS.md` §6 name the tool as the way a release opens.
+5. Measured: `check` 17–25 ms, a bump dry run 32 ms; in a scratch git repository
+   `release` took `1.2.3 → 1.2.4` from a `### Fixed` section, committed `Release 1.2.4`, tagged
+   `v1.2.4` and passed `check`; a real bump on the repository changed exactly `Cargo.toml`,
+   `Cargo.lock` and the two changelogs and was restored with `git checkout`.
+
+**Not doing.** A pre-release number (`X.Y.Z-rc.1`) until the headings and `check.sh` accept one;
+generating release notes from `git log`; a bump that commits or pushes by itself.
+
+**Files.** `packaging/version.sh` (new), `.pi/skills/enforce-architecture/scripts/check.sh`,
+`docs/PACKAGING.md`, `AGENTS.md`, `CHANGELOG.md`, `CHANGELOG.ru.md`, `plan/STATUS.md`.

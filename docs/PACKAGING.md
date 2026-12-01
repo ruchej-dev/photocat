@@ -54,10 +54,26 @@ them out.
 
 ## How a release is made
 
-    git tag v0.1.0
-    git push origin v0.1.0
+A release opens with one command (`packaging/version.sh`, M38.1):
 
-`.github/workflows/release.yml` then runs five jobs in parallel:
+    packaging/version.sh check                 # does everything say the same number?
+    packaging/version.sh release --push        # bump, commit "Release X.Y.Z", tag, push
+
+`release` without a number picks the next version from the `[Unreleased]` section: `### Added`
+means a minor release, anything else a patch (a major bump is always typed by hand:
+`release 1.0.0`). It bumps `Cargo.toml` + `Cargo.lock`, turns `## [Unreleased]` in both changelogs
+into `## [X.Y.Z] — DATE` with a new empty `[Unreleased]` above it, commits exactly those four files
+and makes the annotated tag. The separate steps stay available as `bump [X.Y.Z|auto]`, `git commit`
+and `tag`.
+
+The bump moves the workspace `version` in `Cargo.toml` (the one source of the number, ADR 0068),
+updates `Cargo.lock` through `cargo update --workspace`, and refuses an older or unchanged number,
+a tag that already exists, and an empty `[Unreleased]` (nothing to release). `--dry-run` prints the
+steps and writes nothing; `--date YYYY-MM-DD` names the release date instead of today. `check` is
+the same comparison `check.sh` makes, and `tag` refuses a dirty tree (without `--push` it creates
+the tag and prints the command).
+
+`.github/workflows/release.yml` then runs five jobs in parallel for that tag:
 
 1. **Linux** — in an `ubuntu:24.04` container: `packaging/linux/install-deps.sh` installs the
    development packages and builds libjpeg-turbo 3.2.1 statically, then a release build, `strip`,

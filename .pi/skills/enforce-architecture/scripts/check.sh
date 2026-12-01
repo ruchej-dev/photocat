@@ -268,23 +268,14 @@ fi
 # ADR 0068: `Cargo.toml` is the one source of the release number. `--version` reads it at compile
 # time, every packaging recipe fills `@VERSION@` from it, and a release tag has to agree with it.
 echo "8. one version, in one place"
-cargo_version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
-changelog_version=$(grep -oE '^## \[[0-9]+\.[0-9]+\.[0-9]+\]' CHANGELOG.md | head -1 | tr -d '#[] ')
-ru_version=$(grep -oE '^## \[[0-9]+\.[0-9]+\.[0-9]+\]' CHANGELOG.ru.md | head -1 | tr -d '#[] ')
-if [[ -z $cargo_version ]]; then
-  err "Cargo.toml has no version"
-elif [[ $changelog_version != "$cargo_version" ]]; then
-  err "Cargo.toml says $cargo_version, the newest CHANGELOG.md heading is '${changelog_version:-none}'"
-elif [[ $ru_version != "$cargo_version" ]]; then
-  err "Cargo.toml says $cargo_version, the newest CHANGELOG.ru.md heading is '${ru_version:-none}'"
-else
+# M38.1: the comparison and the bump live in one tool, so a release and this check cannot disagree
+# about what "one version" means. The tool also compares `GITHUB_REF` when CI names a tag.
+if version_report=$(bash packaging/version.sh check 2>&1); then
   pass
-  note "ok" "Cargo.toml, CHANGELOG.md and CHANGELOG.ru.md say $cargo_version"
-fi
-if [[ -n ${GITHUB_REF:-} && $GITHUB_REF == refs/tags/v* && ${GITHUB_REF#refs/tags/v} != "$cargo_version" ]]; then
-  err "the tag ${GITHUB_REF#refs/tags/} disagrees with Cargo.toml ($cargo_version)"
+  note "ok" "$(printf '%s\n' "$version_report" | tail -1 | sed 's/^ok: //')"
 else
-  pass
+  err "the version is not one:"
+  printf '%s\n' "$version_report" | sed 's/^/      /'
 fi
 # A packaging file holds `@VERSION@`, never a number of its own (the PKGBUILD is generated from the
 # tag by `release-pkgbuild.sh`, so its committed `pkgver` is the one literal that stays).

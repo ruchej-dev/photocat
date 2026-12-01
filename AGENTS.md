@@ -203,8 +203,10 @@ bash packaging/linux/build-in-docker.sh                  # the Linux release: di
   (`Added` / `Changed` / `Deprecated` / `Removed` / `Fixed` / `Security`), SemVer versions; the line
   says *what* changed, `plan/STATUS.md` keeps *how* and the numbers. A release takes the
   `[Unreleased]` section, gives it a version and a date, bumps `version` in `Cargo.toml` and starts a
-  new empty section. A changelog that lies is a defect: an entry without the milestone that has it, or
-  a merged change with no entry, is fixed in the next commit.
+  new empty section — `packaging/version.sh release` does the bump, the commit and the tag in one
+  command (`bump auto` picks minor for `Added`, patch otherwise; `check` proves the numbers agree;
+  see `docs/PACKAGING.md`). A changelog that lies is a defect: an entry without the
+  milestone that has it, or a merged change with no entry, is fixed in the next commit.
 - Documents that describe behaviour (`docs/`, `plan/`) are updated first, then the code — in the same
   commit.
 - **Documentation and commit messages are English, and there is no second variant.** `AGENTS.md`,

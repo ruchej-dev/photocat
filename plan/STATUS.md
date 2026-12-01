@@ -3,7 +3,19 @@
 > From M21 on this file is written in English; the older entries were translated from the Russian
 > original in M21.8 and the numbers were kept. See `plan/I18N.md`.
 
-STATE: done:M35.2 (one “Check the model” in Settings → AI model verifies every downloaded weight set —
+STATE: done:M38.1 (versioning has a tool: `packaging/version.sh check|bump|release|tag` — the next
+number is automatic: `bump` without one (or `auto`) takes minor when `[Unreleased]` has `Added` and
+patch otherwise, a major bump is typed by hand; `bump` moves the workspace number in `Cargo.toml`,
+brings the eight workspace crates in `Cargo.lock` along with `cargo update --workspace --offline`,
+turns `## [Unreleased]` into `## [X.Y.Z] — DATE` in both changelogs and leaves a new empty section
+above it; `release` is bump + a commit of exactly those four files + the tag (one command), it
+refuses a malformed, unchanged or older number, an existing `vX.Y.Z`, an empty `[Unreleased]` and,
+before the tag, a dirty tree; `check` prints the manifest, both headings and the tag (`GITHUB_REF`
+or `HEAD`) and exits 1 on a disagreement, and `check.sh` §8 now calls it instead of keeping a second
+copy of the comparison; `--dry-run` writes nothing, `--date` names the date, `--push` pushes, a
+check costs 17–25 ms and a bump dry run 32 ms; in a scratch git repository `release` took 1.2.3 →
+1.2.4 from `### Fixed`, committed `Release 1.2.4`, tagged `v1.2.4` and passed `check`, and a real
+bump on the repository touched exactly `Cargo.toml`, `Cargo.lock` and the two changelogs) → done:M35.2 (one “Check the model” in Settings → AI model verifies every downloaded weight set —
 the active CLIP tower and buffalo_l — in one background thread: the new `photocat-ml/src/check.rs`
 (`check::check_all`) hashes 399 936 000 B and answers one line per model with its size and verdict,
 the button spins with `WordButton::pending`, the worst frame during the hashing is 5.61–7.36 ms
