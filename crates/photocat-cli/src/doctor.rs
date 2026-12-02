@@ -6,7 +6,7 @@ use photocat_core::derive;
 use photocat_engine::index;
 use photocat_ml::embed;
 use photocat_ml::faces;
-use photocat_core::flags::flag_str;
+use photocat_core::flags::{flag_str, has_flag};
 use photocat_core::sysinfo;
 use photocat_core::tools;
 use anyhow::Result;
@@ -65,25 +65,7 @@ pub fn run(args: &[String]) -> Result<()> {
         )
     );
 
-    // The medium of each folder, as the last pass measured it (M32.3, ADR 0062): the number the
-    // readers follow. `doctor` prints what is stored instead of reading 16 MiB of every folder.
-    for root in &settings.roots {
-        if let Some(reading) = db::media_reading(&conn, root) {
-            let readers =
-                photocat_core::media::Medium::of(reading.bps()).readers(budget.threads());
-            println!(
-                "{}",
-                i18n::fill(
-                    lang,
-                    "{}: {}",
-                    &[
-                        root.clone(),
-                        index::media_sentence(lang, &reading, readers),
-                    ]
-                )
-            );
-        }
-    }
+    mediums(&conn, &settings, &budget, has_flag(args, "--probe"), lang);
 
     programs(lang, &settings);
 
@@ -211,6 +193,52 @@ pub fn run(args: &[String]) -> Result<()> {
         )
     );
     Ok(())
+}
+
+/// The medium of each folder, as the last pass measured it (M32.3, ADR 0062): the number the readers
+/// follow. `doctor` prints what is stored instead of reading 16 MiB of every folder — unless
+/// `--probe` asks for a measurement now (M40.1: the number a slow run has to be judged by is the
+/// scattered one, and only a fresh read knows it).
+fn mediums(
+    conn: &rusqlite::Connection,
+    settings: &db::Settings,
+    budget: &sysinfo::Budget,
+    probe_now: bool,
+    lang: i18n::Lang,
+) {
+    for root in &settings.roots {
+        if probe_now {
+            let dir = PathBuf::from(root);
+            let stream = photocat_core::media::probe(&dir);
+            let scattered = photocat_core::media::probe_random(&dir);
+            println!(
+                "{}",
+                i18n::fill(
+                    lang,
+                    "{}: now {}",
+                    &[
+                        root.clone(),
+                        index::probe_sentence(lang, stream.as_ref(), scattered.as_ref()),
+                    ]
+                )
+            );
+            continue;
+        }
+        if let Some(reading) = db::media_reading(conn, root) {
+            let readers = photocat_core::media::Medium::of(reading.bps()).readers(budget.threads());
+            println!(
+                "{}",
+                i18n::fill(
+                    lang,
+                    "{}: {}",
+                    &[
+                        root.clone(),
+                        index::media_sentence(lang, &reading, readers),
+                    ]
+                )
+            );
+        }
+    }
 }
 
 /// The file a release of this build takes, as the update check names it (M34.2): the same list the

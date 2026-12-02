@@ -348,6 +348,7 @@ impl App {
                 streamed: 0,
                 rehashed: false,
                 medium: None,
+                diag: None,
                 phases: Vec::new(),
                 bytes,
                 seconds: t0.elapsed().as_secs_f64(),

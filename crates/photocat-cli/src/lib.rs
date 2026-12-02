@@ -105,6 +105,7 @@ mod cli_i18n_tests {
             streamed: 0,
             rehashed: false,
             medium: None,
+            diag: None,
             phases: Vec::new(),
             bytes: 2048,
             seconds: 1.5,

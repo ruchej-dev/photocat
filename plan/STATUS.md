@@ -179,7 +179,16 @@ the walk and the batch size on a slow medium — dropped at the owner's decision
 no HDD numbers to plan or judge it with, and an unmeasured tuning is a guess; the readers already
 follow the measured medium) → closed:M33.3 (the separate memory-mapped vector file was the
 conditional half of M33 and M33.2 was enough: f16 and the page packing took the store −47.4 % with
-the gate unchanged, and a second store would add a file to keep in step with the rows)
+the gate unchanged, and a second store would add a file to keep in step with the rows) → done:M40.1 (the owner's 2026-12-02 report of a pass that took five hours on the Mint machine —
+17 986 files, 283.2 GiB, 15989.1 s, videos 14301.8 s of it, 7.1 s a video, and 3 readers of 12 —
+turned into a diagnosis instead of a guess: `index --diag` prints and keeps the machine, the readers
+against the budget and who chose them, the medium streamed and scattered (the new
+`media::probe_random`), the seconds in `ffprobe`, in the cover frame and in reading the cover back,
+the cost per container, the ten slowest files and the failures with their text (they used to be lost
+with stderr); `index --readers N` / `PHOTOCAT_READERS` forces the readers for an A/B, and
+`doctor --probe` measures every folder now. Measured on the corpus, warm page cache: 12 readers
+24.0 s against 3 readers 39.6 s, photos 2.1× better, videos 1.46×, the video phase using 9.2 of 16
+cores against 2.25; the ordinary report line is unchanged — the block is opt-in)
 
 **M35.2 (done) — one press verifies every weight set, off the frame.** Settings → AI model had a
 “Check the model” that hashed the 217.5 MiB CLIP tower **inside the frame** (137–141 ms over
@@ -239,6 +248,58 @@ man page of ADR 0053, still missing from the package.
 
 ## Where we are
 
+**M40.1 (done 2026-12-02) — a slow index run says why.** The owner sent the pass of his Mint machine
+from `runs`: 17 986 files, 283.2 GiB, **15989.1 s** (4:26:29), “Photos: 15976 files (48.8 GiB) in
+1677.5 s · Videos: 2010 files (234.5 GiB) in 14301.8 s · the medium reads 100.9 MiB/s · 3 threads”
+and 6 errors. The arithmetic alone says three things: **89 % of the run is the video phase**; the
+283.2 GiB at the measured 100.9 MiB/s would be 48 minutes, so the pass was not bound by the medium;
+and “3 threads” is `Medium::readers(budget)` — a quarter of a budget of 12, i.e. a machine with 15+
+cores working with 3. What it could not say is *why* a video cost 7.1 s, and that is the question
+this milestone answers.
+
+**What `--diag` prints and keeps.** The report line of M32.2 is unchanged and still one line; with
+`--diag` a block follows it — `index::diag`, one clock read a file, `None` inside without the flag:
+the OS, the cores, the RAM, the `ffmpeg` version; `readers: 3 of 12 · the medium gives 3` or
+`forced, the medium would give 12`; `the medium: 821.2 MiB/s streaming · 504.6 MiB/s scattered`
+(the new `core::media::probe_random` — a 64 KiB chunk from the middle of up to twelve files, reads
+only, ≤ 4 MiB and ≤ 2 s); the folder, the preview profile, the hash algorithm against the stored
+one; `ffprobe` / cover / cover-read-back seconds, covers written, reused and restarted; a line per
+container with its files and seconds; the ten slowest files; the failures with their text. The
+block is stored in the run row's `detail`, so the Reports screen, its text copy and its CSV carry it
+without a schema change. `index --readers N` and `PHOTOCAT_READERS` override the readers the medium
+chose — the lever without which a machine nobody sits at cannot be A/B-ed.
+
+**The failures stop being lost.** The soft error of a file (a video without a cover, an image that
+does not decode) was printed to stderr from inside `photo::process` and nowhere else; `process` now
+answers the text, the worker prints it once, counts it and keeps it (the first 20), so the six files
+of that run would be named after it.
+
+**Measured on the corpus (warm page cache, this 16-core machine, release), fresh cache and DB each.**
+12 readers: **24.0 s** — photos 7.1 s, videos 16.6 s; 3 readers: **39.6 s** — photos 15.0 s, videos
+24.2 s. The video split at 12 readers: `ffprobe` 46.4 s, the cover `ffmpeg` 105.6 s, reading the
+cover back 0.6 s — 9.2 of 16 cores busy in that phase, against 2.25 at 3 readers. Cold cache, 12
+readers: 32.1 s, 1.13 s a video. The second machine's 7.1 s a video is therefore **not** explained
+by the readers alone — the block exists to say what it is, and the next pass there names it.
+
+**Files.** `crates/photocat-engine/src/index/{diag.rs,report.rs}` (new), `index/{mod,photo,writer,tests}.rs`,
+`crates/photocat-core/src/{media,derive/video,derive/tests}.rs`,
+`crates/photocat-cli/src/{index,doctor,lib}.rs`, `crates/photocat-core/src/i18n/terms/reports.rs`,
+`crates/photocat-ui/src/actions/passes.rs`, `crates/photocat-ui/src/tests/shell.rs`,
+`crates/photocat-core/src/i18n/tests.rs` (the new module in the source scan),
+`docs/ARCHITECTURE.md` (§Indexing flow, §Measurements), `plan/BACKLOG.md` §M40, both changelogs.
+
+**Checks.** `cargo test --workspace` **506 passed, 0 failed, 29 ignored**; `cargo clippy --all-targets`
+clean; `cargo test --test source_language` 3; `bash .pi/skills/enforce-architecture/scripts/check.sh`
+**51 checks, 0 violations** (the module budget forced `index/report.rs` out of `index/mod.rs` and
+the medium loop out of `doctor::run`); `rust-analyzer diagnostics .` 0 errors. `photocat index --diag`
+was run end to end on the corpus in both languages.
+
+**Left.** The numbers from the Mint machine: `photocat doctor --probe`, then
+`photocat index --diag --readers 12 --db /tmp/probe.db` on a copy of 20 videos. The readers heuristic
+(ADR 0062 — one streamed sample for a decode-bound pass) is **not** changed on a guess: the scattered
+number it now prints is the evidence a change would need.
+
+## Where we are
 **0.2.0 (released 2026-12-01) — the version is up and the release is out.** The owner asked for the
 release after M39.2 went to `main`; `packaging/version.sh release --push` did the whole step: `auto`
 took **minor** because `[Unreleased]` had `Added`, so 0.1.0 → 0.2.0 in `Cargo.toml` and in the eight

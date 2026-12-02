@@ -4768,3 +4768,52 @@ full-screen window with its own video output (the player draws into the same win
 `crates/photocat-ui/src/{model.rs,frame.rs}`,
 `crates/photocat-core/src/i18n/terms/inspector.rs`, `crates/photocat-ui/src/tests/{viewer.rs,mod.rs}`,
 `docs/UI.md`, both changelogs.
+
+---
+
+## M40 — a slow run says why (planned and done 2026-12-02; M40.1 done)
+
+**Goal.** An index pass that took five hours on one machine answers three questions by itself: how
+many readers it really had against the budget, how the medium answers scattered reads next to
+streamed ones, and where the video time went — the probe, the cover frame, or reading the cover back.
+
+**Source.** The owner, 2026-12-02, with the pass of the second machine in hand: 17 986 files,
+283.2 GiB, **15989.1 s** (4:26:29), photos 1677.5 s and videos **14301.8 s (89 %)**, 7.1 s a video
+and 0.105 s a photo, the medium measured at 100.9 MiB/s and **3 readers of 12**. The report line of
+M32.2 says where the time went; nothing said why, and the run was already over.
+
+**M40.1 — the diagnostics of a pass: readers, medium, video steps, slowest files. ✅ (done 2026-12-02)**
+**Acceptance criteria.**
+1. ✅ `index --diag` ends the report with a block: the machine (OS, cores, RAM), the readers against
+   the budget and who chose them, the medium streamed and scattered, the folder, the profile, the
+   hash algorithm against the one stored, the `ffmpeg` version, the seconds in `ffprobe`, in the
+   cover frame and in reading the cover back, the files per container with their cost, the ten
+   slowest files and the failures with their text.
+2. ✅ `index --readers N` (and `PHOTOCAT_READERS`) overrides the number the medium gives, and the
+   block says the number was forced — the A/B a machine nobody sits at needs.
+3. ✅ The block is opt-in and costs one clock read a file; the ordinary report line is unchanged and
+   a run without `--diag` keeps one line. The block is kept in the run row's `detail`, so the
+   Reports screen and the text/CSV copy carry it.
+4. ✅ `media::probe_random` — the second number: a chunk from the middle of up to twelve files, reads
+   only, ≤ 4 MiB and ≤ 2 s. `doctor --probe` measures both numbers for every folder now instead of
+   printing the stored one.
+5. ✅ The failures of a pass are no longer only on stderr: the soft error of `photo::process` is
+   answered as text, counted and kept (the first 20), so the six files of a run are named after it.
+6. ✅ `parse_probe` names the container (`mov/mp4`, `mpegts`, `avi`, …) for the per-container table.
+7. ✅ Measured on the corpus and recorded in `docs/ARCHITECTURE.md` § Measurements.
+**Done.** `index/diag.rs` (new: `Facts`, `Diag`, the block, its bounds), `index/report.rs` (new:
+`PhaseStats`, `Stats`, the report line and the medium sentences, split out when `index/mod.rs` went
+over the module budget), `index/{mod,photo,writer}.rs` (the options, the readers override, the clock
+around a file, the failure text, `Phases::diag`), `core/media.rs` (`probe_random`), `core/derive/
+video.rs` (the container and the seconds of every step), `cli/{index,doctor}.rs`, the i18n table.
+Tests: the block names the readers and the container, a clean pass has no failure lines, the block is
+bounded, the readers are forced and named, `probe_random` reads the middle and writes nothing, the
+container is named once.
+**Files.** `crates/photocat-engine/src/index/{diag,report,mod,photo,writer,tests}.rs`,
+`crates/photocat-core/src/{media,derive/video,derive/tests}.rs`, `crates/photocat-cli/src/{index,doctor}.rs`,
+`crates/photocat-core/src/i18n/terms/reports.rs`, `crates/photocat-cli/src/lib.rs`,
+`crates/photocat-ui/src/{actions/passes,tests/shell}.rs`, `docs/ARCHITECTURE.md`.
+
+**Not doing.** A per-file timing log written to disk (bounded lists only: ten slowest, twenty
+failures); telemetry; a second reader decision per phase; changing the readers heuristic before the
+numbers from the slow machine arrive.

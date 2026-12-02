@@ -63,6 +63,10 @@ fn the_counter_puts_the_right_number_in_both_languages() {
     assert_eq!(count(Lang::Ru, 21, "file"), "21 файл");
     assert_eq!(count(Lang::En, 1, "file"), "1 file");
     assert_eq!(count(Lang::En, 3, "file"), "3 files");
+    // The machine's logical processors have a name of their own (M40.1).
+    assert_eq!(count(Lang::Ru, 16, "core"), "16 ядер");
+    assert_eq!(count(Lang::Ru, 2, "core"), "2 ядра");
+    assert_eq!(count(Lang::En, 16, "core"), "16 cores");
     // Two nouns share the English word and differ in Russian.
     assert_eq!(count(Lang::Ru, 3, "shot"), "3 снимка");
     assert_eq!(count(Lang::En, 3, "shot"), "3 photos");
@@ -247,6 +251,7 @@ fn every_report_string_is_in_the_table() {
         ("index/mod.rs", include_str!("../../../photocat-engine/src/index/mod.rs")),
         ("media.rs", include_str!("../../../photocat-core/src/media.rs")),
         ("index/photo.rs", include_str!("../../../photocat-engine/src/index/photo.rs")),
+        ("index/diag.rs", include_str!("../../../photocat-engine/src/index/diag.rs")),
         ("index/writer.rs", include_str!("../../../photocat-engine/src/index/writer.rs")),
         ("dupes.rs", include_str!("../../../photocat-engine/src/dupes.rs")),
         ("organize/mod.rs", include_str!("../../../photocat-engine/src/organize/mod.rs")),

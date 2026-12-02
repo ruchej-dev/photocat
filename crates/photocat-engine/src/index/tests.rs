@@ -77,7 +77,7 @@ fn a_preview_that_is_not_written_is_not_registered() {
     // A file where the cache folder should be: `create_dir_all` refuses, so nothing is written.
     let blocker = dir.join("not-a-folder");
     std::fs::write(&blocker, b"x").expect("a file in the way");
-    let (row, _, soft) = process(
+    let (row, _, soft, _) = process(
         &img,
         &blocker.join("thumbs"),
         photocat_core::derive::Profile::default(),
@@ -90,7 +90,7 @@ fn a_preview_that_is_not_written_is_not_registered() {
         row.thumb.is_none(),
         "a preview that was not put into place is not registered"
     );
-    assert!(soft, "the failure is counted as a soft error");
+    assert!(soft.is_some(), "the failure is counted as a soft error, with its text");
 }
 
 /// A budget of the given memory and threads: the tests that need a small share of one worker.
@@ -171,7 +171,7 @@ fn a_photo_is_read_once() {
         .recv_timeout(Duration::from_secs(20))
         .expect("the photo is opened once: a second open waits for a writer that never comes")
         .expect("the bytes are a photo")
-        .0;
+        .row;
     feeder.join().expect("the writer finished");
     work.join().expect("the worker finished");
     assert_eq!(row.sha256, sha, "the hash comes from the bytes that were read");
@@ -187,7 +187,7 @@ fn the_bytes_and_the_file_give_the_same_row() {
     let (img, bytes) = fixture("same");
     let thumbs = img.parent().expect("the fixture's folder").join("thumbs");
     let tools = photocat_core::tools::Tools::default();
-    let (from_bytes, _, _) = process(
+    let (from_bytes, _, _, _) = process(
         &img,
         &thumbs,
         photocat_core::derive::Profile::default(),
@@ -196,7 +196,7 @@ fn the_bytes_and_the_file_give_the_same_row() {
         Some(&bytes),
     )
         .expect("the bytes are indexed");
-    let (from_file, _, _) = process(
+    let (from_file, _, _, _) = process(
         &img,
         &thumbs,
         photocat_core::derive::Profile::default(),
@@ -221,7 +221,7 @@ fn a_photo_over_one_workers_share_is_read_twice() {
     let thumbs = img.parent().expect("the fixture's folder").join("thumbs");
     let tiny = budget(1, 1);
     assert!(bytes.len() as u64 > tiny.mem_limit(), "the fixture is larger than the share");
-    let (row, _, soft, read_twice) = index_one(
+    let item = index_one(
         &img,
         bytes.len() as i64,
         "image",
@@ -232,8 +232,13 @@ fn a_photo_over_one_workers_share_is_read_twice() {
         Lang::En,
     )
     .expect("the file is indexed");
-    assert!(read_twice, "a file above the share is read the streaming way");
-    assert!(!soft, "the file indexes cleanly either way");
+    assert!(
+        item.read_twice,
+        "a file above the share is read the streaming way"
+    );
+    assert!(item.soft.is_none(), "the file indexes cleanly either way");
+    assert!(item.video.is_none(), "a photo has no video steps");
+    let row = item.row;
     assert_eq!(row.sha256, photocat_core::derive::sha256_bytes(&bytes));
     assert_eq!((row.width, row.height), (30, 20));
 }
@@ -328,6 +333,67 @@ fn the_phases_are_photos_then_videos() {
     let report = stats.to_string();
     assert!(report.contains("Photos: 3 files"), "{report}");
     assert!(report.contains("Videos: 1 file"), "{report}");
+}
+
+/// M40.1: the pass takes the readers it is given, runs them, and says in the diagnostics that the
+/// number was forced — the one thing that makes “3 of 12” measurable on a machine nobody sits at.
+#[test]
+fn the_readers_can_be_forced_and_the_diagnostics_say_so() {
+    let dir = std::env::temp_dir().join(format!("photocat-index-readers-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("a temp folder");
+    for i in 0..2u8 {
+        let img = dir.join(format!("photo{i}.png"));
+        if !img.exists() {
+            image::RgbImage::from_pixel(30, 20, image::Rgb([i, 3, 9]))
+                .save(&img)
+                .expect("the fixture");
+        }
+    }
+    let db_path = temp_db("readers");
+    let thumbs = dir.join("thumbs");
+    let stats = super::run_with_opts(
+        &dir,
+        2,
+        &db_path,
+        &thumbs,
+        photocat_core::derive::Profile::default(),
+        &photocat_core::tools::Tools::default(),
+        Lang::En,
+        None,
+        super::Options {
+            readers: Some(7),
+            diagnose: true,
+        },
+    )
+    .expect("the folder is indexed");
+    let block = stats.diag.clone().expect("the pass was asked to diagnose itself");
+    assert!(block.contains("readers: 7 of"), "{block}");
+    assert!(block.contains("forced"), "{block}");
+    assert!(block.contains("timed 2 files"), "{block}");
+    assert!(block.contains("scattered"), "the second medium number: {block}");
+    // The line stays one line and the block follows it: a script that reads the report keeps
+    // reading one sentence.
+    let report = stats.to_string();
+    assert!(report.lines().count() > 1, "{report}");
+    assert!(
+        report.lines().next().is_some_and(|l| l.starts_with("indexed 2/2")),
+        "{report}"
+    );
+
+    // A pass that was not asked for the diagnostics keeps its one line.
+    let quiet = super::run_with(
+        &dir,
+        2,
+        &db_path,
+        &thumbs,
+        photocat_core::derive::Profile::default(),
+        &photocat_core::tools::Tools::default(),
+        Lang::En,
+        None,
+    )
+    .expect("the folder is indexed again");
+    assert!(quiet.diag.is_none(), "the block is opt-in");
+    assert_eq!(quiet.to_string().lines().count(), 1);
 }
 
 /// M32.5: a catalogue whose hashes came from another algorithm is read again once — two hash

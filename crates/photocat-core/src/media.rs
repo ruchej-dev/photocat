@@ -8,8 +8,13 @@
 //!
 //! The probe only reads (the archive invariant of AGENTS.md §1) and never takes more than
 //! [`SAMPLE_BYTES`] or [`LIMIT`], so a dead share costs a pass two seconds, not a minute.
+//!
+//! Since M40.1 there are two readings: [`probe`] streams a sample of one file, [`probe_random`]
+//! reads a chunk from the middle of several. The first is the number a copy of the archive gives,
+//! the second is the number a pass lives with — a photo or a video is opened and seeked, and a
+//! disk that streams at 100 MiB/s can answer a scattered read ten times slower.
 
-use std::io::Read;
+use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -24,6 +29,15 @@ pub const LIMIT: Duration = Duration::from_secs(2);
 /// How many files a probe reads before it gives up on finding the sample: a folder of one big video
 /// and a folder of a thousand photos must both answer.
 const FILES: usize = 8;
+
+/// The bytes a scattered probe reads from one file (M40.1): one real request of the medium, small
+/// enough that a slow disk answers at once.
+pub const RANDOM_CHUNK: u64 = 64 << 10;
+
+/// The bytes a scattered probe reads in total, and the files it opens at most: a dozen scattered
+/// reads are enough to tell a page cache from a spinning disk, and the cost stays under a second.
+pub const RANDOM_BYTES: u64 = 4 << 20;
+const RANDOM_FILES: usize = 12;
 
 /// What one probe measured.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -110,6 +124,44 @@ pub fn probe(dir: &Path) -> Option<Reading> {
     (bytes > 0).then_some(Reading { bytes, seconds })
 }
 
+/// Read a chunk from the middle of several files: how the medium answers when the reads are
+/// scattered (M40.1).
+///
+/// The number [`probe`] gives answers “how fast does this folder stream”, which is the right
+/// question for a copy and the wrong one for an index run: every photo and every video is a fresh
+/// open, and on a spinning disk, a fragmented volume or a share with a round trip the answer is a
+/// different number by an order of magnitude. This probe asks that second question, with the same
+/// bounds as the first — reads only, no write, no temporary file, and never more than
+/// [`RANDOM_BYTES`] or [`LIMIT`].
+///
+/// A chunk is taken from the middle of a file rather than from its head: the head of a large video
+/// is exactly what the page cache already holds after the first probe.
+pub fn probe_random(dir: &Path) -> Option<Reading> {
+    let started = Instant::now();
+    let mut bytes = 0u64;
+    let mut buf = vec![0u8; RANDOM_CHUNK as usize];
+    let mut files = 0usize;
+    for path in files_of(dir, 0, &mut Vec::new()) {
+        if files >= RANDOM_FILES || bytes >= RANDOM_BYTES || started.elapsed() >= LIMIT {
+            break;
+        }
+        let Ok(mut f) = std::fs::File::open(&path) else {
+            continue;
+        };
+        files += 1;
+        // The middle of the file: a chunk below the end is a read the medium cannot answer from
+        // the head it has already cached.
+        let len = f.metadata().map(|m| m.len()).unwrap_or(0);
+        let _ = f.seek(SeekFrom::Start(len / 2));
+        match f.read(&mut buf) {
+            Ok(0) | Err(_) => continue,
+            Ok(n) => bytes += n as u64,
+        }
+    }
+    let seconds = started.elapsed().as_secs_f64();
+    (bytes > 0).then_some(Reading { bytes, seconds })
+}
+
 /// The files of a folder, depth first and no further than [`DEPTH`] levels: a bounded walk for the
 /// probe, so a folder of a thousand sub-folders is not a walk of its own. `None` entries (a folder
 /// that cannot be read) are skipped.
@@ -175,6 +227,28 @@ mod tests {
         assert_eq!(before, after, "the probe does not touch the file it reads");
         assert!(
             probe(&std::env::temp_dir().join("photocat-media-does-not-exist")).is_none(),
+            "a folder that is not there has no reading"
+        );
+    }
+
+    /// M40.1: the scattered probe reads the middle of a few files and keeps nothing. Six files of
+    /// 4 MiB answer with six chunks, and none of them is opened for writing.
+    #[test]
+    fn a_random_probe_reads_the_middle_and_writes_nothing() {
+        let dir = std::env::temp_dir().join(format!("photocat-media-random-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("a temp folder");
+        for i in 0..6 {
+            let file = dir.join(format!("chunk-{i}.bin"));
+            if !file.exists() {
+                std::fs::write(&file, vec![i as u8; 4 << 20]).expect("the fixture");
+            }
+        }
+        let reading = probe_random(&dir).expect("the folder reads");
+        assert_eq!(reading.bytes, 6 * RANDOM_CHUNK, "one chunk a file, no more");
+        assert!(reading.bps() > 0.0);
+        assert!(reading.seconds <= LIMIT.as_secs_f64() + 0.5);
+        assert!(
+            probe_random(&std::env::temp_dir().join("photocat-media-random-absent")).is_none(),
             "a folder that is not there has no reading"
         );
     }
