@@ -15,6 +15,8 @@ maintainer needs. A release takes the `[Unreleased]` section, gives it a version
 
 ## [Unreleased]
 
+## [0.3.0] — 2026-12-03
+
 ### Added
 
 - `man photocat` is installed with the `.deb` and the Arch package, and the portable Linux and
