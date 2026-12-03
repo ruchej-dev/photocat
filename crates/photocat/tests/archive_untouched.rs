@@ -243,8 +243,9 @@ fn assert_untouched(before: &[Entry], archive: &Path, after_what: &str) {
     );
 }
 
-/// A pass that needs weights refuses by naming the folder it looked in; anything else is a defect
-/// this test has no business swallowing.
+/// A pass that needs weights or an external program refuses by naming what is missing; anything
+/// else is a defect this test has no business swallowing. `tesseract` is optional (AGENTS.md §8):
+/// a machine without it is a legitimate refusal, not a broken pass.
 fn assert_ran_or_refused(args: &[&str], out: &Output) {
     if out.status.success() {
         return;
@@ -252,8 +253,8 @@ fn assert_ran_or_refused(args: &[&str], out: &Output) {
     let err = String::from_utf8_lossy(&out.stderr);
     assert!(!err.contains("panicked"), "{args:?} panicked: {err}");
     assert!(
-        err.contains("models"),
-        "{args:?} failed with something other than a missing model: {err}"
+        err.contains("models") || err.contains("tesseract does not start"),
+        "{args:?} failed with something other than a missing dependency: {err}"
     );
 }
 
