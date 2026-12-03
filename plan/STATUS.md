@@ -3,7 +3,18 @@
 > From M21 on this file is written in English; the older entries were translated from the Russian
 > original in M21.8 and the numbers were kept. See `plan/I18N.md`.
 
-STATE: done:M42.1 (the manual page: `packaging/photocat.1` is one roff file with NAME, SYNOPSIS,
+STATE: released:0.3.0 (2026-12-03 — the tag was made on the merge of PR #1 after the version tool
+took 0.2.0 to 0.3.0 by `auto` (the `[Unreleased]` section had `Added`), both changelogs opened
+`## [0.3.0] — 2026-12-03` above a new empty `[Unreleased]`, and the release carries M40.1, M41.1 and
+M42.1; the first tag run built all five platforms and then failed in “Publish the GitHub release” —
+the publish job read `CHANGELOG.md` without a checkout (`awk: cannot open CHANGELOG.md`), so the
+workflow gained the checkout in PR #2 and the tag was deleted and re-made on `aca180e` (no release
+had been published for it); the second run built Linux 6m55s, Arch 9m4s, Windows 7m36s, macOS 8m6s
+and published at 10:46:57Z with 20 210 396 B of `.deb`, 26 988 829 B of the Arch package,
+29 377 926 B of the portable Linux folder, 35 205 808 B of the Windows zip, 27 959 591 B of the
+macOS `.dmg` and 49 281 612 B of its `.tar.gz` plus `SHA256SUMS.txt`, and the channel posted the
+announcement in 6 s; macOS `codesign` failed once with no message and passed on the rerun — recorded
+as the known flaky step, not fixed) → done:M42.1 (the manual page: `packaging/photocat.1` is one roff file with NAME, SYNOPSIS,
 DESCRIPTION, COMMANDS for every subcommand of `--help`, OPTIONS, FILES, ENVIRONMENT, EXIT STATUS,
 EXAMPLES, NOTES and SEE ALSO — the archive is read only, the two actions that touch a file are
 explicit, the weights are downloaded after consent, and no version or date is hardcoded, so the one
@@ -264,6 +275,27 @@ pane — inside the 16 ms the criterion asks. What it replaced blocked the frame
 **Left.** M35 is closed, and with it the queue M29–M35. What remains waits for the owner: M37.4b —
 his Windows numbers for `2 156.MOV` (criterion 3) and the frame path that follows them (5); M28.2 —
 a Linux package for Ubuntu 22.04/Debian 12, which needs his call on the older glibc floor.
+
+## Where we are
+
+**0.3.0 (released 2026-12-03) — the help card, the tour and the manual page are out.** The owner
+asked for the version, a commit, `dev` pushed, a pull request and a release; the branch went through
+PR #1 (`Release 0.3.0: help, the tour and the manual page`) after 509 local tests, clippy, the
+source-language check, the architecture check and `packaging/check.sh`, and all five CI jobs passed.
+
+**The release found two defects of the process, both fixed before the tag stayed.** The publish job
+of `release.yml` had no `actions/checkout`: it read `CHANGELOG.md` in an empty runner and the first
+0.3.0 run built every artifact and then died with `awk: cannot open CHANGELOG.md`. PR #2 added the
+checkout, the tag was deleted and re-made on the merge commit (`aca180e`; no release had been
+published for the old one), and the second run published. macOS `codesign` failed once with no
+message and passed on the rerun — the same flaky step recorded after 0.2.0, still not fixed.
+
+**The release itself.** Linux 6m55s, Arch 9m4s, Windows 7m36s, macOS 8m6s, publish 19s, channel 6s;
+published at 10:46:57Z with `.deb` 20 210 396 B, Arch 26 988 829 B, portable Linux 29 377 926 B,
+Windows zip 35 205 808 B, macOS `.dmg` 27 959 591 B and `.tar.gz` 49 281 612 B, `SHA256SUMS.txt`
+579 B. The official Arch package is in `dist/photocat-0.3.0-1-x86_64.pkg.tar.zst`: 25.74 MiB
+compressed, 70.11 MiB installed, sha256 `53174572dcca27c7e25b30d5ff373544cad6af86caf662a00026d49ff1f6b557`,
+`namcap` with no errors; its binary prints `photocat 0.3.0` and its `photocat.1.gz` renders.
 
 ## Where we are
 
