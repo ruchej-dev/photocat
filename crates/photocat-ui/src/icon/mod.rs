@@ -75,6 +75,7 @@ pub(crate) enum Icon {
     Rotate,
     OpenInNew,
     Info,
+    Help,
     Warning,
     Location,
     TextFields,

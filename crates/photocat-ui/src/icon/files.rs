@@ -65,6 +65,19 @@ impl Brush<'_> {
 
 
 impl Brush<'_> {
+    /// The help mark of the top bar (M41): a ring and a question mark inside it, so it reads as
+    /// “help” and not as the “information” glyph that opens the About card.
+    pub(super) fn icon_help(&self) {
+        self.ring(0.0, 0.0, 0.92);
+        self.arc(0.0, -0.24, 0.30, -2.65, 0.55);
+        let end = self.pt(0.30 * 0.55_f32.cos(), -0.24 + 0.30 * 0.55_f32.sin());
+        self.line(end, self.pt(0.0, 0.18));
+        self.disc(0.0, 0.55, 0.12);
+    }
+}
+
+
+impl Brush<'_> {
     pub(super) fn icon_warning(&self) {
         self.frame(vec![self.pt(0.0, -0.9), self.pt(0.92, 0.78), self.pt(-0.92, 0.78)]);
         self.line(self.pt(0.0, -0.32), self.pt(0.0, 0.28));

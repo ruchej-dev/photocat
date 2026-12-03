@@ -294,4 +294,4 @@ replaced blocked the frame for **137 / 138 / 141 ms** over the CLIP set alone.
 `check.sh` 52 checks / 0 violations; `rust-analyzer diagnostics .` 0 errors.
 
 **Left.** Nothing in the queue M29–M35. M37.4b waits for the owner's Windows numbers, M28.2 for his
-call on the glibc floor, and the man page of ADR 0053 is still missing from the package.
+call on the glibc floor; the man page of ADR 0053 was added later, in M42.1.

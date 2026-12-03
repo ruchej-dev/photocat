@@ -489,6 +489,12 @@ pub(super) struct App {
     /// The “About” card (M34.8) and the sizes it measured when it opened.
     pub(super) about_open: bool,
     pub(super) about_facts: Option<AboutFacts>,
+    /// The help card and the tour of the key functions (M41): the section on screen, the running
+    /// tour and the rects the widgets recorded while this frame was drawn.
+    pub(super) help_open: bool,
+    pub(super) help_topic: HelpTopic,
+    pub(super) tour: Option<Tour>,
+    pub(super) tour_rects: Vec<(TourAnchor, egui::Rect)>,
     /// The theme allowed for the last frame: the palette is rebuilt only when it changes
     /// (a setting or the OS theme), not on every frame.
     pub(super) theme_key: Option<egui::Theme>,
@@ -516,10 +522,14 @@ impl eframe::App for App {
         self.pump_passes(ctx);
 
         if self.draw_window_chrome(ui) {
+            self.tour_overlay(ctx);
             return;
         }
         // The content of the frame: the ribbon, the view of the moment and the presses it drew.
         self.content(ui);
+        // The tour is painted last and above everything: it points at the controls of the frame
+        // that has just been drawn (M41).
+        self.tour_overlay(ctx);
     }
 }
 

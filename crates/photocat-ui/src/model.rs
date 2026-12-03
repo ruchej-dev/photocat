@@ -32,7 +32,7 @@ pub(crate) enum FaceReply {
     Match(Result<faces::MatchReport>),
 }
 
-#[derive(Clone, Copy, PartialEq, Default)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub(crate) enum View {
     /// The window opens on the grid: the set `PickScope::default()` starts from.
     #[default]
@@ -354,6 +354,9 @@ pub(crate) struct AlbumPick {
     /// The filter of the album list inside the dialog.
     pub(crate) filter: String,
 }
+
+/// The vocabulary of the help card and the tour (M41), re-exported so a screen has one door.
+pub(crate) use crate::model_help::*;
 
 /// Which click means which action. Ctrl and Cmd are the same action: the owner is on Linux,
 /// but the code does not lean on the OS.

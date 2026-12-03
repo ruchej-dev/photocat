@@ -14,7 +14,8 @@ pkgdesc="Local-first catalog for a family photo archive: indexing, duplicates, C
 arch=('x86_64')
 url="https://ruchej-dev.github.io/photocat/"
 license=('Apache-2.0')
-depends=('gcc-libs' 'glibc' 'libjpeg-turbo' 'alsa-lib')
+depends=('gcc-libs' 'glibc' 'libjpeg-turbo' 'alsa-lib' 'hicolor-icon-theme')
+optdepends=('ffmpeg: video covers and the fallback player' 'tesseract: text recognition' 'tesseract-data-rus: Russian text' 'tesseract-data-eng: English text')
 makedepends=('cargo' 'rust' 'pkgconf' 'clang' 'lld')
 _upstream="https://github.com/ruchej-dev/photocat"
 source=("$pkgname-$pkgver.tar.gz::$_upstream/archive/refs/tags/v$pkgver.tar.gz")
@@ -35,6 +36,8 @@ package() {
   install -Dm755 target/release/photocat "$pkgdir/usr/bin/photocat"
   install -Dm644 packaging/linux/photocat.desktop \
     "$pkgdir/usr/share/applications/photocat.desktop"
+  install -Dm644 packaging/photocat.1 \
+    "$pkgdir/usr/share/man/man1/photocat.1"
   local size
   for size in 32 64 128 256; do
     install -Dm644 "assets/photocat-icon-$size.png" \

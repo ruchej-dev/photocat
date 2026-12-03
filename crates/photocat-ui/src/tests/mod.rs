@@ -1611,6 +1611,7 @@ fn all_icons() -> Vec<Icon> {
         Rotate,
         OpenInNew,
         Info,
+        Help,
         Warning,
         Location,
         TextFields,
@@ -1964,6 +1965,7 @@ mod dupes;
 mod faces;
 mod folders;
 mod grid;
+mod help;
 mod icons;
 mod inspector;
 mod integrity;

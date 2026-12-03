@@ -1015,6 +1015,7 @@ fn a_failure_keeps_its_tone_until_the_owner_answers_or_dismisses_it() {
         streamed: 0,
         rehashed: false,
         medium: None,
+        diag: None,
         phases: Vec::new(),
         bytes: 1024,
         seconds: 0.1,

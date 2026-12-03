@@ -12,6 +12,7 @@ pub mod frame;
 pub mod icon;
 pub mod image;
 pub mod model;
+mod model_help;
 pub mod screens;
 pub mod shell;
 mod shots;

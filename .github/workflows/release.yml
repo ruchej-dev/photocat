@@ -82,6 +82,9 @@ jobs:
           fi
           echo "building photocat $VERSION"
 
+      - name: Check the packaging files
+        run: bash packaging/check.sh
+
       - name: Build release
         run: cargo build --release --locked
 
@@ -114,7 +117,7 @@ jobs:
           NAME="photocat-$VERSION-linux-x86_64"
           mkdir -p "dist/$NAME"
           install -m755 target/release/photocat "dist/$NAME/photocat"
-          cp LICENSE NOTICE packaging/linux/README.txt "dist/$NAME/"
+          cp LICENSE NOTICE packaging/linux/README.txt packaging/photocat.1 "dist/$NAME/"
           tar -czf "dist/$NAME.tar.gz" -C dist "$NAME"
           rm -rf "dist/$NAME"
 

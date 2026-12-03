@@ -20,6 +20,7 @@ pub const AREAS: &[(&str, &[(&str, &str)])] = &[
     ("reports", terms::reports::TERMS),
     ("dialogs", terms::dialogs::TERMS),
     ("update", terms::update::TERMS),
+    ("help", terms::help::TERMS),
 ];
 
 /// Every pair of every area, flattened once: the table `t()` looks a key up in.

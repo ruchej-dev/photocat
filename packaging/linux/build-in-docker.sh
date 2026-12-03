@@ -26,6 +26,7 @@ docker run --rm \
   ubuntu:24.04 \
   bash -euo pipefail -c '
     bash /src/packaging/linux/install-deps.sh
+    bash /src/packaging/check.sh
     if ! command -v cargo >/dev/null; then
       curl --proto "=https" --tlsv1.2 -sSf https://sh.rustup.rs \
         | sh -s -- -y --profile minimal --default-toolchain stable
@@ -40,7 +41,7 @@ docker run --rm \
     name="photocat-$VERSION-linux-x86_64"
     rm -rf "/tmp/$name" && mkdir -p "/tmp/$name"
     install -m755 /target/release/photocat "/tmp/$name/photocat"
-    cp LICENSE NOTICE packaging/linux/README.txt "/tmp/$name/"
+    cp LICENSE NOTICE packaging/linux/README.txt packaging/photocat.1 "/tmp/$name/"
     tar -czf "/out/$name.tar.gz" -C /tmp "$name"
   '
 

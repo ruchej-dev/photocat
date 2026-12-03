@@ -1,6 +1,7 @@
 //! The writing thread of an index run (M29.1): rows in batches, the mark of the run and the row of
 //! the pass moving with them.
 
+use super::diag::Diag;
 use super::{Batch, HAND_OVER, PhaseStats, Stats};
 
 use anyhow::Result;
@@ -25,6 +26,8 @@ pub(super) struct Phases {
     pub(super) rehash: bool,
     /// How fast the folder read and how many readers that gave (M32.3).
     pub(super) medium: Option<(photocat_core::media::Reading, usize)>,
+    /// Where the time went (M40.1): `None` unless the pass was asked for the diagnostics.
+    pub(super) diag: Option<Arc<std::sync::Mutex<Diag>>>,
 }
 
 /// What the pool sends the writer (M32.2): a row, or the end of a phase.
@@ -163,6 +166,10 @@ pub(super) fn write_batches(
         phases: phases.by_phase.clone(),
         rehashed: phases.rehash,
         medium: phases.medium,
+        diag: phases
+            .diag
+            .as_ref()
+            .map(|d| d.lock().unwrap().block(finish.lang)),
         bytes,
         seconds: finish.t0.elapsed().as_secs_f64(),
         cancelled,

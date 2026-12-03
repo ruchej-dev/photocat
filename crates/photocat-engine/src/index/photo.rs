@@ -17,7 +17,18 @@ const HEAD: usize = 64 * 1024;
 ///
 /// The answer is the row, its size in bytes, whether the file is in the index with a soft error
 /// (no preview or no metadata) and whether it was read twice because it is larger than one
-/// worker's share of the budget.
+/// What one file left behind (M40.1): the row and its size, and the two things only a diagnostic
+/// needs — the soft error's text (it used to go to stderr and be lost) and the cost of the video
+/// steps.
+pub(super) struct Item {
+    pub row: FileRow,
+    pub size: i64,
+    /// The file is in the index but without a preview or metadata, and this is what the step said.
+    pub soft: Option<String>,
+    pub read_twice: bool,
+    pub video: Option<derive::VideoInfo>,
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn index_one(
     p: &Path,
@@ -28,7 +39,7 @@ pub(super) fn index_one(
     profile: derive::Profile,
     tools: &tools::Tools,
     lang: i18n::Lang,
-) -> Result<(FileRow, i64, bool, bool)> {
+) -> Result<Item> {
     let own_bytes = size.max(0) as u64;
     let allowance = (budget.mem_limit() / budget.threads().max(1) as u64).max(1);
     let (bytes, _permit) = if kind == "image" && own_bytes <= allowance {
@@ -50,8 +61,14 @@ pub(super) fn index_one(
         (None, budget.acquire(reserve))
     };
     let read_twice = kind == "image" && bytes.is_none();
-    let (row, size, soft_error) = process(p, thumbs_dir, profile, tools, lang, bytes.as_deref())?;
-    Ok((row, size, soft_error, read_twice))
+    let (row, size, soft, video) = process(p, thumbs_dir, profile, tools, lang, bytes.as_deref())?;
+    Ok(Item {
+        row,
+        size,
+        soft,
+        read_twice,
+        video,
+    })
 }
 
 /// A photo's bytes, from one open (M32.1): the head gives the size of the frame, the reservation
@@ -85,6 +102,10 @@ pub(super) fn read_photo<'a>(p: &Path, size: u64, budget: &'a Budget) -> Result<
 /// `bytes` is what the pass read from the file once (M32.1): the hash, the frame and the EXIF
 /// facts come from it. `None` — a video, a photo too big for one worker's share, or the tests —
 /// means every step reads the file itself.
+///
+/// A step that could not do its work does not fail the file (M40.1): the row is written and the
+/// text of the failure is answered to the caller, which counts it, prints it and keeps it in the
+/// diagnostics. `video` is what a video cost, for the same report.
 pub(super) fn process(
     p: &Path,
     thumbs_dir: &Path,
@@ -92,7 +113,7 @@ pub(super) fn process(
     tools: &tools::Tools,
     lang: i18n::Lang,
     bytes: Option<&[u8]>,
-) -> Result<(FileRow, i64, bool)> {
+) -> Result<(FileRow, i64, Option<String>, Option<derive::VideoInfo>)> {
     let md = std::fs::metadata(p)?;
     let size = md.len() as i64;
     let mtime = md
@@ -114,7 +135,8 @@ pub(super) fn process(
     let mut sharpness: Option<f64> = None;
     let mut duration: Option<f64> = None;
     let mut thumb: Option<String> = None;
-    let mut soft_error = false;
+    let mut soft: Option<String> = None;
+    let mut video: Option<derive::VideoInfo> = None;
 
     if kind == "image" {
         let analysed = match bytes {
@@ -131,11 +153,11 @@ pub(super) fn process(
             }
             Err(e) => {
                 // a broken or unreadable file: indexed without a hash or a preview
-                soft_error = true;
-                eprintln!(
-                    "\n{}",
-                    i18n::fill(lang, "does not decode {}: {}", &[p.display().to_string(), format!("{e:#}")])
-                );
+                soft = Some(i18n::fill(
+                    lang,
+                    "does not decode {}: {}",
+                    &[p.display().to_string(), format!("{e:#}")],
+                ));
             }
         }
     } else if kind == "video" {
@@ -146,15 +168,16 @@ pub(super) fn process(
                 dhash = Some(info.dhash);
                 sharpness = Some(info.sharpness as f64);
                 duration = Some(info.duration_s);
-                thumb = Some(info.thumb);
+                thumb = Some(info.thumb.clone());
+                video = Some(info);
             }
             Err(e) => {
                 // No ffmpeg or a broken file: the video stays in the index without a preview or a hash.
-                soft_error = true;
-                eprintln!(
-                    "\n{}",
-                    i18n::fill(lang, "a video without a preview {}: {}", &[p.display().to_string(), format!("{e:#}")])
-                );
+                soft = Some(i18n::fill(
+                    lang,
+                    "a video without a preview {}: {}",
+                    &[p.display().to_string(), format!("{e:#}")],
+                ));
             }
         }
     }
@@ -192,5 +215,5 @@ pub(super) fn process(
         decision: None,
         trashed_at: None,
     };
-    Ok((row, size, soft_error))
+    Ok((row, size, soft, video))
 }

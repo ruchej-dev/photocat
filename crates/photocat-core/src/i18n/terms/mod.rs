@@ -11,3 +11,4 @@ pub mod settings;
 pub mod reports;
 pub mod dialogs;
 pub mod update;
+pub mod help;

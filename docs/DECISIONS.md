@@ -1680,10 +1680,11 @@ beyond their `use` lines).
 ## 0056. Product builds: one script per system, a `.deb` assembled without `dpkg`, a PKGBUILD, a zip, a bundle (proposed)
 
 **Status: proposed for the owner (M28, 2026-11-27); carried out on 2026-11-29 by ADR 0053 and
-0054, with two gaps.** The release pipeline builds the `.deb`, the Arch package, the portable
+0054, with one gap left.** The release pipeline builds the `.deb`, the Arch package, the portable
 folder, the Windows zip and the macOS `.dmg` from a tag, on GitHub Actions rather than through a
-`scripts/build-product.sh`; the man page and the `MimeType` line of the desktop entry are the
-part of this decision still open (`plan/BACKLOG.md` § M28, the plan of 2026-11-27).
+`scripts/build-product.sh`; the man page arrived in M42.1, and the `MimeType` line of the desktop
+entry is the only part of this decision still open (`plan/BACKLOG.md` § M28, the plan of
+2026-11-27).
 
 **The proposal as it was written.** Today the product is built by hand: a release
 binary from `cargo build --release`, and the Windows folder assembled once by hand with `cargo xwin`

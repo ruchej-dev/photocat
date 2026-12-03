@@ -3,19 +3,23 @@
 //! Split by subject (M32.1): `run` here, the writing thread in `writer`, the one read of a photo in
 //! `photo`.
 
+mod diag;
 mod photo;
+mod report;
 mod writer;
 
 #[cfg(test)]
 mod tests;
 
+use diag::{Diag, Facts};
 use photo::index_one;
+pub use report::{media_rate, media_sentence, probe_sentence, PhaseStats, Stats};
 use writer::{Msg, Phases, WriterFinish, write_batches};
 
 use anyhow::Result;
 use photocat_core::derive;
-use photocat_core::i18n::{self, Lang};
-use photocat_core::sysinfo::{self, Budget};
+use photocat_core::i18n;
+use photocat_core::sysinfo;
 use photocat_core::tools;
 use photocat_data::db::{self, Progress};
 use rayon::prelude::*;
@@ -96,107 +100,6 @@ impl Batch {
     }
 }
 
-/// What one phase of a pass did (M32.2): photos then videos for the index.
-#[derive(Clone, Debug)]
-pub struct PhaseStats {
-    /// The stable key of the phase in the run row's `phases` (`photos`, `videos`).
-    pub key: &'static str,
-    /// The phase's word for the report, already translated.
-    pub label: String,
-    /// The files the phase finished with — indexed, unchanged or failed.
-    pub files: usize,
-    pub bytes: i64,
-    pub seconds: f64,
-}
-
-pub struct Stats {
-    pub total: usize,
-    pub indexed: usize,
-    /// Files with the same path, size and mtime: the content was not read again.
-    pub skipped: usize,
-    pub errors: usize,
-    /// Photos bigger than one worker's share of the budget: they keep the streaming path (M32.1).
-    pub streamed: usize,
-    /// The catalogue was re-read because its hashes came from another algorithm (M32.5).
-    pub rehashed: bool,
-    /// How fast the folder read and how many readers that gave (M32.3); `None` — not measured.
-    pub medium: Option<(photocat_core::media::Reading, usize)>,
-    /// What each phase of the pass did, in the order it ran (M32.2).
-    pub phases: Vec<PhaseStats>,
-    pub bytes: i64,
-    pub seconds: f64,
-    /// The pass was stopped by the owner: the remaining files were not processed.
-    pub cancelled: bool,
-    /// The memory the pass held and the time its workers waited for it (M30.2).
-    pub spend: sysinfo::Spend,
-    /// The language of the report (M21.6): the caller sets it before printing; English by default.
-    pub lang: Lang,
-}
-
-impl std::fmt::Display for Stats {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let prefix = i18n::t(
-            self.lang,
-            if self.cancelled {
-                "stopped: "
-            } else {
-                ""
-            },
-        );
-        let body = i18n::fill(
-            self.lang,
-            "indexed {}/{} files ({}), unchanged {}, errors {}, {} s",
-            &[
-                self.indexed.to_string(),
-                self.total.to_string(),
-                db::human_in(self.lang, self.bytes),
-                self.skipped.to_string(),
-                self.errors.to_string(),
-                format!("{:.1}", self.seconds),
-            ],
-        );
-        write!(f, "{prefix}{body}")?;
-        for ph in &self.phases {
-            // The phases of M32.2 with their own seconds and bytes, so the report says where the
-            // time went without opening the window.
-            f.write_str(&i18n::fill(
-                self.lang,
-                " · {}: {} ({}) in {} s",
-                &[
-                    ph.label.clone(),
-                    i18n::count(self.lang, ph.files, "file"),
-                    db::human_in(self.lang, ph.bytes),
-                    format!("{:.1}", ph.seconds),
-                ],
-            ))?;
-        }
-        if let Some((reading, readers)) = &self.medium {
-            // The number the readers were chosen by, so “slow” has a measurement behind it.
-            f.write_str(" · ")?;
-            f.write_str(&media_sentence(self.lang, reading, *readers))?;
-        }
-        if self.rehashed {
-            // The one line that explains why a run that used to take a second took minutes: every
-            // file was decoded because the hashes of this build differ from the stored ones.
-            f.write_str(i18n::t(
-                self.lang,
-                " · the hashes changed: every file was read again",
-            ))?;
-        }
-        if self.streamed > 0 {
-            // Said out loud: these files were read twice, and the number is the reason the run's
-            // read count is not the file count (M32.1).
-            f.write_str(&i18n::fill(
-                self.lang,
-                " ({} read twice: larger than one worker's share)",
-                &[self.streamed.to_string()],
-            ))?;
-        }
-        f.write_str(&self.spend.note(self.lang))?;
-        Ok(())
-    }
-}
-
 #[allow(clippy::too_many_arguments)]
 pub fn run(
     root: &Path,
@@ -207,8 +110,35 @@ pub fn run(
     lang: i18n::Lang,
     progress: Option<Arc<Progress>>,
 ) -> Result<Stats> {
+    run_opts(root, jobs, db_path, profile, tools, lang, progress, Options::default())
+}
+
+/// The same pass with what the caller can decide about it (M40.1): the readers and the
+/// diagnostics. Everything else stays out of the pass, so a run from the window and a run from a
+/// script are the same code with a different [`Options`].
+#[allow(clippy::too_many_arguments)]
+pub fn run_opts(
+    root: &Path,
+    jobs: usize,
+    db_path: &Path,
+    profile: derive::Profile,
+    tools: &tools::Tools,
+    lang: i18n::Lang,
+    progress: Option<Arc<Progress>>,
+    options: Options,
+) -> Result<Stats> {
     let thumbs_dir = db::cache_dir().join("thumbs");
-    run_with(root, jobs, db_path, &thumbs_dir, profile, tools, lang, progress)
+    run_with_opts(
+        root,
+        jobs,
+        db_path,
+        &thumbs_dir,
+        profile,
+        tools,
+        lang,
+        progress,
+        options,
+    )
 }
 
 /// The same pass with the preview cache named by the caller: the app points it at the cache of
@@ -223,6 +153,62 @@ pub fn run_with(
     tools: &tools::Tools,
     lang: i18n::Lang,
     progress: Option<Arc<Progress>>,
+) -> Result<Stats> {
+    run_with_opts(
+        root,
+        jobs,
+        db_path,
+        thumbs_dir,
+        profile,
+        tools,
+        lang,
+        progress,
+        Options::default(),
+    )
+}
+
+/// What the caller may decide about a pass (M40.1). Both fields are measurement hooks: a run from
+/// the window leaves them at their defaults and is the pass of M32 exactly.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Options {
+    /// The readers the pool starts, instead of the number the medium gives: the lever that tells
+    /// one run from another on a machine that is slow for a reason nobody has measured yet.
+    pub readers: Option<usize>,
+    /// Print the diagnostic block and keep it in the row of the pass (M40.1).
+    pub diagnose: bool,
+}
+
+/// The readers the pool of a pass has (M40.1): what the caller forced, or `PHOTOCAT_READERS`, or
+/// what the medium gives out of the budget. The environment variable is there for the same reason
+/// [`Batch::from_env`] is — a machine one does not sit at is measured with one word in front of a
+/// command. The number is capped at [`MAX_READERS`]: more workers than that only add context
+/// switches, and the memory budget still decides how many of them can hold a photo.
+pub const MAX_READERS: usize = 64;
+
+fn readers_of(options: Options, choice: usize) -> (usize, bool) {
+    let forced = options.readers.or_else(|| {
+        std::env::var("PHOTOCAT_READERS")
+            .ok()
+            .and_then(|v| v.trim().parse::<usize>().ok())
+            .filter(|n| *n > 0)
+    });
+    match forced {
+        Some(n) => (n.clamp(1, MAX_READERS), true),
+        None => (choice.max(1), false),
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn run_with_opts(
+    root: &Path,
+    jobs: usize,
+    db_path: &Path,
+    thumbs_dir: &Path,
+    profile: derive::Profile,
+    tools: &tools::Tools,
+    lang: i18n::Lang,
+    progress: Option<Arc<Progress>>,
+    options: Options,
 ) -> Result<Stats> {
     let t0 = std::time::Instant::now();
     // One spelling of a path (M36.1): `canonicalize` on Windows answers with a verbatim path and
@@ -303,7 +289,8 @@ pub fn run_with(
         p.set_msg(i18n::t(lang, "the walk over the folder is done"));
     }
 
-    let budget = Budget::for_machine(Some(jobs));
+    let machine = sysinfo::MachineFacts::read();
+    let budget = sysinfo::Budget::new(machine, Some(jobs), None);
     // The medium is measured, not asked from the OS (M32.3, ADR 0062): one short read of this
     // folder says how fast it comes, and the readers follow — a page cache or an SSD reads with the
     // budget's threads, a spinning disk with a quarter of them, a slow link with two. A reading
@@ -323,12 +310,14 @@ pub fn run_with(
             })
         }
     };
-    let readers = if reading.bytes == 0 {
+    let choice = if reading.bytes == 0 {
         // Nothing to measure: the pass falls back to the budget, exactly as before M32.3.
         budget.threads()
     } else {
         reading.medium().readers(budget.threads())
     };
+    // M40.1: the readers are a decision the pass owns, and the owner may take it over.
+    let (readers, forced) = readers_of(options, choice);
     let pool = rayon::ThreadPoolBuilder::new()
         .num_threads(readers)
         .build()?;
@@ -355,6 +344,30 @@ pub fn run_with(
     let walk_seconds = t0.elapsed().as_secs_f64();
     // The steps the writer cannot see (the walk and the pool) and the memory the pass held.
     let phases = Arc::new(std::sync::Mutex::new(Phases::default()));
+    // M40.1: the diagnostics are opt-in, and they cost one clock read a file. The scattered reading
+    // is only taken then, because it is the number that explains a slow medium and it is not worth
+    // a second on every ordinary pass.
+    let diag = options.diagnose.then(|| {
+        let facts = Facts {
+            root: root_text.clone(),
+            readers,
+            readers_forced: forced,
+            choice,
+            threads: budget.threads(),
+            machine,
+            medium: (reading.bytes > 0).then_some(reading),
+            scattered: photocat_core::media::probe_random(&root),
+            profile,
+            stored_algo: stored_algo.clone(),
+            build_algo: HASH_ALGO,
+            ffmpeg: tools
+                .version(tools::Tool::Ffmpeg)
+                .map(|v| first_line(&v))
+                .unwrap_or_else(|e| format!("not found ({e})")),
+            os: std::env::consts::OS,
+        };
+        Arc::new(std::sync::Mutex::new(Diag::new(facts)))
+    });
     let (ready_tx, ready_rx) = mpsc::channel::<()>();
 
     let (tx, rx) = mpsc::channel::<Msg>();
@@ -412,7 +425,7 @@ pub fn run_with(
             let (done_before, bytes_before) =
                 (done.load(Ordering::Relaxed), bytes.load(Ordering::Relaxed));
             let started = Instant::now();
-            group.par_iter().for_each_with(tx.clone(), |tx, path| {
+            group.par_iter().for_each_with((tx.clone(), diag.clone()), |(tx, diag), path| {
             // "Stop": the files already started are finished, the rest are left alone.
             if progress.as_ref().is_some_and(|p| p.cancelled()) {
                 return;
@@ -440,27 +453,46 @@ pub fn run_with(
             // budget's threads, and a worker that does not fit waits instead of forcing the
             // machine into swap. A photo is read once — the head tells the budget the size of
             // the frame, the rest of the bytes serve the hash, the decode and the EXIF (M32.1).
+            // The clock around it is what M40.1's slowest-file list is made of: two reads of a
+            // counter a file, against a decode that takes milliseconds.
+            let started = Instant::now();
             let res = index_one(path, size, kind, &budget, &thumbs_dir, profile, tools, lang);
+            let took = started.elapsed().as_secs_f64();
             match res {
-                Ok((rec, size, soft_error, read_twice)) => {
-                    if read_twice {
+                Ok(item) => {
+                    if item.read_twice {
                         streamed.fetch_add(1, Ordering::Relaxed);
                     }
-                    bytes.fetch_add(size, Ordering::Relaxed);
-                    let _ = tx.send(Msg::Row(rec));
-                    if soft_error {
-                        // The file is in the index but without a preview or metadata: the counter shows the error.
+                    bytes.fetch_add(item.size, Ordering::Relaxed);
+                    if let Some(d) = &diag {
+                        d.lock()
+                            .unwrap()
+                            .file(&key, took, item.video.as_ref());
+                    }
+                    let soft = item.soft;
+                    let _ = tx.send(Msg::Row(item.row));
+                    if let Some(text) = soft {
+                        // The file is in the index but without a preview or metadata: the counter
+                        // shows the error, the report says what it was (M40.1).
                         errors.fetch_add(1, Ordering::Relaxed);
                         if let Some(p) = &progress {
                             p.error();
+                        }
+                        eprintln!("\n{text}");
+                        if let Some(d) = &diag {
+                            d.lock().unwrap().failure(text);
                         }
                     }
                 }
                 Err(e) => {
                     errors.fetch_add(1, Ordering::Relaxed);
-                    eprintln!("\n{}", i18n::fill(lang, "error {}: {}", &[path.display().to_string(), e.to_string()]));
+                    let text = i18n::fill(lang, "error {}: {}", &[path.display().to_string(), e.to_string()]);
+                    eprintln!("\n{text}");
                     if let Some(p) = &progress {
                         p.error();
+                    }
+                    if let Some(d) = &diag {
+                        d.lock().unwrap().failure(text);
                     }
                 }
             }
@@ -496,6 +528,7 @@ pub fn run_with(
         p.by_phase = by_phase;
         p.rehash = rehash;
         p.medium = (reading.bytes > 0).then_some((reading, readers));
+        p.diag = diag.clone();
     }
     let _ = ready_tx.send(());
     let stats = writer
@@ -516,25 +549,21 @@ pub fn run_with(
     Ok(stats)
 }
 
-/// A rate for the owner: "2.3 GiB/s", in the language of the report.
-fn media_rate(lang: Lang, bytes_per_second: f64) -> String {
-    i18n::fill(
-        lang,
-        "{}/s",
-        &[db::human_in(lang, bytes_per_second.max(0.0) as i64)],
-    )
-}
-
-/// The one sentence about the measured medium (M32.3), shared by the run's row and by the report.
-pub fn media_sentence(lang: Lang, reading: &photocat_core::media::Reading, readers: usize) -> String {
-    i18n::fill(
-        lang,
-        "the medium reads {} · {}",
-        &[
-            media_rate(lang, reading.bps()),
-            i18n::count(lang, readers, "thread"),
-        ],
-    )
+/// The version number out of a program's answer (M40.1): `ffmpeg` prints “ffmpeg version n9.1
+/// Copyright (c) …” in one long line, and the diagnostics need `n9.1` — the word after `version`,
+/// or the first word when the program says something else.
+fn first_line(text: &str) -> String {
+    let line = text.lines().next().unwrap_or("").trim();
+    let mut words = line.split_whitespace();
+    while let Some(word) = words.next() {
+        if word.eq_ignore_ascii_case("version") {
+            if let Some(number) = words.next() {
+                return number.chars().take(40).collect();
+            }
+            break;
+        }
+    }
+    line.split_whitespace().next().unwrap_or("").chars().take(40).collect()
 }
 
 /// The rows of a phase reach the catalogue before the next phase starts (M32.2): the writer

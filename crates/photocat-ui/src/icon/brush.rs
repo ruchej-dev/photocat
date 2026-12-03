@@ -163,6 +163,7 @@ impl<'a> Brush<'a> {
             Icon::Location => self.icon_location(),
             Icon::OpenInNew => self.icon_open_in_new(),
             Icon::Info => self.icon_info(),
+            Icon::Help => self.icon_help(),
             Icon::Warning => self.icon_warning(),
             Icon::TextFields => self.icon_text_fields(),
             Icon::Preview => self.icon_preview(),

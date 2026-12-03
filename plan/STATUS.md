@@ -3,7 +3,27 @@
 > From M21 on this file is written in English; the older entries were translated from the Russian
 > original in M21.8 and the numbers were kept. See `plan/I18N.md`.
 
-STATE: released:0.2.0 (2026-12-01 — `packaging/version.sh release --push` took 0.1.0 to 0.2.0 by
+STATE: done:M42.1 (the manual page: `packaging/photocat.1` is one roff file with NAME, SYNOPSIS,
+DESCRIPTION, COMMANDS for every subcommand of `--help`, OPTIONS, FILES, ENVIRONMENT, EXIT STATUS,
+EXAMPLES, NOTES and SEE ALSO — the archive is read only, the two actions that touch a file are
+explicit, the weights are downloaded after consent, and no version or date is hardcoded, so the one
+version stays in `Cargo.toml`; the `.deb` installs `/usr/share/man/man1/photocat.1.gz`, the Arch
+package installs the plain page, and the portable Linux and macOS archives carry it next to the
+binary; the new `packaging/check.sh` renders the page with `man --warnings`, validates the desktop
+entry when `desktop-file-validate` is present and checks the six icon sizes, and both CI and the
+Linux release call it; `packaging/linux/install-deps.sh` now installs `man-db` and
+`desktop-file-utils`; `docs/PACKAGING.md` and the portable README name the path and `man ./photocat.1`)
+→ done:M41.1 (help in both languages and the eleven-step tour of the key functions: “Help” in
+the top bar opens one card of nine topics — getting started, the views, search and filters, tags and
+the model, people and faces, albums and export, integrity, keys, privacy and the two network uses —
+whose 65 strings live in the new `terms/help.rs` and go through `i18n::t`, so the card is English or
+Russian with the window; the accent “Take the tour” runs eleven steps, each darkens everything but
+one control, frames it in the accent, changes the view to the function behind the card and gives the
+view it was opened from back at the end — the rects are recorded by the frame that draws the widgets
+(`App::note_tour`), not guessed from the layout, and Next/Back/Skip/Esc/←/→ move it; the module
+budget forced the vocabulary into `model_help.rs` and the folder-picker home out of `App::new`; three
+new UI tests cover the card in both languages, the “Help” and “Take the tour” targets, “Next”, the
+recorded rects and the view restored after the finish) → released:0.2.0 (2026-12-01 — `packaging/version.sh release --push` took 0.1.0 to 0.2.0 by
 `auto` (the `[Unreleased]` section had `Added`), moved `Cargo.toml` and the eight workspace crates of
 `Cargo.lock`, opened `## [0.2.0] — 2026-12-01` in both changelogs above a new empty `[Unreleased]`,
 committed "Release 0.2.0" and tagged `v0.2.0`; the release carries the work of M28–M39 — the
@@ -153,7 +173,7 @@ binary `crates/photocat`; the layer map is a compile error, `cargo tree` states 
 crates);
 the product builds the 2026-11-27 plan asked
 for (ADR 0056) shipped as the release pipeline of 2026-11-29 — ADR 0053 and 0054 — with one
-difference: the man page is still missing.
+difference at the time: the man page was missing (added in M42.1).
 → done:M28.3 (AUR: the PKGBUILD AUR carries is built from the release tarball with a real checksum, `push-to-aur.sh` commits the PKGBUILD and its `.SRCINFO`, and the name `photocat` was free; the channel: an `announce` job posts a plain-text message with the version and the release link, guarded by two secrets) → released:0.1.0 (2026-11-29 — the tag `v0.1.0` published a `.deb` 19 616 072 B, an Arch package
 25 732 482 B, a portable Linux folder 27 954 723 B, a Windows zip 33 307 055 B, a macOS `.dmg`
 26 386 590 B and `.tar.gz` 46 395 953 B with `SHA256SUMS.txt`; all five jobs green; the Arch job
@@ -179,7 +199,16 @@ the walk and the batch size on a slow medium — dropped at the owner's decision
 no HDD numbers to plan or judge it with, and an unmeasured tuning is a guess; the readers already
 follow the measured medium) → closed:M33.3 (the separate memory-mapped vector file was the
 conditional half of M33 and M33.2 was enough: f16 and the page packing took the store −47.4 % with
-the gate unchanged, and a second store would add a file to keep in step with the rows)
+the gate unchanged, and a second store would add a file to keep in step with the rows) → done:M40.1 (the owner's 2026-12-02 report of a pass that took five hours on the Mint machine —
+17 986 files, 283.2 GiB, 15989.1 s, videos 14301.8 s of it, 7.1 s a video, and 3 readers of 12 —
+turned into a diagnosis instead of a guess: `index --diag` prints and keeps the machine, the readers
+against the budget and who chose them, the medium streamed and scattered (the new
+`media::probe_random`), the seconds in `ffprobe`, in the cover frame and in reading the cover back,
+the cost per container, the ten slowest files and the failures with their text (they used to be lost
+with stderr); `index --readers N` / `PHOTOCAT_READERS` forces the readers for an A/B, and
+`doctor --probe` measures every folder now. Measured on the corpus, warm page cache: 12 readers
+24.0 s against 3 readers 39.6 s, photos 2.1× better, videos 1.46×, the video phase using 9.2 of 16
+cores against 2.25; the ordinary report line is unchanged — the block is opt-in)
 
 **M35.2 (done) — one press verifies every weight set, off the frame.** Settings → AI model had a
 “Check the model” that hashed the 217.5 MiB CLIP tower **inside the frame** (137–141 ms over
@@ -234,11 +263,167 @@ pane — inside the 16 ms the criterion asks. What it replaced blocked the frame
 
 **Left.** M35 is closed, and with it the queue M29–M35. What remains waits for the owner: M37.4b —
 his Windows numbers for `2 156.MOV` (criterion 3) and the frame path that follows them (5); M28.2 —
-a Linux package for Ubuntu 22.04/Debian 12, which needs his call on the older glibc floor; and the
-man page of ADR 0053, still missing from the package.
+a Linux package for Ubuntu 22.04/Debian 12, which needs his call on the older glibc floor.
 
 ## Where we are
 
+**M42.1 (done 2026-12-03) — the manual page.** The M28.1 plan asked for `photocat.1` and the release
+went out without it; the owner named the missing task. The page is now one roff file in the source
+tree and every Linux package carries it.
+
+**What the page says.** `packaging/photocat.1` has the sections a `man 1` page is read in — `NAME`,
+`SYNOPSIS`, `DESCRIPTION`, `COMMANDS` grouped by the work (the window and the catalogue, duplicates
+and the showcase, integrity, search and the model, people and text, albums, settings), `OPTIONS`,
+`FILES`, `ENVIRONMENT`, `EXIT STATUS`, `EXAMPLES`, `NOTES` and `SEE ALSO` — and names every
+subcommand of `--help`: `gui`, `index`, `stats`, `doctor`, `dupes`, `organize`, `verify`, `manifest`,
+`embed`, `tags`, `search`, `clusters`, `eval`, `models`, `faces` with its six actions, `ocr`,
+`albums` with its seven, `export`, `settings`, `--version` and `--check-updates`. The invariants are
+on the page and not only in the repository: the archive is read only, the two actions that touch a
+file are explicit and confirmed, the weights are downloaded after consent and checked by sha256, and
+the data lives under `~/.cache/photocat` (or `$XDG_CACHE_HOME/photocat`, or `$PHOTOCAT_CACHE`).
+`PHOTOCAT_READERS`, `PATH` for `ffmpeg`/`ffprobe`/`tesseract`, exit status and six examples are
+there too.
+
+**Where it is installed.** `packaging/linux/make-deb.sh` writes
+`/usr/share/man/man1/photocat.1.gz` with `gzip -9n`; `packaging/arch/PKGBUILD` installs the plain
+`photocat.1` and lets pacman compress it; `packaging/linux/build-in-docker.sh` and the Linux release
+job copy it into the portable folder; `packaging/macos/make-app.sh` puts it into the macOS `.tar.gz`.
+The page has no version and no date in `.TH`, because the project keeps one version in
+`Cargo.toml` (ADR 0068) and a second copy would go stale on the next release.
+
+**The check.** `packaging/check.sh` (new) renders the page with `man --warnings`, fails on any
+warning, validates `packaging/linux/photocat.desktop` when `desktop-file-validate` is installed and
+checks the six icon sizes (16/32/48/64/128/256). `packaging/linux/install-deps.sh` installs
+`man-db` and `desktop-file-utils`, and both `.github/workflows/ci.yml` and the Linux release job run
+the check, so a roff typo or a missing icon stops a pull request and not a release. It passes here:
+the desktop entry is valid, the man page renders without warnings, the package files are in order.
+
+**The first Arch build found a packaging defect.** A package of this working tree was built with
+`makepkg` (a temporary PKGBUILD, because `packaging/arch/PKGBUILD` builds the released tag): `dist/photocat-0.2.0-1-x86_64.pkg.tar.zst`, **26.08 MiB** compressed and **71.59 MiB** installed, a
+cold build **5m 00s** and the repack **2m 02s** (this machine, `makepkg`; the first build needed
+`CFLAGS`/`LDFLAGS` of Arch unset for the `ring` assembly, the release container keeps them).
+`namcap` then reported the icon theme missing and the optional programs unnamed: the PKGBUILD now
+depends on `hicolor-icon-theme` and carries `optdepends` for `ffmpeg` and `tesseract` (with the
+`rus`/`eng` data). The package's binary prints `photocat 0.2.0`, `--help` works and the installed
+`photocat.1.gz` renders the same page.
+
+**Files.** `packaging/photocat.1` (new), `packaging/check.sh` (new),
+`packaging/linux/{make-deb.sh,build-in-docker.sh,install-deps.sh,README.txt}`,
+`packaging/arch/PKGBUILD`, `packaging/macos/make-app.sh`, `.github/workflows/{ci,release}.yml`,
+`docs/PACKAGING.md`, `plan/BACKLOG.md`, both changelogs.
+
+**Checks.** `bash packaging/check.sh` — 3 lines, no warnings; `cargo test --workspace` **509 passed,
+0 failed, 29 ignored**; `cargo clippy --all-targets` clean; `cargo test --test source_language` 3;
+`bash .pi/skills/enforce-architecture/scripts/check.sh` **51 checks, 0 violations**. The `.deb` build
+itself was not run here (`dpkg-deb` is not installed on this machine); the stage line is the one
+Debian's own packaging uses and the archive is checked by the release job on Ubuntu 24.04.
+
+## Where we are
+
+**M41.1 (done 2026-12-02) — help in two languages and the tour of the key functions.** The owner
+asked for an in-app reference and a tour of the key functions. The answer is one dialog and one
+overlay, not a manual: "Help" in the top bar (the last word of the tools, next to "Settings") opens a
+card shaped like "Settings" — nine topics with icons on the left, the scrolling text on the right,
+the accent "Take the tour" and "Close" in the footer — and the tour walks eleven steps through the
+window itself.
+
+**The card.** The topics are "Getting started", "The views", "Search and filters", "Tags and the AI
+model", "People and faces", "Albums and export", "Integrity and the archive", "Keyboard and
+pointer" and "Privacy and the network". Every word is an English key in the new
+`crates/photocat-core/src/i18n/terms/help.rs` (65 pairs) and passes through `t()`, so the card
+follows "Settings → Interface" without a second file. It names no path of the archive, promises only
+the actions the code has (the OS trash after a confirmation, the two network uses and nothing else)
+and lists the keys that really work: Enter in the search, Esc, Ctrl+A, ←/→/Space/I/F11 in the full
+screen and the right click on a tile.
+
+**The tour.** Eleven steps: welcome, the working catalog, the seven views, search by meaning,
+duplicates and series, people, albums, the calendar, integrity, the trash and settings. A step sets
+the view that shows the function, dims the window except the control, frames the control in a 2 px
+accent line and puts a 390 px card beside it — right, left, below or above, always inside the window
+and never over the target. "Next", "Back", "Skip the tour", Esc and ←/→ move it; the card says "Step
+N of 11" and the last step offers "Finish". The view the tour was opened from comes back at the end
+with one line in the status bar.
+
+**The rects are measured, not guessed.** `App::note_tour` records the rect of every control the
+frame draws (the brand, the catalog block, the whole navigation and each of its seven rows, the
+search well, the filter block, the details panel and the "Settings" button); `begin_frame` clears
+the list, so a narrow window, another language or a pass row moves the spotlight exactly with the
+control. The tour is painted after the content (`App::ui`), including the "Integrity" frame that
+returns early.
+
+**What the budget changed.** The vocabulary did not fit `model.rs` (700 lines): the topics, the
+anchors, the steps and the running tour moved to `model_help.rs` (247 lines), re-exported from
+`model.rs`. `App::new` was at 204 lines, four over the function budget, so the folder picker's home
+became `picker_home()`. No dependency was added and no file on disk is written by any of this.
+
+**Files.** `crates/photocat-core/src/i18n/terms/help.rs` (new), `i18n/terms/mod.rs`, `i18n/table.rs`,
+`crates/photocat/tests/source_language.rs`; `crates/photocat-ui/src/model_help.rs` (new),
+`screens/help.rs` (new), `screens/tour.rs` (new), `screens/mod.rs`, `model.rs`, `lib.rs`, `app.rs`,
+`actions/init.rs`, `actions/pump.rs`, `window.rs`, `shell/top_strip.rs`, `shell/left_panel.rs`,
+`screens/inspector.rs`, `widgets.rs`, `icon/{mod,brush,files}.rs`, `tests/help.rs` (new),
+`docs/UI.md`, `docs/ARCHITECTURE.md`, `plan/I18N.md`, `plan/BACKLOG.md`, both changelogs.
+
+**Checks.** `cargo test --workspace` **509 passed, 0 failed, 29 ignored**; `cargo clippy
+--all-targets` clean; `cargo test --test source_language` 3; `bash
+.pi/skills/enforce-architecture/scripts/check.sh` **51 checks, 0 violations** (the module budget
+forced `model_help.rs` and `picker_home`); `rust-analyzer diagnostics .` 0 errors. The UI tests
+cover the English and Russian card, the "Help" target, the "Take the tour" target, "Next" and the
+view restored after the last step.
+
+## Where we are
+
+**M40.1 (done 2026-12-02) — a slow index run says why.** The owner sent the pass of his Mint machine
+from `runs`: 17 986 files, 283.2 GiB, **15989.1 s** (4:26:29), “Photos: 15976 files (48.8 GiB) in
+1677.5 s · Videos: 2010 files (234.5 GiB) in 14301.8 s · the medium reads 100.9 MiB/s · 3 threads”
+and 6 errors. The arithmetic alone says three things: **89 % of the run is the video phase**; the
+283.2 GiB at the measured 100.9 MiB/s would be 48 minutes, so the pass was not bound by the medium;
+and “3 threads” is `Medium::readers(budget)` — a quarter of a budget of 12, i.e. a machine with 15+
+cores working with 3. What it could not say is *why* a video cost 7.1 s, and that is the question
+this milestone answers.
+
+**What `--diag` prints and keeps.** The report line of M32.2 is unchanged and still one line; with
+`--diag` a block follows it — `index::diag`, one clock read a file, `None` inside without the flag:
+the OS, the cores, the RAM, the `ffmpeg` version; `readers: 3 of 12 · the medium gives 3` or
+`forced, the medium would give 12`; `the medium: 821.2 MiB/s streaming · 504.6 MiB/s scattered`
+(the new `core::media::probe_random` — a 64 KiB chunk from the middle of up to twelve files, reads
+only, ≤ 4 MiB and ≤ 2 s); the folder, the preview profile, the hash algorithm against the stored
+one; `ffprobe` / cover / cover-read-back seconds, covers written, reused and restarted; a line per
+container with its files and seconds; the ten slowest files; the failures with their text. The
+block is stored in the run row's `detail`, so the Reports screen, its text copy and its CSV carry it
+without a schema change. `index --readers N` and `PHOTOCAT_READERS` override the readers the medium
+chose — the lever without which a machine nobody sits at cannot be A/B-ed.
+
+**The failures stop being lost.** The soft error of a file (a video without a cover, an image that
+does not decode) was printed to stderr from inside `photo::process` and nowhere else; `process` now
+answers the text, the worker prints it once, counts it and keeps it (the first 20), so the six files
+of that run would be named after it.
+
+**Measured on the corpus (warm page cache, this 16-core machine, release), fresh cache and DB each.**
+12 readers: **24.0 s** — photos 7.1 s, videos 16.6 s; 3 readers: **39.6 s** — photos 15.0 s, videos
+24.2 s. The video split at 12 readers: `ffprobe` 46.4 s, the cover `ffmpeg` 105.6 s, reading the
+cover back 0.6 s — 9.2 of 16 cores busy in that phase, against 2.25 at 3 readers. Cold cache, 12
+readers: 32.1 s, 1.13 s a video. The second machine's 7.1 s a video is therefore **not** explained
+by the readers alone — the block exists to say what it is, and the next pass there names it.
+
+**Files.** `crates/photocat-engine/src/index/{diag.rs,report.rs}` (new), `index/{mod,photo,writer,tests}.rs`,
+`crates/photocat-core/src/{media,derive/video,derive/tests}.rs`,
+`crates/photocat-cli/src/{index,doctor,lib}.rs`, `crates/photocat-core/src/i18n/terms/reports.rs`,
+`crates/photocat-ui/src/actions/passes.rs`, `crates/photocat-ui/src/tests/shell.rs`,
+`crates/photocat-core/src/i18n/tests.rs` (the new module in the source scan),
+`docs/ARCHITECTURE.md` (§Indexing flow, §Measurements), `plan/BACKLOG.md` §M40, both changelogs.
+
+**Checks.** `cargo test --workspace` **506 passed, 0 failed, 29 ignored**; `cargo clippy --all-targets`
+clean; `cargo test --test source_language` 3; `bash .pi/skills/enforce-architecture/scripts/check.sh`
+**51 checks, 0 violations** (the module budget forced `index/report.rs` out of `index/mod.rs` and
+the medium loop out of `doctor::run`); `rust-analyzer diagnostics .` 0 errors. `photocat index --diag`
+was run end to end on the corpus in both languages.
+
+**Left.** The numbers from the Mint machine: `photocat doctor --probe`, then
+`photocat index --diag --readers 12 --db /tmp/probe.db` on a copy of 20 videos. The readers heuristic
+(ADR 0062 — one streamed sample for a decode-bound pass) is **not** changed on a guess: the scattered
+number it now prints is the evidence a change would need.
+
+## Where we are
 **0.2.0 (released 2026-12-01) — the version is up and the release is out.** The owner asked for the
 release after M39.2 went to `main`; `packaging/version.sh release --push` did the whole step: `auto`
 took **minor** because `[Unreleased]` had `Added`, so 0.1.0 → 0.2.0 in `Cargo.toml` and in the eight

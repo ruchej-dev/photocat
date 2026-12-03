@@ -187,6 +187,31 @@ fn landscape_without_rotation_is_left_alone() {
     let m = probe(r#"{"streams":[{"width":1920,"height":1080}],"format":{}}"#).unwrap();
     assert_eq!((m.width, m.height), (1920, 1080));
     assert_eq!(m.duration_s, 0.0);
+    assert_eq!(m.container, "other", "a file without a container name is still read");
+}
+
+/// M40.1: the container is named for the report, and `ffprobe`'s list of names is taken by its
+/// first word — one class per file, not a string per row.
+#[test]
+fn the_container_is_named_once() {
+    let mp4 = probe(
+        r#"{"streams":[{"width":640,"height":480}],
+            "format":{"duration":"1.0","format_name":"mov,mp4,m4a,3gp,3g2,mj2"}}"#,
+    )
+    .unwrap();
+    assert_eq!(mp4.container, "mov/mp4");
+    let ts = probe(
+        r#"{"streams":[{"width":1920,"height":1080}],
+            "format":{"duration":"3.0","format_name":"mpegts"}}"#,
+    )
+    .unwrap();
+    assert_eq!(ts.container, "mpegts");
+    let avi = probe(
+        r#"{"streams":[{"width":320,"height":240}],
+            "format":{"duration":"9.0","format_name":"avi"}}"#,
+    )
+    .unwrap();
+    assert_eq!(avi.container, "avi");
 }
 
 #[test]

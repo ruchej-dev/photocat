@@ -7,7 +7,9 @@ pub const USAGE: (&str, &str) = (
     r#"photocat — media archive cataloguer
 
 subcommands:
-  index <folder> [--jobs N] [--db PATH]    index a folder
+  index <folder> [--jobs N] [--readers N] [--db PATH] [--diag]
+                                            index a folder; --readers overrides the medium,
+                                            --diag prints where the time went
   stats [--db PATH]                        index statistics
   dupes [--max-dist N] [--csv FILE] [--plan FILE]
                                             find duplicates and similar shots, export the decisions
@@ -46,7 +48,8 @@ subcommands:
   settings [--models-dir DIR] [--model ID] [--max-model-mb N] [--ocr-lang L] [--lang en|ru]
            [--face-threshold X] [--ffmpeg PATH] [--ffprobe PATH] [--tesseract PATH]
                                             show or change the settings
-  doctor                                   what the machine has: programs, OCR languages, model
+  doctor [--probe]                         what the machine has: programs, OCR languages, model;
+                                            --probe measures each folder's medium now
   --version [--json]                       the version, the build date and the release asset
   --check-updates                          ask GitHub for the newest release and print it
   gui [--shots DIR]                         the graphical interface (default); --shots saves every
@@ -56,7 +59,9 @@ default: GUI"#,
     r#"photocat — каталогизатор медиаархива
 
 подкоманды:
-  index <каталог> [--jobs N] [--db PATH]   проиндексировать каталог
+  index <каталог> [--jobs N] [--readers N] [--db PATH] [--diag]
+                                            проиндексировать каталог; --readers задаёт число
+                                            читателей, --diag печатает, куда ушло время
   stats [--db PATH]                        статистика по индексу
   dupes [--max-dist N] [--csv FILE] [--plan FILE]
                                             найти дубли и похожие снимки, выгрузить решения
@@ -95,7 +100,8 @@ default: GUI"#,
   settings [--models-dir DIR] [--model ID] [--max-model-mb N] [--ocr-lang L] [--lang en|ru]
            [--face-threshold X] [--ffmpeg PATH] [--ffprobe PATH] [--tesseract PATH]
                                             показать или изменить настройки
-  doctor                                   что есть на машине: программы, языки OCR, модель
+  doctor [--probe]                         что есть на машине: программы, языки OCR, модель;
+                                            --probe измеряет носитель каждого каталога сейчас
   --version [--json]                       версия, дата сборки и файл релиза для этой системы
   --check-updates                          спросить у GitHub последний релиз и напечатать его
   gui [--shots DIR]                         графический интерфейс (по умолчанию); --shots сохраняет
@@ -129,6 +135,43 @@ pub const TERMS: &[(&str, &str)] = &[
     ("kind", "тип"),
     ("files", "файлов"),
     ("size", "объём"),
+    // --- M40.1: the diagnostics of an index run -------------------------------
+    ("diagnostics", "диагностика"),
+    (
+        "{} streaming · {} scattered",
+        "{} потоком · {} вразброс",
+    ),
+    ("{}: now {}", "{}: сейчас {}"),
+    (
+        "  host: {} · {} · {} RAM, {} available · ffmpeg {}",
+        "  машина: {} · {} · ОЗУ {}, свободно {} · ffmpeg {}",
+    ),
+    (
+        "  readers: {} of {} threads · the medium gives {}",
+        "  читателей: {} из {} потоков · носитель даёт {}",
+    ),
+    (
+        "  readers: {} of {} threads · forced, the medium would give {}",
+        "  читателей: {} из {} потоков · задано вручную, носитель дал бы {}",
+    ),
+    ("  medium: {}", "  носитель: {}"),
+    (
+        "  folder: {} · preview {} px · hash {} (stored {})",
+        "  каталог: {} · превью {} px · хеш {} (в базе {})",
+    ),
+    (
+        "  timed {}: videos {} · probe {} s · cover {} s · hash {} s · covers written {}, reused {}, from the start {}",
+        "  измерено {}: видео {} · опрос {} с · обложка {} с · хеш {} с · обложек создано {}, готовых {}, с начала {}",
+    ),
+    (
+        "  {}: {}, {} s, {} s a file",
+        "  {}: {}, {} с, {} с на файл",
+    ),
+    ("  slowest:", "  самые медленные:"),
+    ("    {} s  {}", "    {} с  {}"),
+    ("  no failures", "  ошибок нет"),
+    ("  failures: {}", "  ошибок: {}"),
+    ("    failure: {}", "    ошибка: {}"),
     // --- the split of the database file (`stats --tables`, M33.6) -------------
     ("object", "объект"),
     ("pages", "страниц"),

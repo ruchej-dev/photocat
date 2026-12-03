@@ -15,8 +15,24 @@ maintainer needs. A release takes the `[Unreleased]` section, gives it a version
 
 ## [Unreleased]
 
+## [0.3.0] — 2026-12-03
+
 ### Added
 
+- `man photocat` is installed with the `.deb` and the Arch package, and the portable Linux and
+  macOS archives carry the same `photocat.1`: every subcommand, the options, the files, the
+  environment, examples and the one promise that the archive is only read [M42.1].
+- The window has a help card in English and in Russian — "Getting started", the views, the search
+  and filters, tags and the model, people, albums, integrity, the keys and the two network uses —
+  and an eleven-step tour that points at the controls themselves, changes the view for each step and
+  gives the view back when it ends [M41.1].
+- `photocat index --diag` says why a run was slow: the readers against the budget and who chose them,
+  the medium streamed and scattered, the seconds inside `ffprobe`, inside the cover frame and in
+  reading the cover back, the cost per container, the ten slowest files and the failures with their
+  text — kept in the run's row, so the Reports screen keeps it too [M40.1].
+- `photocat index --readers N` (or `PHOTOCAT_READERS`) overrides the readers the measured medium
+  chose, and `photocat doctor --probe` measures every folder's medium now instead of printing the
+  stored number [M40.1].
 - The Telegram announcement of a release names what changed: up to six short lines cut from the
   version's section of the changelog — the lead of each bullet, at most two per group — with the
   full list a link away [M38.1].
@@ -30,6 +46,9 @@ maintainer needs. A release takes the `[Unreleased]` section, gives it a version
 
 ### Fixed
 
+- The Arch package declares `hicolor-icon-theme` and names `ffmpeg` and `tesseract` as optional
+  dependencies: `namcap` found the icon theme missing, and the optional programs were not named in
+  the package metadata at all [M42.1].
 - `packaging/version.sh release --push` pushes the branch with the tag; the tag alone left the
   release commit on the machine that cut it — the usage and `docs/PACKAGING.md` promised both, and
   the 0.2.0 release needed a separate `git push origin main` [M38.1].

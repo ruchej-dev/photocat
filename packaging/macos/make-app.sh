@@ -51,7 +51,7 @@ hdiutil create -quiet -volname photocat -srcfolder "$OUTDIR/stage" -ov -format U
 mkdir -p "$OUTDIR/tar/photocat-$VERSION"
 cp -R "$APP" "$OUTDIR/tar/photocat-$VERSION/photocat.app"
 install -m755 "$BIN" "$OUTDIR/tar/photocat-$VERSION/photocat"
-cp "$ROOT/LICENSE" "$ROOT/NOTICE" "$OUTDIR/tar/photocat-$VERSION/"
+cp "$ROOT/LICENSE" "$ROOT/NOTICE" "$ROOT/packaging/photocat.1" "$OUTDIR/tar/photocat-$VERSION/"
 tar -czf "$OUTDIR/photocat-macos-$VERSION.tar.gz" -C "$OUTDIR/tar" "photocat-$VERSION"
 rm -rf "$OUTDIR/tar" "$OUTDIR/stage"
 
