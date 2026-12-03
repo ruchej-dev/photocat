@@ -111,7 +111,8 @@ crates/
   photocat-player/src/   player/ (demux.rs, decode.rs, audio.rs, present.rs)
   photocat-ui/src/       lib.rs declares the modules; theme.rs, text.rs, icon/ (brush.rs, shell.rs,
                          views.rs, files.rs, player.rs), buttons.rs, image.rs, widgets.rs,
-                         frame.rs, model.rs, app.rs (the struct `App`, `run` and the router) and
+                         frame.rs, model.rs and model_help.rs (the help topics, the tour steps and their
+                         anchors, M41), app.rs (the struct `App`, `run` and the router) and
                          tests/ (the frame harness in `mod.rs` and one file per screen)
                          shell/    top_strip, left_panel, ribbon, status_bar, selection, catalog,
                                    chips, years, tags, faces_block, model_block
@@ -121,7 +122,8 @@ crates/
                                    calendar_layers, trash, integrity, integrity_report;
                                    album_dialogs, settings/ (mod, general, model, tags, storage,
                                    programs), update, about (the “What's new” and “About” cards,
-                                   M34.4/M34.8), reports, folders, month_heading
+                                   M34.4/M34.8), help (the help card, M41), tour (the eleven
+                                   steps and the overlay, M41), reports, folders, month_heading
                          actions/  mod.rs, pump.rs — the prologue of a frame and the fourteen pumps
                                    of the background passes — and the rest of `impl App`:
                                    library.rs, albums.rs, selection.rs, passes.rs,

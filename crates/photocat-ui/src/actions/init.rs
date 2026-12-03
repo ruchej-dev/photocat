@@ -205,11 +205,7 @@ impl App {
             reports_selected: None,
             picker_role: crate::app::FolderPick::AddRoot,
             picker_open: false,
-            picker_current: std::env::var_os("USERPROFILE")
-                .or_else(|| std::env::var_os("HOME"))
-                .map(PathBuf::from)
-                .or_else(|| std::env::current_dir().ok())
-                .unwrap_or_else(|| PathBuf::from("/")),
+            picker_current: picker_home(),
             picker_path_input: String::new(),
             picker_entries: Vec::new(),
             picker_error: String::new(),
@@ -228,10 +224,24 @@ impl App {
             available_update: None,
             about_open: false,
             about_facts: None,
+            help_open: false,
+            help_topic: HelpTopic::default(),
+            tour: None,
+            tour_rects: Vec::new(),
             theme_key: None,
             scroll: Scroll::default(),
         };
         me.reload();
         me
     }
+}
+
+/// The folder the built-in picker opens on: the home directory, or the working one, or the root.
+/// A separate function because `App::new` is at the module budget's edge (M41).
+fn picker_home() -> PathBuf {
+    std::env::var_os("USERPROFILE")
+        .or_else(|| std::env::var_os("HOME"))
+        .map(PathBuf::from)
+        .or_else(|| std::env::current_dir().ok())
+        .unwrap_or_else(|| PathBuf::from("/"))
 }

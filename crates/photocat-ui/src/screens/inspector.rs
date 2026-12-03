@@ -21,6 +21,7 @@ impl App {
     /// The right panel: details and actions for the selected file, in the composition of
     /// `photocat_12` (M22.16): a 44 px header band closed by a line and the card below it.
     pub(crate) fn details_panel(&mut self, ui: &mut egui::Ui) {
+        self.note_tour(crate::app::TourAnchor::Details, ui.max_rect());
         panel_edge(ui, true);
         let lang = self.settings.lang;
         let th = theme(ui);

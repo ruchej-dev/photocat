@@ -3,7 +3,7 @@
 use photocat_data::db;
 use photocat_ml::embed;
 use photocat_core::i18n::{self, t};
-use crate::app::{App, IntegrityJob, PassKind, View};
+use crate::app::{App, IntegrityJob, PassKind, TourAnchor, View};
 use crate::buttons::*;
 use crate::frame::*;
 use crate::icon::*;
@@ -76,11 +76,12 @@ impl App {
         // the middle and the tools keep to the right edge.
         let brand_w = BRAND_MARK + BRAND_GAP + text_width(ui, "photocat", 14.0);
         let settings_w = WordButton::new(Icon::Settings, t(lang, "Settings")).size(ui).0;
+        let help_w = WordButton::new(Icon::Help, t(lang, "Help")).size(ui).0;
         let zoom_w = 8.0 + 14.0 + 6.0 + TILE_SLIDER_W + 8.0;
         // The details toggle has nothing to toggle on the "People" screen: its right panel always
         // holds the group list (M22.26).
         let details_toggle = self.view != View::Faces;
-        let mut right_w = settings_w + zoom_w + gap;
+        let mut right_w = settings_w + help_w + zoom_w + 2.0 * gap;
         if details_toggle {
             right_w += 28.0 + gap;
         }
@@ -90,6 +91,7 @@ impl App {
             row.min,
             egui::pos2(row.left() + brand_w + 4.0, row.bottom()),
         );
+        self.note_tour(TourAnchor::Brand, left);
         // The mark is the logo, not a glyph (M26.20): one texture, painted in the accent of the
         // theme, so the light theme gets its own `#b45309` without a second file or a second drawing.
         let mark = self.mark_texture(ui.ctx());
@@ -115,8 +117,14 @@ impl App {
         ui.scope_builder(egui::UiBuilder::new().max_rect(right), |ui| {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = gap;
-                if word_button(ui, Icon::Settings, t(lang, "Settings")).clicked() {
+                let settings = word_button(ui, Icon::Settings, t(lang, "Settings"));
+                self.note_tour(TourAnchor::Settings, settings.rect);
+                if settings.clicked() {
                     self.settings_open = true;
+                }
+                let help = word_button(ui, Icon::Help, t(lang, "Help"));
+                if help.clicked() {
+                    self.open_help();
                 }
                 if details_toggle {
                     let hint = if self.details_open {
@@ -124,9 +132,10 @@ impl App {
                     } else {
                         t(lang, "Details")
                     };
-                    if toggle_icon_button(ui, Icon::DockToRight, 28.0, self.details_open, hint)
-                        .clicked()
-                    {
+                    let details =
+                        toggle_icon_button(ui, Icon::DockToRight, 28.0, self.details_open, hint);
+                    self.note_tour(TourAnchor::Details, details.rect);
+                    if details.clicked() {
                         self.details_open = !self.details_open;
                     }
                 }
@@ -145,6 +154,7 @@ impl App {
                 egui::pos2(x, row.top() + (TOP_H - SEARCH_H) * 0.5),
                 egui::pos2(x + w, row.top() + (TOP_H + SEARCH_H) * 0.5),
             );
+            self.note_tour(TourAnchor::Search, rect);
             ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
                 ui.allocate_ui_with_layout(
                     egui::vec2(w, SEARCH_H),

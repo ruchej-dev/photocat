@@ -76,6 +76,7 @@ impl App {
         self.limited_modal(ctx);
         self.update_modal(ctx);
         self.about_modal(ctx);
+        self.help_modal(ctx);
         self.poll_photo(ctx);
         self.poll_video(ctx);
 

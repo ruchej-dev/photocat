@@ -17,6 +17,10 @@ maintainer needs. A release takes the `[Unreleased]` section, gives it a version
 
 ### Added
 
+- The window has a help card in English and in Russian — "Getting started", the views, the search
+  and filters, tags and the model, people, albums, integrity, the keys and the two network uses —
+  and an eleven-step tour that points at the controls themselves, changes the view for each step and
+  gives the view back when it ends [M41.1].
 - `photocat index --diag` says why a run was slow: the readers against the budget and who chose them,
   the medium streamed and scattered, the seconds inside `ffprobe`, inside the cover frame and in
   reading the cover back, the cost per container, the ten slowest files and the failures with their

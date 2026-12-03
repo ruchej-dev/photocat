@@ -235,7 +235,7 @@ pub(crate) fn nav_item(
     icon: Icon,
     text: &str,
     count: Option<String>,
-) {
+) -> egui::Response {
     let selected = *current == view;
     let th = theme(ui);
     let (rect, resp) =
@@ -298,6 +298,7 @@ pub(crate) fn nav_item(
     if resp.clicked() {
         *current = view;
     }
+    resp
 }
 
 

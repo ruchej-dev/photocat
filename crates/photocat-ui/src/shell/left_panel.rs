@@ -3,7 +3,7 @@
 use photocat_data::db;
 use photocat_ml::embed;
 use photocat_core::i18n::t;
-use crate::app::{App, KindFilter, View, PATH_DATE_HINT};
+use crate::app::{App, KindFilter, TourAnchor, View, PATH_DATE_HINT};
 use crate::buttons::*;
 use crate::frame::*;
 use crate::icon::*;
@@ -59,16 +59,22 @@ impl App {
                 }
             });
         });
+        let catalog_top = ui.cursor().top();
         ui.add_space(2.0);
         self.catalog_block(ui);
         ui.add_space(4.0);
         hairline(ui);
+        self.note_tour(
+            TourAnchor::Catalog,
+            egui::Rect::from_x_y_ranges(ui.max_rect().x_range(), egui::Rangef::new(catalog_top, ui.cursor().top())),
+        );
 
         // The map of the application — two groups with numbers on the right (PhotoPrism: Library / Tools).
         // The number explains the price of an item before a click: 103 groups, 617 faces, 3 in the trash.
+        let nav_top = ui.cursor().top();
         nav_section(ui, t(lang, "LIBRARY"));
         let was_albums = self.view == View::Albums;
-        nav_item(
+        let grid = nav_item(
             ui,
             &mut self.view,
             View::Grid,
@@ -76,7 +82,8 @@ impl App {
             t(lang, "All files"),
             Some(self.items.len().to_string()),
         );
-        nav_item(
+        self.note_tour(TourAnchor::NavGrid, grid.rect);
+        let albums = nav_item(
             ui,
             &mut self.view,
             View::Albums,
@@ -84,7 +91,8 @@ impl App {
             t(lang, "Albums"),
             Some(self.albums.len().to_string()),
         );
-        nav_item(
+        self.note_tour(TourAnchor::NavAlbums, albums.rect);
+        let calendar = nav_item(
             ui,
             &mut self.view,
             View::Calendar,
@@ -92,7 +100,8 @@ impl App {
             t(lang, "Calendar"),
             None,
         );
-        nav_item(
+        self.note_tour(TourAnchor::NavCalendar, calendar.rect);
+        let people = nav_item(
             ui,
             &mut self.view,
             View::Faces,
@@ -100,8 +109,9 @@ impl App {
             t(lang, "People"),
             Some(self.face_clusters.len().to_string()),
         );
+        self.note_tour(TourAnchor::NavPeople, people.rect);
         nav_section(ui, t(lang, "TOOLS"));
-        nav_item(
+        let dupes = nav_item(
             ui,
             &mut self.view,
             View::Dupes,
@@ -109,7 +119,8 @@ impl App {
             t(lang, "Duplicates & series"),
             Some(self.groups.len().to_string()),
         );
-        nav_item(
+        self.note_tour(TourAnchor::NavDupes, dupes.rect);
+        let integrity = nav_item(
             ui,
             &mut self.view,
             View::Integrity,
@@ -117,13 +128,19 @@ impl App {
             t(lang, "Integrity"),
             None,
         );
-        nav_item(
+        self.note_tour(TourAnchor::NavIntegrity, integrity.rect);
+        let trash = nav_item(
             ui,
             &mut self.view,
             View::Trash,
             Icon::Delete,
             t(lang, "Trash"),
             Some(self.trash_items.len().to_string()),
+        );
+        self.note_tour(TourAnchor::NavTrash, trash.rect);
+        self.note_tour(
+            TourAnchor::Nav,
+            egui::Rect::from_x_y_ranges(ui.max_rect().x_range(), egui::Rangef::new(nav_top, ui.cursor().top())),
         );
         // "Album order" lives only inside an open album: outside it the sort returns to the date,
         // so that the "All files" grid does not stand still silently.
@@ -138,6 +155,7 @@ impl App {
             self.album_open(id);
         }
 
+        let filter_top = ui.cursor().top();
         ui.add_space(8.0);
         hairline(ui);
         nav_section(ui, t(lang, "FILTER"));
@@ -216,6 +234,10 @@ impl App {
         if preview_click {
             self.only_no_preview = !self.only_no_preview;
         }
+        self.note_tour(
+            TourAnchor::Filter,
+            egui::Rect::from_x_y_ranges(ui.max_rect().x_range(), egui::Rangef::new(filter_top, ui.cursor().top())),
+        );
         // The threshold is pinned (M25.6): it cuts the cloud that scrolls below it, so it must not
         // scroll away from the chips it explains. The counts are computed once for the slider's
         // note and for the chips below (M25.10's measurement caught the double cost).
