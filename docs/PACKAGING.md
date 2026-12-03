@@ -13,18 +13,22 @@ A tag `vX.Y.Z` produces these files on the release page, with `SHA256SUMS.txt` b
 |---|---|---|
 | `photocat_X.Y.Z_amd64.deb` | Ubuntu 24.04+, Debian 13+, Linux Mint 22+ (every apt system) | `sudo apt install ./photocat_X.Y.Z_amd64.deb` |
 | `photocat-X.Y.Z-1-x86_64.pkg.tar.zst` | Arch Linux | `sudo pacman -U photocat-X.Y.Z-1-x86_64.pkg.tar.zst` |
-| `photocat-X.Y.Z-linux-x86_64.tar.gz` | any distribution with glibc 2.39 or newer that is not packaged above | unpack and run `./photocat` |
+| `photocat-X.Y.Z-linux-x86_64.tar.gz` | any distribution with glibc 2.39 or newer that is not packaged above | unpack and run `./photocat`; the manual is `./photocat.1` |
 | `photocat-X.Y.Z-windows-x86_64.zip` | Windows 10/11, x86_64 | unpack anywhere, run `photocat.cmd` |
 | `photocat-macos-X.Y.Z.dmg` | macOS 11+, Apple Silicon | open, drag `photocat.app` into Applications |
-| `photocat-macos-X.Y.Z.tar.gz` | the same, without the disk image, plus the plain binary | unpack and run |
+| `photocat-macos-X.Y.Z.tar.gz` | the same, without the disk image, plus the plain binary and the manual | unpack and run |
 
 The `.deb` and the Arch package install the same tree:
 
     /usr/bin/photocat
     /usr/share/applications/photocat.desktop
     /usr/share/icons/hicolor/{16x16,32x32,48x48,64x64,128x128,256x256}/apps/photocat.png
+    /usr/share/man/man1/photocat.1.gz  (the CLI manual; plain 1 in the Arch package)
     /usr/share/doc/photocat/           (copyright, NOTICE, changelog — the .deb)
     /usr/share/licenses/photocat/      (LICENSE, NOTICE — the Arch package)
+
+After an install, `man photocat` prints the manual. The portable Linux and macOS archives carry the
+same `photocat.1` next to the binary.
 
 ## What the program needs from the system
 
@@ -78,7 +82,8 @@ workflow of the tag starts (M38.1).
 `.github/workflows/release.yml` then runs five jobs in parallel for that tag:
 
 1. **Linux** — in an `ubuntu:24.04` container: `packaging/linux/install-deps.sh` installs the
-   development packages and builds libjpeg-turbo 3.2.1 statically, then a release build, `strip`,
+   development packages and builds libjpeg-turbo 3.2.1 statically, `packaging/check.sh` renders the
+   man page and checks the desktop entry and icons, then a release build, `strip`,
    `photocat --help`/`doctor` as a smoke test, then the `.deb` (`packaging/linux/make-deb.sh`) and
    the `.tar.gz`. The `.deb` is installed into the container and started once before it is published.
 2. **Arch** — in an `archlinux:base-devel` container: `makepkg` over `packaging/arch/PKGBUILD` as a
@@ -179,6 +184,7 @@ Every recipe is in the repository and does not depend on GitHub.
 
 **Linux (the same image and the same steps as CI):**
 
+    bash packaging/check.sh                      # the desktop entry, the icons and the man page
     bash packaging/linux/build-in-docker.sh      # dist/*.deb and dist/*.tar.gz; needs docker
 
 **Arch Linux:**

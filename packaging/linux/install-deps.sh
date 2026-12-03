@@ -29,7 +29,8 @@ apt() { $SUDO env DEBIAN_FRONTEND=noninteractive apt-get "$@"; }
 
 apt update
 apt install -y --no-install-recommends \
-  build-essential pkg-config curl ca-certificates file dpkg-dev cmake nasm \
+  build-essential pkg-config curl ca-certificates file dpkg-dev cmake nasm man-db \
+  desktop-file-utils \
   libasound2-dev \
   libx11-dev libxcursor-dev libxrandr-dev libxi-dev \
   libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev \

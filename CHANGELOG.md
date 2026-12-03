@@ -17,6 +17,9 @@ maintainer needs. A release takes the `[Unreleased]` section, gives it a version
 
 ### Added
 
+- `man photocat` is installed with the `.deb` and the Arch package, and the portable Linux and
+  macOS archives carry the same `photocat.1`: every subcommand, the options, the files, the
+  environment, examples and the one promise that the archive is only read [M42.1].
 - The window has a help card in English and in Russian — "Getting started", the views, the search
   and filters, tags and the model, people, albums, integrity, the keys and the two network uses —
   and an eleven-step tour that points at the controls themselves, changes the view for each step and
@@ -41,6 +44,9 @@ maintainer needs. A release takes the `[Unreleased]` section, gives it a version
 
 ### Fixed
 
+- The Arch package declares `hicolor-icon-theme` and names `ffmpeg` and `tesseract` as optional
+  dependencies: `namcap` found the icon theme missing, and the optional programs were not named in
+  the package metadata at all [M42.1].
 - `packaging/version.sh release --push` pushes the branch with the tag; the tag alone left the
   release commit on the machine that cut it — the usage and `docs/PACKAGING.md` promised both, and
   the 0.2.0 release needed a separate `git push origin main` [M38.1].

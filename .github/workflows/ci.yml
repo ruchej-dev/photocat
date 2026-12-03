@@ -93,6 +93,9 @@ jobs:
       - name: Run architecture enforcement
         run: bash .pi/skills/enforce-architecture/scripts/check.sh
 
+      - name: Check the packaging files
+        run: bash packaging/check.sh
+
   source-language-check:
     name: Source language check
     runs-on: ubuntu-24.04

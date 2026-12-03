@@ -20,6 +20,8 @@ Then run it:
     ./photocat index ~/Pictures
     ./photocat doctor       # what is present: ffmpeg, tesseract, the model
 
+The manual of the commands is next to the binary: `man ./photocat.1`.
+
 `ffmpeg`/`ffprobe` and `tesseract` are optional: they add video covers and text recognition, and the
 program says which part is unavailable without them. The ML weights (tags, semantic search, faces)
 are downloaded by the program itself from Settings, with a press and a progress row — nothing is

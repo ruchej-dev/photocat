@@ -21,6 +21,9 @@ trap 'rm -rf "$STAGE"' EXIT
 install -Dm755 "$BIN" "$STAGE/usr/bin/$PKG"
 install -Dm644 "$ROOT/packaging/linux/photocat.desktop" \
   "$STAGE/usr/share/applications/$PKG.desktop"
+# The manual of the CLI: one roff file in the source tree, compressed as Debian policy asks.
+install -d "$STAGE/usr/share/man/man1"
+gzip -9n -c "$ROOT/packaging/photocat.1" > "$STAGE/usr/share/man/man1/$PKG.1.gz"
 # hicolor wants 16 through 256 (M34.6 added 16 and 48 for the Windows resource, where the same
 # drawings are reused; the deb gets them too, so a 16 px menu row and a 48 px launcher show the mark).
 for size in 16 32 48 64 128 256; do

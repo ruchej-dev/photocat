@@ -1,0 +1,303 @@
+.TH PHOTOCAT 1 "" "" "User Commands"
+.SH NAME
+photocat \- local-first catalog for a family photo and video archive
+.SH SYNOPSIS
+.B photocat
+.RI [ command ]
+.RI [ options ]
+.SH DESCRIPTION
+.B photocat
+indexes a folder into a local SQLite catalogue: previews, EXIF dates and places, duplicate and
+series groups by perceptual hash, CLIP tags and semantic search, text recognized on documents and
+screenshots, faces with names, and albums as rows of the database.
+.PP
+The archive is only read. The program writes its database, previews, face crops and models under
+the user's cache and never renames, moves or deletes a file in the archive. The two actions that
+touch a file are explicit and confirmed: "Empty the trash" moves a file to the system trash, and
+"Export to disk" copies an album to a folder the owner chooses.
+.PP
+Without a command,
+.B photocat
+opens the graphical window. The window is the main way to work with the archive; the commands below
+are the same passes without a screen and are useful for scripts, diagnostics and a machine with no
+display.
+.SH COMMANDS
+.SS The window and the catalogue
+.TP
+.B gui [\-\-shots DIR]
+Open the graphical window. With
+.B \-\-shots
+the window walks the screens documented in
+.IR docs/SCREENSHOTS.md ,
+waits for the previews and the model to settle and writes the pictures to
+.IR DIR .
+.TP
+.B index \fIfolder\fR [\-\-jobs N] [\-\-readers N] [\-\-db PATH] [\-\-diag]
+Index a folder. Only new and changed files are read; the path, the size and the modification time
+decide. The pass computes the hash, the date, the dimensions, the sharpness and a preview of the
+chosen profile, and gives a video its cover through
+.BR ffmpeg .
+.B \-\-readers
+overrides the number of readers the measured medium chose.
+.B \-\-diag
+ends the report with the machine, the medium, the video steps, the ten slowest files and the
+failures.
+.TP
+.B stats [\-\-db PATH]
+Print what the catalogue holds: files, photos, videos, bytes, dates, duplicates and the state of the
+passes.
+.TP
+.B doctor [\-\-probe]
+Report what the machine has: the version, the programs on
+.BR PATH ,
+the OCR languages, the models and the cache. With
+.B \-\-probe
+it measures the medium of every folder now instead of printing the stored number.
+.SS Duplicates and the showcase
+.TP
+.B dupes [\-\-max-dist N] [\-\-csv FILE] [\-\-plan FILE]
+Find duplicate and similar shots. The threshold is the number of different bits between two dHash
+values; 6 is the default.
+.B \-\-csv
+exports the groups and
+.B \-\-plan
+exports the decisions.
+.TP
+.B organize \-\-out DIR [\-\-by day|month|event] [\-\-name TEMPLATE] [\-\-exclude-dup] [\-\-apply]
+Plan the date showcase by day, month or event. Without
+.B \-\-apply
+it is a dry run. The names may use
+.BR {date} ,
+.BR {time} ,
+.B {camera}
+and
+.BR {tag} .
+.B \-\-exclude-dup
+leaves out the files marked spare.
+.SS Integrity
+.TP
+.B verify \fIa\fR \fIb\fR [\-\-jobs N] [\-\-all]
+Compare two copies: size first, then sha256. It reports what is missing, what differs and what is the
+same, and exits 1 when the copies differ.
+.TP
+.B verify \-\-manifest \fIFILE\fR \fIfolder\fR
+Check a folder against a sha256 manifest.
+.TP
+.B manifest \fI[DIR]\fR [\-\-out FILE] [\-\-jobs N]
+Write a sha256 snapshot of a folder in
+.BR sha256sum (1)
+format for a later check.
+.SS Search, tags and the model
+.TP
+.B embed [\-\-jobs N] [\-\-batch N] [\-\-refresh] [\-\-retag]
+Compute CLIP embeddings and tags with the local model.
+.B \-\-refresh
+recomputes the vectors and
+.B \-\-retag
+applies the current tag dictionary to the stored vectors without reading the photos again.
+.TP
+.B tags [\-\-list] [\-\-add LABEL \-\-prompt TEXT] [\-\-enable ID] [\-\-disable ID] [\-\-rm ID] [\-\-export FILE] [\-\-import FILE] [\-\-reset]
+Read and edit the model's tag dictionary: labels, prompts and their order. The dictionary belongs to
+the active model and lives in the catalogue.
+.TP
+.B search \fIquery\fR [\-\-top N] [\-\-text]
+Search by meaning with CLIP, or with
+.B \-\-text
+search in the text recognized on the photos.
+.TP
+.B clusters [\-\-k N] [\-\-out FILE]
+Cluster the stored vectors and write a report with examples. The report names archive paths and is
+local only.
+.TP
+.B eval \-\-folder DIR \-\-out DIR [\-\-sample N]
+Build a labelled sample: sample pictures, an empty
+.B labels.csv
+for the owner and contact sheets.
+.TP
+.B eval \-\-labels FILE
+Measure top-1, top-3 and confidence of the tags against a filled
+.BR labels.csv .
+.TP
+.B models [list|check|download \-\-id ID \-\-yes]
+List the model catalogue, verify every downloaded weight set by sha256, or download one after the
+explicit
+.B \-\-yes
+consent. The weights are stored on disk; nothing is installed by a package.
+.SS People and text
+.TP
+.B faces [\-\-jobs N] [\-\-threshold X] [\-\-dry-run] [\-\-recluster] [\-\-list] [\-\-quarantine]
+Detect faces, compute embeddings and build groups.
+.B \-\-dry-run
+plans the pass,
+.B \-\-recluster
+rebuilds the groups,
+.B \-\-list
+prints the groups and
+.B \-\-quarantine
+prints the automatic matches waiting for the owner.
+.TP
+.B faces download \-\-yes
+Download the face model after consent.
+.TP
+.B faces label \-\-id N \-\-name NAME
+Name a face group.
+.TP
+.B faces split \-\-id N
+Take a face out of its group.
+.TP
+.B faces confirm \-\-id N | confirm \-\-all | reject \-\-id N | reject \-\-all
+Answer the proposals in the quarantine.
+.TP
+.B ocr [\-\-jobs N] [\-\-all] [\-\-dry-run] [\-\-file PATH]
+Recognize text on documents and screenshots with
+.BR tesseract .
+.B \-\-all
+takes every candidate rather than the heuristic,
+.B \-\-dry-run
+only counts the candidates and
+.B \-\-file
+reads one picture.
+.SS Albums
+.TP
+.B albums list [\-\-tree]
+List the album tree.
+.TP
+.B albums new \-\-name NAME [\-\-parent ID] [\-\-note TEXT]
+Create an album or a sub-album. The name is unique among its siblings.
+.TP
+.B albums rename \-\-id N \-\-name NAME
+Rename an album.
+.TP
+.B albums move \-\-id N \-\-parent ID [\-\-position K]
+Move an album in the tree.
+.TP
+.B albums add \-\-id N PATH...
+.TP
+.B albums remove \-\-id N PATH...
+Add or remove indexed files. The files on disk are not touched.
+.TP
+.B albums delete \-\-id N [\-\-yes]
+Remove an album and its rows, not its files.
+.TP
+.B albums show \-\-id N [\-\-tree]
+Show one album and its files.
+.TP
+.B export \-\-album N \-\-out DIR [\-\-name TEMPLATE] [\-\-apply]
+Export an album as file copies in album order. Without
+.B \-\-apply
+it shows the plan. This is the one command that creates files in the destination folder, after the
+plan and by an explicit press.
+.SS Settings and the version
+.TP
+.B settings [\-\-models-dir DIR] [\-\-model ID] [\-\-max-model-mb N] [\-\-ocr-lang L] [\-\-lang en|ru] [\-\-face-threshold X] [\-\-ffmpeg PATH] [\-\-ffprobe PATH] [\-\-tesseract PATH]
+Show or change the settings. Without options it prints the current values.
+.TP
+.B \-\-version [\-\-json]
+Print the one version from
+.BR Cargo.toml ,
+the build date and the release asset for this system.
+.TP
+.B \-\-check-updates
+Ask GitHub for the newest release. This is a network request, and it sends nothing about the
+archive.
+.SH OPTIONS
+.TP
+.BI \-\-db " PATH"
+Use another catalogue instead of
+.IR ~/.cache/photocat/photocat.db .
+Most commands that read the catalogue accept it.
+.TP
+.BI \-\-jobs " N"
+The number of worker threads for a pass. The default is the setting, measured against the machine's
+cores and memory.
+.TP
+.BI \-\-out " PATH"
+The destination of a report, a manifest, a plan or an album export.
+.PP
+The full list of flags of a command is printed by
+.BR "photocat \-\-help" .
+.SH FILES
+.TP
+.I ~/.cache/photocat/photocat.db
+The SQLite catalogue.
+.TP
+.I ~/.cache/photocat/thumbs/
+Previews, one profile per size and quality.
+.TP
+.I ~/.cache/photocat/faces/
+Face crops, 112 by 112 pixels.
+.TP
+.I ~/.cache/photocat/models/
+The model weights, downloaded after consent and checked by sha256.
+.PP
+If
+.B XDG_CACHE_HOME
+is set, the folder is
+.IR $XDG_CACHE_HOME/photocat .
+.B PHOTOCAT_CACHE
+overrides both; the portable Windows launcher uses it to keep the data next to the program.
+.SH ENVIRONMENT
+.TP
+.B PHOTOCAT_CACHE
+The folder for the database, previews, face crops and models.
+.TP
+.B PHOTOCAT_READERS
+The number of readers of an index pass when
+.B \-\-readers
+is not given.
+.TP
+.B XDG_CACHE_HOME
+The base of the cache folder when
+.B PHOTOCAT_CACHE
+is not set.
+.TP
+.B PATH
+Where
+.BR ffmpeg ,
+.B ffprobe
+and
+.B tesseract
+are looked for when their paths are not set in the settings.
+.SH EXIT STATUS
+0 on success. 1 on a refused command, a missing folder, a damaged database, a failed pass or a
+comparison that found a difference.
+.SH EXAMPLES
+.TP
+.B photocat gui
+Open the window.
+.TP
+.B photocat index ~/Pictures
+Index a folder into the cache.
+.TP
+.B photocat search "beach" \-\-top 20
+Find the photos that look like a beach.
+.TP
+.B photocat dupes \-\-max-dist 6
+Find duplicate and similar shots.
+.TP
+.B photocat organize \-\-out ~/showcase \-\-by month
+Show the date plan; add
+.B \-\-apply
+to build it.
+.TP
+.B photocat verify \-\-manifest ~/archive.sha256 ~/Pictures
+Check the archive against the saved snapshot.
+.TP
+.B photocat doctor
+See what is present and what is missing on this machine.
+.SH NOTES
+The model weights are not in the package. They are downloaded by the binary itself, over HTTPS,
+after an explicit consent in "Settings → AI model", and verified by sha256. Photos, paths, names,
+dates, tags and queries never leave the machine.
+.PP
+The in-window reference and the tour of the key functions are opened by "Help" in the top bar; the
+same words are in English and in Russian.
+.SH SEE ALSO
+.BR ffmpeg (1),
+.BR ffprobe (1),
+.BR tesseract (1),
+.BR sha256sum (1)
+.PP
+The project page:
+.UR https://ruchej-dev.github.io/photocat/
+.UE
