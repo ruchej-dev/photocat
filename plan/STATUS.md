@@ -3,7 +3,27 @@
 > From M21 on this file is written in English; the older entries were translated from the Russian
 > original in M21.8 and the numbers were kept. See `plan/I18N.md`.
 
-STATE: released:0.2.0 (2026-12-01 — `packaging/version.sh release --push` took 0.1.0 to 0.2.0 by
+STATE: done:M42.1 (the manual page: `packaging/photocat.1` is one roff file with NAME, SYNOPSIS,
+DESCRIPTION, COMMANDS for every subcommand of `--help`, OPTIONS, FILES, ENVIRONMENT, EXIT STATUS,
+EXAMPLES, NOTES and SEE ALSO — the archive is read only, the two actions that touch a file are
+explicit, the weights are downloaded after consent, and no version or date is hardcoded, so the one
+version stays in `Cargo.toml`; the `.deb` installs `/usr/share/man/man1/photocat.1.gz`, the Arch
+package installs the plain page, and the portable Linux and macOS archives carry it next to the
+binary; the new `packaging/check.sh` renders the page with `man --warnings`, validates the desktop
+entry when `desktop-file-validate` is present and checks the six icon sizes, and both CI and the
+Linux release call it; `packaging/linux/install-deps.sh` now installs `man-db` and
+`desktop-file-utils`; `docs/PACKAGING.md` and the portable README name the path and `man ./photocat.1`)
+→ done:M41.1 (help in both languages and the eleven-step tour of the key functions: “Help” in
+the top bar opens one card of nine topics — getting started, the views, search and filters, tags and
+the model, people and faces, albums and export, integrity, keys, privacy and the two network uses —
+whose 65 strings live in the new `terms/help.rs` and go through `i18n::t`, so the card is English or
+Russian with the window; the accent “Take the tour” runs eleven steps, each darkens everything but
+one control, frames it in the accent, changes the view to the function behind the card and gives the
+view it was opened from back at the end — the rects are recorded by the frame that draws the widgets
+(`App::note_tour`), not guessed from the layout, and Next/Back/Skip/Esc/←/→ move it; the module
+budget forced the vocabulary into `model_help.rs` and the folder-picker home out of `App::new`; three
+new UI tests cover the card in both languages, the “Help” and “Take the tour” targets, “Next”, the
+recorded rects and the view restored after the finish) → released:0.2.0 (2026-12-01 — `packaging/version.sh release --push` took 0.1.0 to 0.2.0 by
 `auto` (the `[Unreleased]` section had `Added`), moved `Cargo.toml` and the eight workspace crates of
 `Cargo.lock`, opened `## [0.2.0] — 2026-12-01` in both changelogs above a new empty `[Unreleased]`,
 committed "Release 0.2.0" and tagged `v0.2.0`; the release carries the work of M28–M39 — the
@@ -153,7 +173,7 @@ binary `crates/photocat`; the layer map is a compile error, `cargo tree` states 
 crates);
 the product builds the 2026-11-27 plan asked
 for (ADR 0056) shipped as the release pipeline of 2026-11-29 — ADR 0053 and 0054 — with one
-difference: the man page is still missing.
+difference at the time: the man page was missing (added in M42.1).
 → done:M28.3 (AUR: the PKGBUILD AUR carries is built from the release tarball with a real checksum, `push-to-aur.sh` commits the PKGBUILD and its `.SRCINFO`, and the name `photocat` was free; the channel: an `announce` job posts a plain-text message with the version and the release link, guarded by two secrets) → released:0.1.0 (2026-11-29 — the tag `v0.1.0` published a `.deb` 19 616 072 B, an Arch package
 25 732 482 B, a portable Linux folder 27 954 723 B, a Windows zip 33 307 055 B, a macOS `.dmg`
 26 386 590 B and `.tar.gz` 46 395 953 B with `SHA256SUMS.txt`; all five jobs green; the Arch job
@@ -243,8 +263,112 @@ pane — inside the 16 ms the criterion asks. What it replaced blocked the frame
 
 **Left.** M35 is closed, and with it the queue M29–M35. What remains waits for the owner: M37.4b —
 his Windows numbers for `2 156.MOV` (criterion 3) and the frame path that follows them (5); M28.2 —
-a Linux package for Ubuntu 22.04/Debian 12, which needs his call on the older glibc floor; and the
-man page of ADR 0053, still missing from the package.
+a Linux package for Ubuntu 22.04/Debian 12, which needs his call on the older glibc floor.
+
+## Where we are
+
+**M42.1 (done 2026-12-03) — the manual page.** The M28.1 plan asked for `photocat.1` and the release
+went out without it; the owner named the missing task. The page is now one roff file in the source
+tree and every Linux package carries it.
+
+**What the page says.** `packaging/photocat.1` has the sections a `man 1` page is read in — `NAME`,
+`SYNOPSIS`, `DESCRIPTION`, `COMMANDS` grouped by the work (the window and the catalogue, duplicates
+and the showcase, integrity, search and the model, people and text, albums, settings), `OPTIONS`,
+`FILES`, `ENVIRONMENT`, `EXIT STATUS`, `EXAMPLES`, `NOTES` and `SEE ALSO` — and names every
+subcommand of `--help`: `gui`, `index`, `stats`, `doctor`, `dupes`, `organize`, `verify`, `manifest`,
+`embed`, `tags`, `search`, `clusters`, `eval`, `models`, `faces` with its six actions, `ocr`,
+`albums` with its seven, `export`, `settings`, `--version` and `--check-updates`. The invariants are
+on the page and not only in the repository: the archive is read only, the two actions that touch a
+file are explicit and confirmed, the weights are downloaded after consent and checked by sha256, and
+the data lives under `~/.cache/photocat` (or `$XDG_CACHE_HOME/photocat`, or `$PHOTOCAT_CACHE`).
+`PHOTOCAT_READERS`, `PATH` for `ffmpeg`/`ffprobe`/`tesseract`, exit status and six examples are
+there too.
+
+**Where it is installed.** `packaging/linux/make-deb.sh` writes
+`/usr/share/man/man1/photocat.1.gz` with `gzip -9n`; `packaging/arch/PKGBUILD` installs the plain
+`photocat.1` and lets pacman compress it; `packaging/linux/build-in-docker.sh` and the Linux release
+job copy it into the portable folder; `packaging/macos/make-app.sh` puts it into the macOS `.tar.gz`.
+The page has no version and no date in `.TH`, because the project keeps one version in
+`Cargo.toml` (ADR 0068) and a second copy would go stale on the next release.
+
+**The check.** `packaging/check.sh` (new) renders the page with `man --warnings`, fails on any
+warning, validates `packaging/linux/photocat.desktop` when `desktop-file-validate` is installed and
+checks the six icon sizes (16/32/48/64/128/256). `packaging/linux/install-deps.sh` installs
+`man-db` and `desktop-file-utils`, and both `.github/workflows/ci.yml` and the Linux release job run
+the check, so a roff typo or a missing icon stops a pull request and not a release. It passes here:
+the desktop entry is valid, the man page renders without warnings, the package files are in order.
+
+**The first Arch build found a packaging defect.** A package of this working tree was built with
+`makepkg` (a temporary PKGBUILD, because `packaging/arch/PKGBUILD` builds the released tag): `dist/photocat-0.2.0-1-x86_64.pkg.tar.zst`, **26.08 MiB** compressed and **71.59 MiB** installed, a
+cold build **5m 00s** and the repack **2m 02s** (this machine, `makepkg`; the first build needed
+`CFLAGS`/`LDFLAGS` of Arch unset for the `ring` assembly, the release container keeps them).
+`namcap` then reported the icon theme missing and the optional programs unnamed: the PKGBUILD now
+depends on `hicolor-icon-theme` and carries `optdepends` for `ffmpeg` and `tesseract` (with the
+`rus`/`eng` data). The package's binary prints `photocat 0.2.0`, `--help` works and the installed
+`photocat.1.gz` renders the same page.
+
+**Files.** `packaging/photocat.1` (new), `packaging/check.sh` (new),
+`packaging/linux/{make-deb.sh,build-in-docker.sh,install-deps.sh,README.txt}`,
+`packaging/arch/PKGBUILD`, `packaging/macos/make-app.sh`, `.github/workflows/{ci,release}.yml`,
+`docs/PACKAGING.md`, `plan/BACKLOG.md`, both changelogs.
+
+**Checks.** `bash packaging/check.sh` — 3 lines, no warnings; `cargo test --workspace` **509 passed,
+0 failed, 29 ignored**; `cargo clippy --all-targets` clean; `cargo test --test source_language` 3;
+`bash .pi/skills/enforce-architecture/scripts/check.sh` **51 checks, 0 violations**. The `.deb` build
+itself was not run here (`dpkg-deb` is not installed on this machine); the stage line is the one
+Debian's own packaging uses and the archive is checked by the release job on Ubuntu 24.04.
+
+## Where we are
+
+**M41.1 (done 2026-12-02) — help in two languages and the tour of the key functions.** The owner
+asked for an in-app reference and a tour of the key functions. The answer is one dialog and one
+overlay, not a manual: "Help" in the top bar (the last word of the tools, next to "Settings") opens a
+card shaped like "Settings" — nine topics with icons on the left, the scrolling text on the right,
+the accent "Take the tour" and "Close" in the footer — and the tour walks eleven steps through the
+window itself.
+
+**The card.** The topics are "Getting started", "The views", "Search and filters", "Tags and the AI
+model", "People and faces", "Albums and export", "Integrity and the archive", "Keyboard and
+pointer" and "Privacy and the network". Every word is an English key in the new
+`crates/photocat-core/src/i18n/terms/help.rs` (65 pairs) and passes through `t()`, so the card
+follows "Settings → Interface" without a second file. It names no path of the archive, promises only
+the actions the code has (the OS trash after a confirmation, the two network uses and nothing else)
+and lists the keys that really work: Enter in the search, Esc, Ctrl+A, ←/→/Space/I/F11 in the full
+screen and the right click on a tile.
+
+**The tour.** Eleven steps: welcome, the working catalog, the seven views, search by meaning,
+duplicates and series, people, albums, the calendar, integrity, the trash and settings. A step sets
+the view that shows the function, dims the window except the control, frames the control in a 2 px
+accent line and puts a 390 px card beside it — right, left, below or above, always inside the window
+and never over the target. "Next", "Back", "Skip the tour", Esc and ←/→ move it; the card says "Step
+N of 11" and the last step offers "Finish". The view the tour was opened from comes back at the end
+with one line in the status bar.
+
+**The rects are measured, not guessed.** `App::note_tour` records the rect of every control the
+frame draws (the brand, the catalog block, the whole navigation and each of its seven rows, the
+search well, the filter block, the details panel and the "Settings" button); `begin_frame` clears
+the list, so a narrow window, another language or a pass row moves the spotlight exactly with the
+control. The tour is painted after the content (`App::ui`), including the "Integrity" frame that
+returns early.
+
+**What the budget changed.** The vocabulary did not fit `model.rs` (700 lines): the topics, the
+anchors, the steps and the running tour moved to `model_help.rs` (247 lines), re-exported from
+`model.rs`. `App::new` was at 204 lines, four over the function budget, so the folder picker's home
+became `picker_home()`. No dependency was added and no file on disk is written by any of this.
+
+**Files.** `crates/photocat-core/src/i18n/terms/help.rs` (new), `i18n/terms/mod.rs`, `i18n/table.rs`,
+`crates/photocat/tests/source_language.rs`; `crates/photocat-ui/src/model_help.rs` (new),
+`screens/help.rs` (new), `screens/tour.rs` (new), `screens/mod.rs`, `model.rs`, `lib.rs`, `app.rs`,
+`actions/init.rs`, `actions/pump.rs`, `window.rs`, `shell/top_strip.rs`, `shell/left_panel.rs`,
+`screens/inspector.rs`, `widgets.rs`, `icon/{mod,brush,files}.rs`, `tests/help.rs` (new),
+`docs/UI.md`, `docs/ARCHITECTURE.md`, `plan/I18N.md`, `plan/BACKLOG.md`, both changelogs.
+
+**Checks.** `cargo test --workspace` **509 passed, 0 failed, 29 ignored**; `cargo clippy
+--all-targets` clean; `cargo test --test source_language` 3; `bash
+.pi/skills/enforce-architecture/scripts/check.sh` **51 checks, 0 violations** (the module budget
+forced `model_help.rs` and `picker_home`); `rust-analyzer diagnostics .` 0 errors. The UI tests
+cover the English and Russian card, the "Help" target, the "Take the tour" target, "Next" and the
+view restored after the last step.
 
 ## Where we are
 

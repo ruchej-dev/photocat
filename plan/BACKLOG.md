@@ -3129,9 +3129,9 @@ test count unchanged, and the numbers in `plan/STATUS.md`.
 **Superseded (2026-11-29).** This plan became `## M28 — packaging and deploys` below, made by GitHub
 Actions instead of `scripts/build-product.sh`: the `.deb` is built with `dpkg-deb`, the Arch recipe
 lives in `packaging/arch/`, the Windows zip and the macOS `.dmg` are made by the scripts in
-`packaging/`. What this plan asked for and the release does not have yet: a man page
-(`photocat.1`) and a `MimeType` line in the desktop entry. The text below is the plan as it was
-written, kept for the record.
+`packaging/`. What this plan asked for and the release does not have yet: a `MimeType` line in
+the desktop entry (the man page, `photocat.1`, arrived in M42.1). The text below is the plan as it
+was written, kept for the record.
 
 **Goal.** The product leaves the machine of its author. One command per system produces the artefact
 a person can install: a `.deb` on Debian/Ubuntu, a `PKGBUILD` on Arch, a zip on Windows, a `.dmg` on
@@ -4817,3 +4817,82 @@ container is named once.
 **Not doing.** A per-file timing log written to disk (bounded lists only: ten slowest, twenty
 failures); telemetry; a second reader decision per phase; changing the readers heuristic before the
 numbers from the slow machine arrive.
+
+---
+
+## M41 — help in two languages and the tour of the key functions (planned and done 2026-12-02)
+
+**Goal.** The owner can read what the window does and see where a function lives without a manual,
+a video or a question to the maintainer — in the language chosen in "Settings → Interface".
+
+**M41.1 — the help card and the eleven-step tour. ✅ (done 2026-12-02)**
+**Acceptance criteria.**
+1. ✅ "Help" in the top bar opens one card with nine topics — getting started, the views, search and
+   filters, tags and the model, people and faces, albums and export, integrity, keys and the two
+   network uses — every word through `i18n::t`, so the card is English or Russian with the window.
+2. ✅ The card borrows the layout of "Settings": the topic list on the left, the scrolling text on the
+   right, the accent "Take the tour" and "Close" in the footer; it fits 700×600 and never leaves the
+   window.
+3. ✅ The tour has eleven steps; each sets the view that shows the function, darkens everything but
+   the control of the step, frames that control and puts a 390 px card beside it — right, left,
+   below or above, always inside the window and never over the target.
+4. ✅ The rects come from the frame that draws the widgets (`App::note_tour`), not from layout
+   guesses, so a narrow window and another language move the spotlight with the control.
+5. ✅ Next, Back, Skip, Esc and ←/→ move the tour; "Step N of 11"; the last step offers "Finish"; the
+   view the tour was opened from comes back and the status line says the tour is over.
+6. ✅ No path of the archive, no file name and no promise the code does not keep: the card names the
+   OS trash, the two network uses and the fact that the originals are never modified.
+7. ✅ A new area `terms/help.rs` (65 pairs) is in the table and in the source-language list; the UI
+   test opens the card in both languages, presses "Help", "Take the tour" and "Next", and reads the
+   view back after the finish.
+
+**Files.** `crates/photocat-core/src/i18n/terms/help.rs` (new), `i18n/terms/mod.rs`, `i18n/table.rs`,
+`crates/photocat/tests/source_language.rs`, `crates/photocat-ui/src/screens/help.rs` (new),
+`screens/tour.rs` (new), `screens/mod.rs`, `model.rs` (the topics, the steps, the anchors),
+`app.rs`, `actions/init.rs`, `actions/pump.rs`, `window.rs`, `shell/top_strip.rs`,
+`shell/left_panel.rs`, `screens/inspector.rs`, `widgets.rs` (`nav_item` answers its rect),
+`icon/{mod,brush,files}.rs` (`Icon::Help`), `tests/help.rs` (new), `docs/UI.md`,
+`docs/ARCHITECTURE.md`, `plan/I18N.md`, both changelogs.
+
+**Not doing.** A first-launch tour that starts by itself (the help card is one press, and nothing
+opens over a window the owner did not ask); a separate HTML/PDF manual; screenshots inside the help
+card; a help topic about a function the code does not have.
+
+---
+
+## M42 — the manual page (planned and done 2026-12-03)
+
+**Goal.** A person who installs photocat finds the CLI manual where a Unix user looks for it —
+`man photocat` — instead of having to run `photocat --help` or open the repository. This is the man
+page the M28.1 plan asked for and the packages did not carry.
+
+**M42.1 — `photocat.1` in the packages and in the archives. ✅ (done 2026-12-03)**
+**Acceptance criteria.**
+1. ✅ `packaging/photocat.1` is one roff file with `NAME`, `SYNOPSIS`, `DESCRIPTION`, `COMMANDS`
+   (every subcommand of `--help`, grouped by the work it does), `OPTIONS`, `FILES`, `ENVIRONMENT`,
+   `EXIT STATUS`, `EXAMPLES`, `NOTES` and `SEE ALSO`.
+2. ✅ The `.deb` installs `/usr/share/man/man1/photocat.1.gz` (gzip `-9n`), the Arch package installs
+   the plain `photocat.1`, and the portable Linux and macOS archives carry it next to the binary.
+3. ✅ The page states the invariants: the archive is read only, the two actions that touch a file are
+   explicit and confirmed, the weights are downloaded after consent, and the data lives under the
+   user's cache.
+4. ✅ No version or date is hardcoded in the page: the one version stays in `Cargo.toml` (ADR 0068).
+5. ✅ `packaging/check.sh` renders the page with `man --warnings`, validates the desktop entry when
+   `desktop-file-validate` is present and checks the six icon sizes; CI and the Linux release run it.
+6. ✅ `packaging/linux/install-deps.sh` installs `man-db` and `desktop-file-utils`, so the release
+   image can run the check.
+7. ✅ `docs/PACKAGING.md` names the installed path and the portable copy; `packaging/linux/README.txt`
+   says `man ./photocat.1`; both changelogs get one line.
+8. ✅ The first `makepkg` build of the working tree, `dist/photocat-0.2.0-1-x86_64.pkg.tar.zst`,
+   was built and its binary ran from the extracted package (26.08 MiB compressed, 71.59 MiB installed); `namcap` found no errors after the
+   PKGBUILD gained `hicolor-icon-theme` and the `optdepends` of `ffmpeg`/`tesseract`.
+
+**Files.** `packaging/photocat.1` (new), `packaging/check.sh` (new), `packaging/linux/make-deb.sh`,
+`packaging/linux/build-in-docker.sh`, `packaging/linux/install-deps.sh`, `packaging/linux/README.txt`,
+`packaging/arch/PKGBUILD`, `packaging/macos/make-app.sh`, `.github/workflows/ci.yml`,
+`.github/workflows/release.yml`, `docs/PACKAGING.md`, `plan/STATUS.md`, both changelogs.
+
+**Not doing.** A man page generated from `--help` (a build step and a second source of the same
+words); a man page in the `.dmg` bundle (the manual is a CLI surface and is in the `.tar.gz`); a
+translated man page — the interface has two languages, the development documents and the manual stay
+English (`AGENTS.md` §6).
