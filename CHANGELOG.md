@@ -46,6 +46,9 @@ maintainer needs. A release takes the `[Unreleased]` section, gives it a version
 
 ### Fixed
 
+- The publish job of a release checks out the tree before reading `CHANGELOG.md`: without it the
+  0.3.0 run built every artifact and then failed with `awk: cannot open CHANGELOG.md`, so the tag
+  was moved onto the fix and the release was built again [M42.1].
 - The Arch package declares `hicolor-icon-theme` and names `ffmpeg` and `tesseract` as optional
   dependencies: `namcap` found the icon theme missing, and the optional programs were not named in
   the package metadata at all [M42.1].
