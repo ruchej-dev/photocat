@@ -2253,3 +2253,62 @@ has no tag).
 
 **Forbids:** a literal version in a packaging template; a release whose tag disagrees with
 `Cargo.toml`; a `--version` that reads a file at run time.
+
+## 0069. The release binary is built for its size (accepted)
+
+The owner opened `target/release/photocat` and saw 95 MB for a program that indexes a folder. The
+number is not the archive (nothing of the user's is in the binary) and not our code: it is other
+people's code, statically linked, plus a symbol table nothing reads at run time. Measured on
+2026-12-04, this machine, `rustc 1.99.1`, `x86_64-unknown-linux-gnu`, the workspace at 0.3.0
+(`Cargo.lock`: 630 packages):
+
+| Build | On disk |
+|---|---|
+| `cargo build --release` as it was — no LTO, 16 codegen units, symbol table kept | 95 393 792 B (91.0 MiB) |
+| the same file after `strip` — what the packaging scripts did by hand | 75 019 808 B (71.5 MiB) |
+| `lto = "fat"`, `codegen-units = 1`, `strip = "symbols"` | 62 115 984 B (59.2 MiB) |
+| the same, plus `image` without its `default-formats` | 60 329 104 B (57.6 MiB) |
+
+Where the bytes are, from `size -A` on the 0.3.0 build: `.text` 55.5 MB, `.rodata` 6.0, `.eh_frame`
+5.3, `.gcc_except_table` 2.8, `.rela.dyn` 2.6, `.data.rel.ro` 1.75. From a symbol scan of the same
+file (`nm --print-size --demangle`, grouped by crate): ONNX Runtime with Eigen, MLAS and protobuf
+≈ 21 MiB, `core`/`std`/`alloc` and the other 600 crates ≈ 27 MiB, the C libraries underneath
+(SQLite 0.8, ring 0.4, Oniguruma 0.1, the H.264 tables) ≈ 5 MiB, the unwinder's tables 8 MiB.
+
+**Decision.**
+
+- `[profile.release]`: `lto = "fat"`, `codegen-units = 1`, `strip = "symbols"`. The packaging scripts
+  keep their own `strip` — it is a no-op now, and it keeps a build made without the profile honest.
+- `image` is declared `default-features = false` with the formats that are actually read — `bmp`,
+  `gif`, `jpeg`, `png`, `tiff`, `webp` — plus `rayon`, which the decoders already use.
+  `default-formats` carried EXR, DDS, HDR, ICO, PNM, QOI and TGA decoders no view can reach.
+  `avif` is left out as well, and for a finding worth recording: image's `avif` feature is the AVIF
+  *encoder* (`ravif` + `rav1e`), while decoding needs `avif-native` and the dav1d library, so an
+  `.avif` file is indexed by its extension and answered “The image format Avif is not supported” —
+  the same line the 0.3.0 build gives with the feature on. Keeping it cost 16 000 B after LTO (the
+  encoder is unreachable and dropped), so leaving it out is about the manifest saying what is true,
+  not about bytes.
+
+**Not doing**, each measured or costed:
+
+- `opt-level = "s"`: 46 847 368 B (44.7 MiB), but the H.264 decoder runs 282–290 fps against
+  356–364 (−20 %) on a 640×480 clip. The frame path is what M37.4 is fighting for; 13 MiB is not
+  worth a fifth of the player.
+- `panic = "abort"`: about 4 MiB of unwind tables, but a panic in a worker thread then kills the
+  window instead of the thread, and `quiet_broken_pipe` (`photocat stats | head -3`) rides on the
+  hook that the CLI installs.
+- `ort`'s `load-dynamic` with the shipped `libonnxruntime.so`: the binary loses ≈ 21 MiB and the
+  install gains a 29 345 384 B `.so` — more on disk, not less. M28.2 already carries that recipe as a
+  glibc-compatibility need, where it is the right answer for another reason.
+- `eframe` on `glow` instead of `wgpu`: 69 173 152 B stripped against 75 019 808 B, so 5.8 MiB — but
+  M37.4b is measuring whether Vulkan is the faster frame path, and the renderer must not be chosen by
+  a size argument while that number is open.
+- An executable packer (`upx`): a packed binary, a Windows antivirus false positive, and a slower
+  start for a file that is read once at launch.
+- Splitting the GUI and the CLI into two binaries: they share the ML runtime and the codecs, so the
+  pair costs more on disk than the one file.
+- A "lite" build without `ort` (a cargo feature, ≈ 36 MiB): two artifacts to build, test, ship and
+  explain, and the ML passes are why the program exists. Reopened only at the owner's request.
+
+**Forbids:** a release artifact with a symbol table; `opt-level = "s"` for the whole workspace; a
+dependency added "for size" without a row in `docs/ARCHITECTURE.md` § Measurements.

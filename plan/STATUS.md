@@ -3,7 +3,15 @@
 > From M21 on this file is written in English; the older entries were translated from the Russian
 > original in M21.8 and the numbers were kept. See `plan/I18N.md`.
 
-STATE: released:0.3.0 (2026-12-03 — the tag was made on the merge of PR #1 after the version tool
+STATE: done:M43.1 (the release binary is 57.6 MiB instead of 91.0: one `cargo build --release` now
+writes the file that ships — `[profile.release]` with `lto = "fat"`, `codegen-units = 1`,
+`strip = "symbols"`, and `image` without its `default-formats` — 95 393 792 B → 60 329 104 B
+(75 019 808 B when the packaging stripped the old build by hand) on 2026-12-04, with the player's
+decode rate unchanged (343.6/363.8 fps before, 353.1/333.6/356.6 after); the answer to the owner's
+"why almost 100 MB" is written down — ONNX Runtime ≈ 21 MiB, the window ≈ 10, the decoders ≈ 11, the
+foundations ≈ 1.5, the unwinder 8, our own eight crates 1.7 — and `opt-level = "s"`, `panic =
+"abort"`, `ort`'s `load-dynamic`, `glow` instead of `wgpu`, `upx` and a "lite" build without `ort`
+are each measured or costed and refused in ADR 0069) → released:0.3.0 (2026-12-03 — the tag was made on the merge of PR #1 after the version tool
 took 0.2.0 to 0.3.0 by `auto` (the `[Unreleased]` section had `Added`), both changelogs opened
 `## [0.3.0] — 2026-12-03` above a new empty `[Unreleased]`, and the release carries M40.1, M41.1 and
 M42.1; the first tag run built all five platforms and then failed in “Publish the GitHub release” —
@@ -298,6 +306,60 @@ compressed, 70.11 MiB installed, sha256 `53174572dcca27c7e25b30d5ff373544cad6af8
 `namcap` with no errors; its binary prints `photocat 0.3.0` and its `photocat.1.gz` renders.
 
 ## Where we are
+
+**M43.1 (done 2026-12-04) — the release binary is 57.6 MiB instead of 91.0.** The owner looked at
+`target/release/photocat`, saw almost 100 MB and asked why a program that indexes a folder is that
+big; the honest answer was three separate causes, and only the first of them was our build. The
+archive is not in the binary and neither is our code: of the 71.5 MiB that a stripped 0.3.0 build
+held, the eight workspace crates are 1.7 MiB.
+
+**What the number was.** `cargo build --release` wrote 95 393 792 B (91.0 MiB) — no LTO, sixteen
+codegen units and the whole symbol table, 20 MiB of names and addresses that nothing reads at run
+time. The packaging stripped that by hand, which is why the 0.2.0 tarball carried a 75 948 128 B
+binary and the owner's own build did not.
+
+**What it is now.** `[profile.release]` gained `lto = "fat"`, `codegen-units = 1` and
+`strip = "symbols"`; one command writes 62 115 984 B (59.2 MiB). `image` lost its `default-formats`
+and keeps the formats that are read (`bmp`, `gif`, `jpeg`, `png`, `tiff`, `webp`) plus `rayon` — EXR,
+DDS, HDR, ICO, PNM, QOI and TGA were compiled in and reachable from no view — for 1.70 MiB more:
+**60 329 104 B (57.6 MiB)**, −14.0 MiB against the hand-stripped file and −33.4 MiB against what the
+same command wrote before. `avif` went too: the crate's `avif` feature is the AVIF *encoder*
+(`ravif` + `rav1e`) while reading needs `avif-native` and dav1d, so an `.avif` file is answered “The
+image format Avif is not supported” with the feature on and off alike — checked against the 0.3.0
+build on the same seven files, and the seven files (JPEG, PNG, GIF, WebP, TIFF, BMP, AVIF) index with
+the same two soft failures before and after. `.text` 55.5 → 46.9 MB, `.eh_frame` 5.3 →
+3.69 MB, `.gcc_except_table` 2.8 → 1.61 MB.
+
+**Where the rest goes.** A symbol scan of the 0.3.0 build: ONNX Runtime with Eigen, MLAS and
+protobuf ≈ 21 MiB (linked whole from a 107 MB `libonnxruntime.a`, and the runtime registers every
+operator it was built with), the window ≈ 10 MiB (egui/eframe, `winit`, Wayland/X11, `accesskit`,
+`zbus`, the font stack, `wgpu` with `naga`), the decoders ≈ 10 MiB (`image` with `exr` and the other
+formats before the trim, the `rusty_*` H.264/HEVC/AAC/JPEG decoders), the foundations ≈ 1.5 MiB
+(SQLite, rustls with ring, Oniguruma), the unwinder 8 MiB before LTO, our own crates 1.7 MiB.
+Rust has no stable ABI, so none of this is a shared library the system keeps for other programs.
+
+**What was refused, with its price.** `opt-level = "s"` writes 46 847 368 B (44.7 MiB) but takes the
+H.264 decoder from 356–364 fps to 282–290 on the 640×480 clip — a fifth of the player for 13 MiB.
+`panic = "abort"` saves ≈ 4 MiB of unwind tables and kills the window on a worker panic (and the
+`photocat stats | head -3` quiet exit rides on the hook). `ort`'s `load-dynamic` moves ≈ 21 MiB out
+of the binary into a 29 345 384 B `.so` — more on disk, not less; it stays a glibc recipe in M28.2.
+`glow` instead of `wgpu` is −5.8 MiB and waits for M37.4b, which is measuring whether Vulkan is the
+faster frame path. A "lite" build without `ort` (≈ 36 MiB) would mean two artifacts to build, test
+and explain. All six are in ADR 0069.
+
+**Not slower.** `play --decode-only --frames 300` on `V_20171126_183116.mp4`: 343.6 / 363.8 fps
+before, 353.1 / 333.6 / 356.6 fps after — the same within machine noise. `stats`, `dupes --max-dist 6`
+and the `organize` dry run give the same answers.
+
+**Files.** `Cargo.toml` (the profile and the `image` features), `docs/{DECISIONS,ARCHITECTURE,
+PACKAGING}.md`, `plan/{STATUS,BACKLOG}.md`, both changelogs.
+
+**Checks.** `cargo clippy --all-targets` clean; `cargo test --test source_language` 3;
+`bash .pi/skills/enforce-architecture/scripts/check.sh` **51 checks, 0 violations**; the release
+build runs and prints `photocat 0.3.0`, `stats`, `dupes` and `doctor` answer as before. The shrunken
+`image` reads the six formats it kept: seven files made from one corpus photo (JPEG, PNG, GIF, WebP,
+TIFF, BMP, AVIF) index with the same two soft failures as the 0.3.0 build — the 16-bit TIFF ffmpeg
+wrote and the AVIF no build can read — and five previews, before and after.
 
 **M42.1 (done 2026-12-03) — the manual page.** The M28.1 plan asked for `photocat.1` and the release
 went out without it; the owner named the missing task. The page is now one roff file in the source

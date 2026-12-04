@@ -15,6 +15,11 @@ maintainer needs. A release takes the `[Unreleased]` section, gives it a version
 
 ## [Unreleased]
 
+### Changed
+
+- The release binary is 57.6 MiB instead of 91.0: one `cargo build --release` now writes the linked
+  and stripped file itself, and the image crate carries only the formats the indexer reads [M43.1].
+
 ## [0.3.0] — 2026-12-03
 
 ### Added

@@ -1375,3 +1375,44 @@ system it runs on instead of asking the owner to look it up (M26.2).
 | 2026-12-02 | the same corpus, the same runs (M40.1) | the diagnostic block itself: the ten slowest files, the container table, the failures | every one of the ten slowest is a video (4.17 s down to 2.18 s, all `mov/mp4`), so the block names the phase and the class without a single guess; the one soft failure of the corpus — `P_20200724_154351.jpg`, “The image format could not be determined” — is now kept in the block and in the run row instead of only on stderr |
 | 2026-12-02 | the same corpus, cold page cache (first run after the release build), this machine | `index --jobs 12 --diag`, a fresh cache and a fresh DB | **32.1 s** — photos 6.3 s, videos 25.4 s; `ffprobe` 65.6 s, cover 159.1 s, cover read back 0.9 s, 1.13 s a video of wall time. The second machine's pass was 7.1 s a video at 3 readers: **the same shape, two orders of magnitude apart**, which is what the block was built to explain |
 | 2026-12-01 | the demo catalogue of the screenshots — 94 Pexels photos, 91 visible, five albums, five named face groups — debug build (M39.1) | `bash docs/screenshots.sh --shots`: the preview pass into a working copy of the demo cache, then `gui --shots` over 14 screens in English and in Russian | **28 pictures in 40.3 s** (the first run, before the 320 px profile existed, 43.0 s), each a 1600×966 JPEG, 5.2 MiB in `docs/screenshots`; the cheapest screen settles in 10 frames, the model screens in about 30; two runs of one commit give byte-identical files except the timing in the status bar of the two search pictures |
+| 2026-12-04 | the workspace at 0.3.0, `x86_64-unknown-linux-gnu`, `rustc 1.99.1`, this machine (16 cores), the release build as it was (M43.1) | `ls -l target/release/photocat` before and after a hand `strip`, then `size -A` and `nm --print-size --size-sort --demangle` grouped by crate | **95 393 792 B (91.0 MiB)** written, **75 019 808 B (71.5 MiB)** stripped: `.text` 55.5 MB, `.rodata` 6.0 MB, `.eh_frame` 5.3 MB, `.gcc_except_table` 2.8 MB, `.rela.dyn` 2.6 MB. By symbol: ONNX Runtime with Eigen, MLAS and protobuf **≈ 21 MiB**, `core`/`std`/`alloc` and the other 600 crates **≈ 27 MiB**, the C libraries underneath (SQLite 0.8, ring 0.4, Oniguruma 0.1, the H.264 tables) **≈ 5 MiB**, the unwinder's tables 8 MiB |
+| 2026-12-04 | the same tree with `[profile.release]` `lto = "fat"`, `codegen-units = 1`, `strip = "symbols"` and `image` without its `default-formats` (M43.1) | one `cargo build --release` | **60 329 104 B (57.6 MiB)**, already stripped: **−14.0 MiB** against the hand-stripped file and **−33.4 MiB** against what the same command wrote before. `.text` 46.9 MB, `.eh_frame` 3.69 MB, `.gcc_except_table` 1.61 MB. LTO alone (the `image` change left out) 62 115 984 B, so the format trim is 1.70 MiB |
+| 2026-12-04 | 640×480 Baseline, 300 frames (`V_20171126_183116.mp4`), this machine (M43.1) | `play --decode-only --frames 300`, three runs per build | before **343.6 / 363.8 fps**, after LTO **353.1 / 333.6 / 356.6 fps** — the same within noise; with `opt-level = "s"` **282.3 / 290.4 fps**, which is 20 % slower and why that lever is refused (ADR 0069) |
+| 2026-12-04 | copies of the same tree, so the release keeps its renderer and its formats (M43.1) | the levers ADR 0069 leaves out, measured one at a time | `eframe` on `glow` instead of `wgpu`: **69 173 152 B** stripped against 75 019 808 B (−5.8 MiB); the `image` trim alone −3.0 MiB; `opt-level = "s"` on top of everything **46 847 368 B (44.7 MiB)** |
+
+## The size of the binary (M43)
+
+The release is one file, and the owner's first question about a program that "only indexes folders"
+was why that file is 95 MB. Nothing of his is in it — no photo, no path, no database, and the weights
+(217.5 MiB of CLIP, 182.4 MiB of faces) are downloaded separately. The bytes are code, and almost all
+of it is other people's code compiled in.
+
+Rust has no stable ABI: a crate is never a `.so` the system keeps for every program that wants it, so
+`Cargo.lock`'s 630 packages are compiled into the binary, every generic is monomorphised for the
+types we use, and the binary keeps the unwind tables that turn a panic into a message. The five heavy
+families, from a symbol scan of the 0.3.0 build (ADR 0069):
+
+- **ONNX Runtime, ≈ 21 MiB** — the CPU kernels of CLIP and the face models, linked whole from a
+  107 MB `libonnxruntime.a`; the runtime registers every operator it was built with, so the linker
+  cannot drop what the two models never call.
+- **the window, ≈ 10 MiB** — egui/eframe, `winit`, Wayland and X11, `accesskit`, `zbus`, the font
+  stack (`skrifa`, `harfrust`, `read_fonts`) and `wgpu` with `naga`, a shader compiler that ships
+  whole; the renderer alone is worth 5.8 MiB of the file when it is `glow` instead.
+- **the decoders, ≈ 10 MiB** — `image` with `bmp`/`gif`/`jpeg`/`png`/`tiff`/`webp` (before the trim:
+  `exr` 1.05 MiB for a format no view opens, and the other optional formats), and
+  `rusty_h264`/`h265`/`aac`/`jpeg` for the built-in player.
+- **the foundations, ≈ 1.5 MiB** — SQLite in the binary (`rusqlite`'s bundled copy), rustls with ring,
+  Oniguruma for the tokenizer.
+- **the unwinder, 8 MiB before LTO** — `.eh_frame` and `.gcc_except_table`, the price of `panic!`
+  unwinding instead of aborting.
+
+A 1999 game with the same "it does a lot and fits in kilobytes" reputation was built the other way
+round: its renderer talked to DirectDraw that the operating system already had, its art and sound were
+data files read from the disc, and its executable linked the C runtime and nothing else. Today's
+cheap binary is the shared system library, and Rust programs do not get one.
+
+What can still be done is in ADR 0069 with its price: the ML runtime is the one big block, and moving
+it out (`ort`'s `load-dynamic`) trades 21 MiB of binary for a 29.3 MB `.so`. The shipped artifacts
+follow the binary: the 0.3.0 release was 20 210 396 B of `.deb`, 26 988 829 B of Arch package and
+29 377 926 B of portable Linux folder; the same tree now builds a binary 20 % smaller, and the
+compressed artifacts shrink with it.

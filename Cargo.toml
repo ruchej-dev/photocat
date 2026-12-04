@@ -32,7 +32,21 @@ chrono = "0.4.45"
 cpal = "0.18.2"
 eframe = "0.37.0"
 egui = "0.37.0"
-image = { version = "0.25.10", features = ["jpeg", "png", "gif", "webp", "tiff", "bmp"] }
+# Only the formats that are read, plus the parallelism the decoders already use: the crate's
+# `default-formats` would also bring EXR, DDS, HDR, ICO, PNM, QOI and TGA decoders, which no view can
+# reach. `avif` is not in the list for the same reason it is not in a package: the feature is the
+# AVIF *encoder* (ravif + rav1e, 1.9 MiB), while decoding needs `avif-native` and the dav1d library,
+# so an `.avif` file is indexed by its extension and reported as not decodable either way — the same
+# answer it gives in 0.3.0 (ADR 0069).
+image = { version = "0.25.10", default-features = false, features = [
+    "rayon",
+    "bmp",
+    "gif",
+    "jpeg",
+    "png",
+    "tiff",
+    "webp",
+] }
 image_hasher = "3.1.1"
 kamadak-exif = "0.6.2"
 # The ONNX Runtime build is fetched by `ort`'s own build script over HTTPS. Its default features
@@ -70,9 +84,21 @@ ureq = "3.5.2"
 walkdir = "2.5.1"
 turbojpeg = { version = "1.5.1", default-features = false, features = ["pkg-config"] }
 
-# `cargo run` — это debug-сборка, а декодер в ней в 19 раз медленнее: видео
-# превращалось в слайд-шоу (2.2 к/с против 41.9). Зависимости собираем как в
-# релизе, свой код — с лёгкой оптимизацией: отладка остаётся, видео играет.
+# `cargo run` is a debug build, and the decoder in it is 19 times slower: video became a
+# slideshow (2.2 fps against 41.9). Dependencies are built as in the release, our own code with
+# light optimisation: debugging stays, video plays.
+#
+# The release is one binary and the archive owner downloads it: `lto` lets the linker drop the
+# monomorphised copies of one function that a 630-crate graph otherwise keeps, one codegen unit gives
+# LLVM the whole program instead of sixteen halves, and the symbol table — 20 MB that nothing reads
+# at run time — is not shipped. Measured 2026-12-04: 95 393 792 B unstripped and 75 019 808 B after
+# a hand `strip` became 60 329 104 B (57.6 MiB) from one `cargo build --release`, with the same
+# decode rate (ADR 0069, `docs/ARCHITECTURE.md` § Measurements).
+[profile.release]
+lto = "fat"
+codegen-units = 1
+strip = "symbols"
+
 [profile.dev]
 opt-level = 1
 

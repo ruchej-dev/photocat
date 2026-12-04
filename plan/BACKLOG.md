@@ -4896,3 +4896,43 @@ page the M28.1 plan asked for and the packages did not carry.
 words); a man page in the `.dmg` bundle (the manual is a CLI surface and is in the `.tar.gz`); a
 translated man page — the interface has two languages, the development documents and the manual stay
 English (`AGENTS.md` §6).
+
+---
+
+## M43 — the release binary is 58 MiB instead of 91 (planned and done 2026-12-04)
+
+**Goal.** The owner asked why "a very simple program" weighs almost 100 MB, and a number that big
+hides what it is made of. One `cargo build --release` should write the file that ships, and the file
+should be what the code needs and nothing that is only there by default.
+
+**M43.1 — the profile, the formats and the written-down breakdown. ✅ (done 2026-12-04)**
+**Acceptance criteria.**
+1. ✅ One `cargo build --release` writes a stripped binary: `[profile.release]` with `lto = "fat"`,
+   `codegen-units = 1` and `strip = "symbols"` — 95 393 792 B (91.0 MiB) → 60 329 104 B (57.6 MiB)
+   on 2026-12-04, against 75 019 808 B for the same build stripped by hand.
+2. ✅ `image` is declared `default-features = false` with the formats that are read (`bmp`, `gif`,
+   `jpeg`, `png`, `tiff`, `webp`) plus `rayon`; the seven other decoders of `default-formats` (EXR,
+   DDS, HDR, ICO, PNM, QOI, TGA) are gone — 1.70 MiB on top of LTO — and so is `avif`, whose feature
+   turned out to be the encoder only (16 000 B, and the manifest now says the truth about a codec the
+   program cannot read either way).
+3. ✅ The levers that cost something are measured and refused in writing, not left as folklore:
+   `opt-level = "s"` (44.7 MiB, −20 % decode rate), `panic = "abort"` (≈ 4 MiB, a worker panic kills
+   the window), `ort`'s `load-dynamic` (+21 MiB out of the binary, 29.3 MB of `.so` into the
+   package), `glow` instead of `wgpu` (−5.8 MiB, waits for M37.4b), `upx`, a split binary and a
+   "lite" build without `ort` (ADR 0069).
+4. ✅ The composition is written down so the next "why so big" has an answer: `docs/ARCHITECTURE.md`
+   § "The size of the binary" (ONNX Runtime ≈ 21 MiB, the window ≈ 10, the decoders ≈ 11, the
+   foundations ≈ 1.5, the unwinder 8 before LTO, our own crates 1.7) and `docs/PACKAGING.md` § "How
+   big the binary is"; four rows in § Measurements.
+5. ✅ The player is not slower: `play --decode-only --frames 300` on `V_20171126_183116.mp4` gave
+   343.6 / 363.8 fps before and 353.1 / 333.6 / 356.6 fps after the profile.
+6. ✅ The tests, `cargo clippy --all-targets` and `check.sh` are green after the feature change, and
+   the release still builds in the container (the CI job keeps its `strip`, now a no-op).
+
+**Files.** `Cargo.toml`, `docs/{DECISIONS,ARCHITECTURE,PACKAGING}.md`, `plan/{STATUS,BACKLOG}.md`,
+both changelogs.
+
+**Not doing.** Packing the executable; shipping the ONNX Runtime as a `.so`; two binaries (GUI and
+CLI); `opt-level = "s"`; `panic = "abort"`. Each has its price in ADR 0069. A byte-exact reproducible
+build is not a goal of this task either — `packaging/arch/PKGBUILD` already remaps the build path
+and the version module already takes `SOURCE_DATE_EPOCH` (ADR 0068), and nothing here touches them.
