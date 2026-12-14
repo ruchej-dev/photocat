@@ -14,6 +14,10 @@ and clusters faces — all locally; plus a date-based showcase. Originals are ne
 What changed and when: [CHANGELOG.md](CHANGELOG.md). The mark and the window icon live in
 [`assets/`](assets/) (ADR 0052).
 
+**На чашку кофе** — [pay.cloudtips.ru/p/3f1bbf53](https://pay.cloudtips.ru/p/3f1bbf53). The project is
+made by one person in their spare time: the link buys nothing, and the code, the packages and the
+models stay free.
+
 ## Screenshots
 
 ![The archive after indexing](docs/screenshots/en/main-grid.jpg)
@@ -204,13 +208,6 @@ systemctl --user enable --now photocat-verify.timer
 * 2.3 M dHash comparisons — **0.03 s** (in memory, no DB).
 * CLIP embeddings for 1971 photos: **66.9 s** on CPU (34 ms/photo), vectors 3.85 MiB, DB 11 MB.
   Semantic search over 20 k vectors — **48–51 ms**; a repeated `embed` — 0.025 s (skipped by sha256).
-
-## Support the project
-
-The project is made by one person in their spare time. If it has been useful — **На чашку кофе** (a
-cup of coffee): https://pay.cloudtips.ru/p/3f1bbf53
-
-Nothing is bought and nothing is owed: the code, the packages and the models stay free.
 
 ## License
 

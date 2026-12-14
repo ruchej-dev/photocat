@@ -17,6 +17,10 @@ showcase lays the archive out by year, month and day. **Originals are never modi
 
 [![The archive after indexing](screenshots/en/main-grid.jpg)](https://github.com/ruchej-dev/photocat/blob/main/docs/SCREENSHOTS.md)
 
+**На чашку кофе** — [pay.cloudtips.ru/p/3f1bbf53](https://pay.cloudtips.ru/p/3f1bbf53). The project is
+made by one person in their spare time: the link buys nothing, and the code, the packages and the
+models stay free.
+
 ## What it does
 
 - **Indexing** of a folder tree: sha256, a perceptual hash (dHash), EXIF date/GPS/camera, 320 px
@@ -55,11 +59,6 @@ makes is the model weights download that you ask for by pressing a button.
   in English and in Russian.
 - [Changelog](https://github.com/ruchej-dev/photocat/blob/main/CHANGELOG.md) — what changed and when.
 - [README](https://github.com/ruchej-dev/photocat#readme) — the whole command line.
-
-## Support the project
-
-The project is made by one person in their spare time. If it has been useful — **На чашку кофе** (a
-cup of coffee): https://pay.cloudtips.ru/p/3f1bbf53
 
 ## License
 

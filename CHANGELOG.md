@@ -17,8 +17,8 @@ maintainer needs. A release takes the `[Unreleased]` section, gives it a version
 
 ### Added
 
-- The README and the project page carry a support section — “На чашку кофе” — which buys nothing and
-  leaves the code, the packages and the models free.
+- The README and the project page name the support link — “На чашку кофе” — right under the
+  introduction, and say that it buys nothing: the code, the packages and the models stay free.
 
 ### Changed
 

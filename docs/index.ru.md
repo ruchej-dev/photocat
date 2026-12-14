@@ -18,6 +18,10 @@ image: https://ruchej-dev.github.io/photocat/assets/photocat-social.png
 
 [![Архив после индексации](screenshots/ru/main-grid.jpg)](https://github.com/ruchej-dev/photocat/blob/main/docs/SCREENSHOTS.md)
 
+**На чашку кофе** — [pay.cloudtips.ru/p/3f1bbf53](https://pay.cloudtips.ru/p/3f1bbf53). Проект
+делается одним человеком в свободное время: взамен ничего не покупается, код, пакеты и модели
+остаются бесплатными.
+
 ## Что он умеет
 
 - **Индексация** дерева папок: sha256, перцептивный хеш (dHash), дата/координаты/камера из EXIF,
@@ -58,11 +62,6 @@ cargo build --release                       # первый раз ~3 минут�
 - [Журнал изменений](https://github.com/ruchej-dev/photocat/blob/main/CHANGELOG.ru.md) — что менялось
   и когда.
 - [README](https://github.com/ruchej-dev/photocat/blob/main/README.ru.md) — вся командная строка.
-
-## Поддержать проект
-
-Проект делается одним человеком в свободное время. Если он оказался полезен —
-**На чашку кофе**: https://pay.cloudtips.ru/p/3f1bbf53
 
 ## Лицензия
 
