@@ -56,6 +56,11 @@ makes is the model weights download that you ask for by pressing a button.
 - [Changelog](https://github.com/ruchej-dev/photocat/blob/main/CHANGELOG.md) — what changed and when.
 - [README](https://github.com/ruchej-dev/photocat#readme) — the whole command line.
 
+## Support the project
+
+The project is made by one person in their spare time. If it has been useful — **На чашку кофе** (a
+cup of coffee): https://pay.cloudtips.ru/p/3f1bbf53
+
 ## License
 
 Apache License 2.0 — [LICENSE](https://github.com/ruchej-dev/photocat/blob/main/LICENSE),

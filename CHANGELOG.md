@@ -15,6 +15,11 @@ maintainer needs. A release takes the `[Unreleased]` section, gives it a version
 
 ## [Unreleased]
 
+### Added
+
+- The README and the project page carry a support section — “На чашку кофе” — which buys nothing and
+  leaves the code, the packages and the models free.
+
 ### Changed
 
 - The release binary is 57.6 MiB instead of 91.0: one `cargo build --release` now writes the linked

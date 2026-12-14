@@ -205,6 +205,13 @@ systemctl --user enable --now photocat-verify.timer
 * CLIP embeddings for 1971 photos: **66.9 s** on CPU (34 ms/photo), vectors 3.85 MiB, DB 11 MB.
   Semantic search over 20 k vectors — **48–51 ms**; a repeated `embed` — 0.025 s (skipped by sha256).
 
+## Support the project
+
+The project is made by one person in their spare time. If it has been useful — **На чашку кофе** (a
+cup of coffee): https://pay.cloudtips.ru/p/3f1bbf53
+
+Nothing is bought and nothing is owed: the code, the packages and the models stay free.
+
 ## License
 
 photocat is licensed under the **Apache License 2.0** — see [LICENSE](LICENSE) for the full text
