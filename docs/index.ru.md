@@ -59,6 +59,11 @@ cargo build --release                       # первый раз ~3 минут�
   и когда.
 - [README](https://github.com/ruchej-dev/photocat/blob/main/README.ru.md) — вся командная строка.
 
+## Поддержать проект
+
+Проект делается одним человеком в свободное время. Если он оказался полезен —
+**На чашку кофе**: https://pay.cloudtips.ru/p/3f1bbf53
+
 ## Лицензия
 
 Apache License 2.0 — [LICENSE](https://github.com/ruchej-dev/photocat/blob/main/LICENSE),

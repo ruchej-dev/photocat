@@ -30,6 +30,21 @@ The `.deb` and the Arch package install the same tree:
 After an install, `man photocat` prints the manual. The portable Linux and macOS archives carry the
 same `photocat.1` next to the binary.
 
+## How big the binary is
+
+The release is one file of about 58 MiB, and the compressed artifacts follow it (0.3.0 shipped a
+20 210 396 B `.deb`, a 26 988 829 B Arch package and a 29 377 926 B portable Linux folder from a
+75 019 808 B binary). Almost none of it is our code: 1.7 MiB of symbols are the eight crates of the
+workspace, and the rest is the code the program stands on — ONNX Runtime for CLIP and the faces, the
+window with its renderer, the image and video decoders, SQLite, TLS (`docs/ARCHITECTURE.md` § "The
+size of the binary").
+
+`[profile.release]` is therefore part of the packaging: `lto = "fat"`, `codegen-units = 1` and
+`strip = "symbols"` (ADR 0069) took 95 393 792 B — what a plain `cargo build --release` wrote on
+2026-12-04 — down to 60 329 104 B from the same command, with the player's decode rate unchanged. The
+`strip` in the Linux job and the `strip` option of the PKGBUILD are no-ops now, kept so that a build
+made without the profile still ships a stripped file.
+
 ## What the program needs from the system
 
 - **glibc 2.39 or newer** on Linux — that is Ubuntu 24.04, Debian 13, Linux Mint 22 and everything
